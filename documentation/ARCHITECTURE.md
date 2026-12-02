@@ -618,7 +618,7 @@ A second family of traits covers frame-wise spectral analysis, rhythm, tonal fea
 - `pitch_filterbank.rs` (`AudioPitchFilterbank`, `pitch-filterbank`): `mr_frequencies`, the multirate `semitone_filterbank` and the IIR time-frequency representation `iirt`.
 - `mellin.rs` (`mellin`): `mellin_transform`.
 - `segment.rs` (`segmentation`, free functions): `diagonal_filter`, `path_enhance`, `timelag_filter`, `agglomerative` and `subsegment`.
-- `codecs/` (`psychoacoustic`, `opus-codec`): `perceptual` holds the psychoacoustic analysis and two MDCT teaching codecs; `silk_celt` adds a teaching codec with the SILK, CELT and hybrid structure of Opus. Neither produces a standard file format.
+- `codecs/` (`psychoacoustic`, `silk-celt-codec`): `perceptual` holds the psychoacoustic analysis and two MDCT teaching codecs; `silk_celt` adds a teaching codec with the SILK, CELT and hybrid structure of Opus. Neither produces a standard file format.
 - `utils/audio_math.rs` (always on): Slaney and HTK mel scales (`MelScale`, `*_with_scale`), frame/sample/time conversions with the `n_fft` offset (`frames_to_time_with_offset`, `time_to_frames_floor`, `times_like`, ...), octave and tuning helpers, `cqt_frequencies`, `key_to_notes` / `key_to_degrees`.
 
 ### Reference test suites

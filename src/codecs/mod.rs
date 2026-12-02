@@ -8,12 +8,12 @@
 //! [`StereoPerceptualCodec`] are MDCT codecs that allocate bits from the
 //! signal-to-mask ratio of each band ([`perceptual`]).
 #![cfg_attr(
-    feature = "opus-codec",
-    doc = r#" [`opus`] adds a codec with the SILK, CELT and hybrid structure of Opus."#
+    feature = "silk-celt-codec",
+    doc = r#" [`silk_celt`] adds a codec with the SILK, CELT and hybrid structure of Opus."#
 )]
 #![cfg_attr(
-    not(feature = "opus-codec"),
-    doc = r#" `opus` adds a codec with the SILK, CELT and hybrid structure of Opus."#
+    not(feature = "silk-celt-codec"),
+    doc = r#" `silk_celt` adds a codec with the SILK, CELT and hybrid structure of Opus."#
 )]
 //!
 //! ```rust
@@ -39,8 +39,8 @@
 
 pub mod perceptual;
 
-#[cfg(feature = "opus-codec")]
-pub mod opus;
+#[cfg(feature = "silk-celt-codec")]
+pub mod silk_celt;
 
 pub use perceptual::codec::{AudioCodec, decode, encode};
 pub use perceptual::stereo::{StereoPerceptualCodec, StereoPerceptualEncodedAudio};

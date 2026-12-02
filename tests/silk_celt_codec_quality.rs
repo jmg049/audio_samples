@@ -1,4 +1,4 @@
-/// Round-trip quality tests for the Opus sketch codec.
+/// Round-trip quality tests for the SILK/CELT codec.
 ///
 /// Each test encodes a signal with a fixed mode (SILK or CELT), decodes it,
 /// and measures the SNR between original and reconstructed audio.
@@ -23,18 +23,19 @@
 /// ## Run
 ///
 /// ```bash
-/// cargo test --test opus_codec_quality \
+/// cargo test --test silk_celt_codec_quality \
 ///   --no-default-features \
-///   --features "opus-codec,random-generation"
+///   --features "silk-celt-codec,random-generation"
 /// ```
 use std::time::Duration;
 
 use std::num::NonZeroU32;
 
 use audio_samples::{
-    AudioSamples, OpusBandwidth, OpusCodec, OpusConfig, OpusMode, OpusStereoCodec,
+    AudioSamples, SilkCeltBandwidth, SilkCeltCodec, SilkCeltConfig, SilkCeltMode,
+    SilkCeltStereoCodec,
     codecs::{decode, encode},
-    detect_opus_mode, sample_rate,
+    detect_silk_celt_mode, sample_rate,
     utils::comparison::snr,
     utils::generation::{sine_wave, white_noise},
 };
@@ -45,19 +46,19 @@ const SIGNAL_DURATION_MS: u64 = 200;
 
 // ── Codec constructors ────────────────────────────────────────────────────────
 
-fn silk_codec(bit_budget: u32) -> OpusCodec {
-    let config = OpusConfig::with_mode(OpusMode::Silk, bit_budget);
-    OpusCodec::new(config, WindowType::Hanning)
+fn silk_codec(bit_budget: u32) -> SilkCeltCodec {
+    let config = SilkCeltConfig::with_mode(SilkCeltMode::Silk, bit_budget);
+    SilkCeltCodec::new(config, WindowType::Hanning)
 }
 
-fn celt_codec(bit_budget: u32) -> OpusCodec {
-    let config = OpusConfig::with_mode(OpusMode::Celt, bit_budget);
-    OpusCodec::new(config, WindowType::Hanning)
+fn celt_codec(bit_budget: u32) -> SilkCeltCodec {
+    let config = SilkCeltConfig::with_mode(SilkCeltMode::Celt, bit_budget);
+    SilkCeltCodec::new(config, WindowType::Hanning)
 }
 
-fn auto_codec(bit_budget: u32) -> OpusCodec {
-    let config = OpusConfig::new(bit_budget);
-    OpusCodec::new(config, WindowType::Hanning)
+fn auto_codec(bit_budget: u32) -> SilkCeltCodec {
+    let config = SilkCeltConfig::new(bit_budget);
+    SilkCeltCodec::new(config, WindowType::Hanning)
 }
 
 // ── Test signals ──────────────────────────────────────────────────────────────
@@ -83,9 +84,9 @@ fn signal_white_noise() -> audio_samples::AudioSamples<'static, f32> {
 // ── Round-trip helper ─────────────────────────────────────────────────────────
 
 /// Encodes → decodes and returns the SNR in dB.
-fn round_trip_snr(signal: &audio_samples::AudioSamples<'static, f32>, codec: OpusCodec) -> f64 {
+fn round_trip_snr(signal: &audio_samples::AudioSamples<'static, f32>, codec: SilkCeltCodec) -> f64 {
     let encoded = encode(signal, codec).expect("encode failed");
-    let reconstructed = decode::<OpusCodec, f32>(encoded).expect("decode failed");
+    let reconstructed = decode::<SilkCeltCodec, f32>(encoded).expect("decode failed");
 
     let orig = signal.as_slice().expect("original contiguous");
     let recon = reconstructed.as_slice().expect("reconstructed contiguous");
@@ -156,7 +157,7 @@ fn silk_white_noise() {
 // ── CELT mode tests ───────────────────────────────────────────────────────────
 //
 // CELT quality is bounded by the MDCT window boundary effect.  Each 20 ms
-// Opus frame is encoded as a single MDCT window, so the first and last ~hop
+// frame is encoded as a single MDCT window, so the first and last ~hop
 // samples of every frame are windowed to near-zero.  This is the same
 // limitation as `PerceptualCodec` (see codec_quality.rs).  Thresholds are
 // set 1.5 dB below the lowest measured SNR, so they catch a loss of quality
@@ -261,7 +262,7 @@ fn celt_band_layout_low_sample_rate() {
 // ── SILK LPC round-trip unit test ─────────────────────────────────────────────
 
 /// Confirms that the SILK encode/decode pair is a near-perfect round trip.
-/// This isolates the LPC primitives from the full OpusCodec stack.
+/// This isolates the LPC primitives from the full SilkCeltCodec stack.
 #[test]
 fn silk_lpc_round_trip() {
     use audio_samples::{silk_decode_frame, silk_encode_frame};
@@ -308,10 +309,10 @@ fn silk_lpc_round_trip() {
 fn detect_mode_fullband_forces_celt() {
     let signal = signal_sine(440.0);
     let samples = signal.as_slice().expect("mono contiguous");
-    let mode = detect_opus_mode(samples, 44100, OpusBandwidth::FullBand);
+    let mode = detect_silk_celt_mode(samples, 44100, SilkCeltBandwidth::FullBand);
     assert_eq!(
         mode,
-        OpusMode::Celt,
+        SilkCeltMode::Celt,
         "FullBand must always select CELT (SILK not valid above 8 kHz)"
     );
 }
@@ -323,10 +324,10 @@ fn detect_mode_selects_celt_for_sine() {
     let signal = signal_sine(440.0);
     let samples = signal.as_slice().expect("mono contiguous");
     // WideBand: both SILK and CELT are valid, so the SFM decides.
-    let mode = detect_opus_mode(samples, 44100, OpusBandwidth::WideBand);
+    let mode = detect_silk_celt_mode(samples, 44100, SilkCeltBandwidth::WideBand);
     assert_eq!(
         mode,
-        OpusMode::Celt,
+        SilkCeltMode::Celt,
         "sustained 440 Hz sine (flat time-energy) should map to CELT"
     );
 }
@@ -344,15 +345,15 @@ fn detect_mode_selects_silk_for_burst() {
         *sample = (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 44100.0).sin() * 0.5;
     }
     // WideBand: both modes are valid, so the SFM decides.
-    let mode = detect_opus_mode(&burst, 44100, OpusBandwidth::WideBand);
+    let mode = detect_silk_celt_mode(&burst, 44100, SilkCeltBandwidth::WideBand);
     assert_eq!(
         mode,
-        OpusMode::Silk,
+        SilkCeltMode::Silk,
         "burst-then-silence (energy in one sub-window) should map to SILK"
     );
 }
 
-// ── OpusStereoCodec round-trip test ──────────────────────────────────────────
+// ── SilkCeltStereoCodec round-trip test ──────────────────────────────────────────
 
 /// Encodes a stereo signal with SILK on both channels and verifies that the
 /// decoded left channel has SNR above the SILK floor.
@@ -381,14 +382,14 @@ fn stereo_silk_round_trip() {
     .expect("valid stereo");
 
     // Encode: mid at 64 kbps SILK, side at 32 kbps SILK.
-    let codec = OpusStereoCodec::new(
-        OpusConfig::with_mode(OpusMode::Silk, 64_000),
-        OpusConfig::with_mode(OpusMode::Silk, 32_000),
+    let codec = SilkCeltStereoCodec::new(
+        SilkCeltConfig::with_mode(SilkCeltMode::Silk, 64_000),
+        SilkCeltConfig::with_mode(SilkCeltMode::Silk, 32_000),
         spectrograms::WindowType::Hanning,
     );
     let encoded = encode(&stereo, codec).expect("stereo encode");
     let recovered: AudioSamples<'static, f32> =
-        decode::<OpusStereoCodec, f32>(encoded).expect("stereo decode");
+        decode::<SilkCeltStereoCodec, f32>(encoded).expect("stereo decode");
 
     assert_eq!(recovered.num_channels().get(), 2, "decoded must be stereo");
     assert_eq!(
@@ -499,7 +500,7 @@ fn silk_ltp_detects_pitch() {
 #[test]
 fn hybrid_sine_round_trip() {
     use audio_samples::codecs::{decode, encode};
-    use audio_samples::{AudioSamples, OpusCodec, OpusConfig, OpusMode, sample_rate};
+    use audio_samples::{AudioSamples, SilkCeltCodec, SilkCeltConfig, SilkCeltMode, sample_rate};
     use spectrograms::WindowType;
 
     let sr = sample_rate!(44100);
@@ -509,8 +510,8 @@ fn hybrid_sine_round_trip() {
     let ne = non_empty_slice::NonEmptyVec::new(samples).unwrap();
     let audio = AudioSamples::<'static, f32>::from_mono_vec(ne, sr);
 
-    let config = OpusConfig::with_mode(OpusMode::Hybrid, 128_000);
-    let codec = OpusCodec::new(config, WindowType::Hanning);
+    let config = SilkCeltConfig::with_mode(SilkCeltMode::Hybrid, 128_000);
+    let codec = SilkCeltCodec::new(config, WindowType::Hanning);
 
     let encoded = encode(&audio, codec).expect("hybrid encode");
     assert!(
@@ -518,12 +519,12 @@ fn hybrid_sine_round_trip() {
             .frames
             .as_non_empty_slice()
             .iter()
-            .all(|f| f.mode == OpusMode::Hybrid),
+            .all(|f| f.mode == SilkCeltMode::Hybrid),
         "not all frames encoded as Hybrid"
     );
 
     let recovered: AudioSamples<'static, f32> =
-        decode::<OpusCodec, f32>(encoded).expect("hybrid decode");
+        decode::<SilkCeltCodec, f32>(encoded).expect("hybrid decode");
 
     let orig_ch = audio.as_slice().expect("mono contiguous");
     let rec_ch = recovered.as_slice().expect("mono contiguous");
@@ -535,18 +536,20 @@ fn hybrid_sine_round_trip() {
 #[test]
 fn hybrid_white_noise_round_trip() {
     use audio_samples::codecs::{decode, encode};
-    use audio_samples::{AudioSamples, OpusCodec, OpusConfig, OpusMode, sample_rate, white_noise};
+    use audio_samples::{
+        AudioSamples, SilkCeltCodec, SilkCeltConfig, SilkCeltMode, sample_rate, white_noise,
+    };
     use spectrograms::WindowType;
 
     let sr = sample_rate!(44100);
     let noise = white_noise::<f32>(std::time::Duration::from_millis(40), sr, 0.5, None);
 
-    let config = OpusConfig::with_mode(OpusMode::Hybrid, 128_000);
-    let codec = OpusCodec::new(config, WindowType::Hanning);
+    let config = SilkCeltConfig::with_mode(SilkCeltMode::Hybrid, 128_000);
+    let codec = SilkCeltCodec::new(config, WindowType::Hanning);
 
     let encoded = encode(&noise, codec).expect("hybrid noise encode");
     let recovered: AudioSamples<'static, f32> =
-        decode::<OpusCodec, f32>(encoded).expect("hybrid noise decode");
+        decode::<SilkCeltCodec, f32>(encoded).expect("hybrid noise decode");
 
     let orig = noise.as_slice().expect("mono contiguous");
     let rec = recovered.as_slice().expect("mono contiguous");

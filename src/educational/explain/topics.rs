@@ -893,7 +893,7 @@ pub fn autocorrelation_pitch(min_hz: f64, max_hz: f64, sample_rate_hz: f64) -> E
 /// Explains linear predictive coding (LPC) of order `order` at
 /// `sample_rate_hz`, using the conventions of the crate's
 /// `audio_samples::lpc_analysis` and `audio_samples::levinson_durbin`
-/// (available with the `opus-codec` feature).
+/// (available with the `silk-celt-codec` feature).
 ///
 /// # Arguments
 ///
@@ -944,11 +944,11 @@ pub fn lpc(order: usize, sample_rate_hz: f64) -> ExplainDoc {
         .add_symbol("E_m", "prediction-error energy after m steps");
     doc.add_see_also(
         "Analysis",
-        "audio_samples::lpc_analysis (feature opus-codec)",
+        "audio_samples::lpc_analysis (feature silk-celt-codec)",
     )
     .add_see_also(
         "Recursion",
-        "audio_samples::levinson_durbin (feature opus-codec)",
+        "audio_samples::levinson_durbin (feature silk-celt-codec)",
     );
     if order == 0 {
         doc.add_warning(
@@ -991,7 +991,7 @@ pub fn lpc(order: usize, sample_rate_hz: f64) -> ExplainDoc {
         "samples",
         r"2p",
     );
-    #[cfg(feature = "opus-codec")]
+    #[cfg(feature = "silk-celt-codec")]
     doc.add_quantity(
         "SILK reference order",
         r"p_{SILK}",

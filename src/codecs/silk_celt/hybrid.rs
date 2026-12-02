@@ -21,14 +21,14 @@ use super::silk::{
     SilkEncodedFrame, SilkState, silk_decode_frame_stateful, silk_encode_frame_stateful,
 };
 
-/// Crossover frequency for Opus hybrid mode in Hz.
+/// Crossover frequency for hybrid mode in Hz.
 ///
 /// SILK encodes 0-8 kHz; CELT encodes 8 kHz to Nyquist (RFC 6716, Section 2).
 pub const HYBRID_CROSSOVER_HZ: f32 = 8_000.0;
 
 // ── HybridEncodedFrame ────────────────────────────────────────────────────────
 
-/// One hybrid-encoded Opus audio frame.
+/// One hybrid-encoded audio frame.
 ///
 /// Stores a SILK-encoded low band and a CELT-encoded high band. The decoder
 /// reconstructs the signal by summing both decoded bands; because the encoder
@@ -97,7 +97,7 @@ fn crossover_split(samples: &[f32], alpha: f32) -> (Vec<f32>, Vec<f32>) {
 ///
 /// # Panics
 /// Panics if `frame_samples` is empty or `sample_rate` is zero (caller must
-/// guarantee both - `OpusCodec` does this before dispatch).
+/// guarantee both - `SilkCeltCodec` does this before dispatch).
 pub fn hybrid_encode_frame(
     frame_samples: &[f32],
     sample_rate: u32,
@@ -116,15 +116,15 @@ pub fn hybrid_encode_frame(
     let silk_frame = silk_encode_frame_stateful(&low_band, sample_rate, silk_state)?;
 
     // Encode high band with CELT.
-    let sr =
-        NonZeroU32::new(sample_rate).expect("sample_rate > 0 - guaranteed by OpusCodec dispatch");
+    let sr = NonZeroU32::new(sample_rate)
+        .expect("sample_rate > 0 - guaranteed by SilkCeltCodec dispatch");
     let ne = NonEmptyVec::new(high_band)
         .expect("high_band non-empty - frame_samples non-empty guaranteed by caller");
     let frame_audio: AudioSamples<'static, f32> = AudioSamples::from_mono_vec(ne, sr);
 
     // Round frame length down to even for MDCT (same as in codec.rs).
     let window_size = NonZeroUsize::new((n_samples / 2) * 2)
-        .expect("n_samples >= 4 guaranteed by OpusCodec dispatch");
+        .expect("n_samples >= 4 guaranteed by SilkCeltCodec dispatch");
 
     let celt_frame = celt_encode_frame(
         &frame_audio,

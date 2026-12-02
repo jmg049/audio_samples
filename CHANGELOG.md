@@ -9,6 +9,14 @@ All notable changes to this project are documented here.
 - `PitchDetectionMethod::HarmonicProduct` works in `track_pitch`, through the new
   `hps_pitch_detection`. It was an error before.
 
+### Changed
+
+- The teaching codec is renamed so that it cannot be mistaken for Opus: the module
+  `codecs::opus` is `codecs::silk_celt`, the feature `opus-codec` is `silk-celt-codec`, and
+  `OpusCodec`, `OpusConfig`, `OpusMode`, `OpusBandwidth`, `OpusStereoCodec` and the encoded
+  types are `SilkCeltCodec` and so on (`detect_opus_mode` is `detect_silk_celt_mode`). Error
+  operation names read `silk_celt encode` instead of `opus encode`.
+
 ### Fixed
 
 - `StreamingResampler::new` no longer panics when the two rates are equal at `Medium`,

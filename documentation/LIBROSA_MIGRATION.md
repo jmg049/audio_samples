@@ -773,7 +773,7 @@ librosa code, use the API in the right-hand column.
 | `AudioDecomposition::hpss` | Its own mask blend (`mask_softness`) and window conventions | `AudioEffects::harmonic_percussive`, `operations::effects::hpss_spectrogram` |
 | `AudioEditing::trim_silence` | Thresholds individual samples in absolute dBFS (librosa: frame RMS relative to the maximum) | `AudioEffects::trim_db` |
 | `AudioEditing::split` | Fixed-length chunking | `AudioEffects::split_db` |
-| `lpc_analysis`, `codecs::opus::lpc` (`opus-codec`) | Hamming window, autocorrelation method and a 1e-5 diagonal loading (librosa: Burg's method on the raw frame) | `AudioEffects::lpc` |
+| `lpc_analysis`, `codecs::silk_celt::lpc` (`silk-celt-codec`) | Hamming window, autocorrelation method and a 1e-5 diagonal loading (librosa: Burg's method on the raw frame) | `AudioEffects::lpc` |
 | `AudioPitchAnalysis::detect_pitch_yin`, `track_pitch`, `operations::pitch_analysis::yin_pitch_detection` | One estimate per buffer or uncentred frames; the difference function sums the `n - tau` overlapping products; no global-minimum fallback (returns `None`) | `AudioPitchTracking::yin`, `pyin` |
 | `utils::audio_math::hz_to_mel`, `mel_to_hz`, `mel_scale`, `mel_frequencies` | HTK scale (librosa's default is Slaney) | `hz_to_mel_with_scale`, `mel_frequencies_with_scale` |
 | `utils::audio_math::time_to_frames` | Rounds to the nearest frame and saturates negative times at 0 (librosa floors; about half of all times differ by one frame) | `time_to_frames_floor` |

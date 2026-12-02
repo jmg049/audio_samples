@@ -6,7 +6,7 @@
 //! decoder dequantises, rescales and runs the LPC synthesis filter.
 //! [`silk_encode_frame_stateful`] also carries the LPC filter memory across frames
 //! ([`SilkState`]) and applies a single-tap long-term predictor; this is the path
-//! [`OpusCodec`](super::OpusCodec) uses. [`silk_encode_frame`] codes a frame on its
+//! [`SilkCeltCodec`](super::SilkCeltCodec) uses. [`silk_encode_frame`] codes a frame on its
 //! own, from zero filter state.
 //!
 //! The LPC predictor removes the spectral envelope of voiced speech, leaving a

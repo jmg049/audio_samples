@@ -564,12 +564,12 @@
     doc = r#" | `psychoacoustic` | `codecs`, `codecs::perceptual` | `transforms` |"#
 )]
 #![cfg_attr(
-    feature = "opus-codec",
-    doc = r#" | `opus-codec` | [`codecs::opus`] | `psychoacoustic`, `statistics` |"#
+    feature = "silk-celt-codec",
+    doc = r#" | `silk-celt-codec` | [`codecs::silk_celt`] | `psychoacoustic`, `statistics` |"#
 )]
 #![cfg_attr(
-    not(feature = "opus-codec"),
-    doc = r#" | `opus-codec` | `codecs::opus` | `psychoacoustic`, `statistics` |"#
+    not(feature = "silk-celt-codec"),
+    doc = r#" | `silk-celt-codec` | `codecs::silk_celt` | `psychoacoustic`, `statistics` |"#
 )]
 #![cfg_attr(
     feature = "plotting",
@@ -954,15 +954,16 @@ pub use crate::codecs::perceptual::quantization::{
 #[cfg(feature = "psychoacoustic")]
 pub use crate::codecs::perceptual::codec::{decode as codec_decode, encode as codec_encode};
 
-#[cfg(feature = "opus-codec")]
-pub use crate::codecs::opus::{
-    CeltEncodedFrame, HYBRID_CROSSOVER_HZ, HybridEncodedFrame, LpcCoefficients, OpusBandwidth,
-    OpusCodec, OpusConfig, OpusEncodedAudio, OpusEncodedFrame, OpusFrameData, OpusMode,
-    OpusStereoCodec, OpusStereoEncodedAudio, SILK_LPC_ORDER, SilkEncodedFrame, SilkState,
-    celt_decode_frame, celt_encode_frame, detect_mode as detect_opus_mode, estimate_pitch,
-    hybrid_decode_frame, hybrid_encode_frame, levinson_durbin, lpc_analysis, lpc_residual,
-    lpc_residual_stateful, lpc_synthesis, lpc_synthesis_stateful, ltp_residual, ltp_synthesis,
-    silk_decode_frame, silk_decode_frame_stateful, silk_encode_frame, silk_encode_frame_stateful,
+#[cfg(feature = "silk-celt-codec")]
+pub use crate::codecs::silk_celt::{
+    CeltEncodedFrame, HYBRID_CROSSOVER_HZ, HybridEncodedFrame, LpcCoefficients, SILK_LPC_ORDER,
+    SilkCeltBandwidth, SilkCeltCodec, SilkCeltConfig, SilkCeltEncodedAudio, SilkCeltEncodedFrame,
+    SilkCeltFrameData, SilkCeltMode, SilkCeltStereoCodec, SilkCeltStereoEncodedAudio,
+    SilkEncodedFrame, SilkState, celt_decode_frame, celt_encode_frame,
+    detect_mode as detect_silk_celt_mode, estimate_pitch, hybrid_decode_frame, hybrid_encode_frame,
+    levinson_durbin, lpc_analysis, lpc_residual, lpc_residual_stateful, lpc_synthesis,
+    lpc_synthesis_stateful, ltp_residual, ltp_synthesis, silk_decode_frame,
+    silk_decode_frame_stateful, silk_encode_frame, silk_encode_frame_stateful,
 };
 
 #[cfg(feature = "random-generation")]

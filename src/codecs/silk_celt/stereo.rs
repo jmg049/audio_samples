@@ -1,11 +1,11 @@
-//! [`OpusStereoCodec`]: two channels coded as mid, `(L + R) / 2`, and side,
-//! `(L − R) / 2`, each by its own [`OpusCodec`] with its own bit budget, as
+//! [`SilkCeltStereoCodec`]: two channels coded as mid, `(L + R) / 2`, and side,
+//! `(L − R) / 2`, each by its own [`SilkCeltCodec`] with its own bit budget, as
 //! [`perceptual::stereo`](crate::codecs::perceptual::stereo) does for the perceptual
 //! codec. The side signal of a correlated recording is weak and takes a lower bit
 //! rate.
 //!
 //! ```rust
-//! use audio_samples::codecs::opus::{OpusConfig, OpusMode, OpusStereoCodec};
+//! use audio_samples::codecs::silk_celt::{SilkCeltConfig, SilkCeltMode, SilkCeltStereoCodec};
 //! use audio_samples::codecs::{decode, encode};
 //! use audio_samples::{AudioSamples, sample_rate};
 //! use ndarray::Array2;
@@ -20,11 +20,11 @@
 //! )
 //! .unwrap();
 //!
-//! let mid = OpusConfig::with_mode(OpusMode::Celt, 96_000);
-//! let side = OpusConfig::with_mode(OpusMode::Celt, 32_000);
-//! let codec = OpusStereoCodec::new(mid, side, WindowType::Hanning);
+//! let mid = SilkCeltConfig::with_mode(SilkCeltMode::Celt, 96_000);
+//! let side = SilkCeltConfig::with_mode(SilkCeltMode::Celt, 32_000);
+//! let codec = SilkCeltStereoCodec::new(mid, side, WindowType::Hanning);
 //! let encoded = encode(&stereo, codec).unwrap();
-//! let decoded = decode::<OpusStereoCodec, f32>(encoded).unwrap();
+//! let decoded = decode::<SilkCeltStereoCodec, f32>(encoded).unwrap();
 //! assert_eq!(decoded.num_channels().get(), 2);
 //! ```
 
@@ -38,36 +38,36 @@ use crate::codecs::perceptual::stereo::{mid_side_decode, mid_side_encode};
 use crate::traits::AudioTypeConversion;
 use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample};
 
-use super::codec::{OpusCodec, OpusEncodedAudio};
-use super::mode::OpusConfig;
+use super::codec::{SilkCeltCodec, SilkCeltEncodedAudio};
+use super::mode::SilkCeltConfig;
 
-// ── OpusStereoEncodedAudio ────────────────────────────────────────────────────
+// ── SilkCeltStereoEncodedAudio ────────────────────────────────────────────────────
 
-/// In-memory encoded audio produced by [`OpusStereoCodec`].
+/// In-memory encoded audio produced by [`SilkCeltStereoCodec`].
 ///
 /// Holds independently encoded mid and side channels plus the original signal
 /// metadata needed for reconstruction.
 #[derive(Debug, Clone)]
-pub struct OpusStereoEncodedAudio {
+pub struct SilkCeltStereoEncodedAudio {
     /// Encoded mid (sum) channel.
-    pub mid: OpusEncodedAudio,
+    pub mid: SilkCeltEncodedAudio,
     /// Encoded side (difference) channel.
-    pub side: OpusEncodedAudio,
+    pub side: SilkCeltEncodedAudio,
     /// Total original signal length in samples per channel.
     pub original_length: usize,
     /// Sample rate of the original signal.
     pub sample_rate: NonZeroU32,
 }
 
-// ── OpusStereoCodec ───────────────────────────────────────────────────────────
+// ── SilkCeltStereoCodec ───────────────────────────────────────────────────────────
 
-/// A two-channel Opus codec using Mid/Side matrix coding.
+/// A two-channel SILK/CELT codec using Mid/Side matrix coding.
 ///
 /// ## What
 ///
 /// Takes a stereo (`2 × N`) signal, applies the M/S transform to decorrelate
 /// the channels, and codes mid and side independently with separate
-/// [`OpusCodec`] instances.
+/// [`SilkCeltCodec`] instances.
 ///
 /// ## Invariants
 ///
@@ -75,17 +75,17 @@ pub struct OpusStereoEncodedAudio {
 /// - `mid_config` and `side_config` are applied to the respective mono signals
 ///   produced by the M/S transform.
 #[derive(Debug, Clone)]
-pub struct OpusStereoCodec {
+pub struct SilkCeltStereoCodec {
     /// Codec configuration for the mid (sum) channel.
-    pub mid_config: OpusConfig,
+    pub mid_config: SilkCeltConfig,
     /// Codec configuration for the side (difference) channel.
-    pub side_config: OpusConfig,
+    pub side_config: SilkCeltConfig,
     /// MDCT window function shared by both channel codecs.
     pub window: WindowType,
 }
 
-impl OpusStereoCodec {
-    /// Creates an `OpusStereoCodec`.
+impl SilkCeltStereoCodec {
+    /// Creates an `SilkCeltStereoCodec`.
     ///
     /// # Arguments
     /// - `mid_config` - Configuration for the mid channel (common content).
@@ -95,7 +95,11 @@ impl OpusStereoCodec {
     /// - `window` - MDCT window function for CELT frames on both channels.
     #[inline]
     #[must_use]
-    pub fn new(mid_config: OpusConfig, side_config: OpusConfig, window: WindowType) -> Self {
+    pub fn new(
+        mid_config: SilkCeltConfig,
+        side_config: SilkCeltConfig,
+        window: WindowType,
+    ) -> Self {
         Self {
             mid_config,
             side_config,
@@ -103,21 +107,21 @@ impl OpusStereoCodec {
         }
     }
 
-    /// Builds the mid-channel [`OpusCodec`].
-    fn mid_codec(&self) -> OpusCodec {
-        OpusCodec::new(self.mid_config.clone(), self.window.clone())
+    /// Builds the mid-channel [`SilkCeltCodec`].
+    fn mid_codec(&self) -> SilkCeltCodec {
+        SilkCeltCodec::new(self.mid_config.clone(), self.window.clone())
     }
 
-    /// Builds the side-channel [`OpusCodec`].
-    fn side_codec(&self) -> OpusCodec {
-        OpusCodec::new(self.side_config.clone(), self.window.clone())
+    /// Builds the side-channel [`SilkCeltCodec`].
+    fn side_codec(&self) -> SilkCeltCodec {
+        SilkCeltCodec::new(self.side_config.clone(), self.window.clone())
     }
 }
 
 // ── AudioCodec impl ───────────────────────────────────────────────────────────
 
-impl AudioCodec for OpusStereoCodec {
-    type Encoded = OpusStereoEncodedAudio;
+impl AudioCodec for SilkCeltStereoCodec {
+    type Encoded = SilkCeltStereoEncodedAudio;
 
     fn encode<T: StandardSample>(
         self,
@@ -127,7 +131,7 @@ impl AudioCodec for OpusStereoCodec {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "audio",
                 format!(
-                    "OpusStereoCodec requires exactly 2 channels, got {}",
+                    "SilkCeltStereoCodec requires exactly 2 channels, got {}",
                     audio.num_channels()
                 ),
             )));
@@ -158,10 +162,10 @@ impl AudioCodec for OpusStereoCodec {
         let (mid_samples, side_samples) = mid_side_encode(&left, &right);
 
         let mid_ne = NonEmptyVec::new(mid_samples).map_err(|_| AudioSampleError::EmptyData {
-            operation: "opus stereo encode".to_string(),
+            operation: "silk_celt stereo encode".to_string(),
         })?;
         let side_ne = NonEmptyVec::new(side_samples).map_err(|_| AudioSampleError::EmptyData {
-            operation: "opus stereo encode".to_string(),
+            operation: "silk_celt stereo encode".to_string(),
         })?;
 
         let mid_audio: AudioSamples<'static, f32> =
@@ -173,7 +177,7 @@ impl AudioCodec for OpusStereoCodec {
         let mid = self.mid_codec().encode(&mid_audio)?;
         let side = self.side_codec().encode(&side_audio)?;
 
-        Ok(OpusStereoEncodedAudio {
+        Ok(SilkCeltStereoEncodedAudio {
             mid,
             side,
             original_length,
@@ -191,17 +195,17 @@ impl AudioCodec for OpusStereoCodec {
         let target_length = encoded.original_length;
 
         // Decode mid and side as mono f32.
-        let mid_f32 = OpusCodec::decode::<f32>(encoded.mid)?;
-        let side_f32 = OpusCodec::decode::<f32>(encoded.side)?;
+        let mid_f32 = SilkCeltCodec::decode::<f32>(encoded.mid)?;
+        let side_f32 = SilkCeltCodec::decode::<f32>(encoded.side)?;
 
         let mid_ch = mid_f32
             .channels()
             .next()
-            .expect("OpusCodec::decode returns mono");
+            .expect("SilkCeltCodec::decode returns mono");
         let side_ch = side_f32
             .channels()
             .next()
-            .expect("OpusCodec::decode returns mono");
+            .expect("SilkCeltCodec::decode returns mono");
 
         let mid_samples = mid_ch.as_slice().expect("mono contiguous");
         let side_samples = side_ch.as_slice().expect("mono contiguous");
@@ -218,7 +222,7 @@ impl AudioCodec for OpusStereoCodec {
             .collect();
         let interleaved_ne =
             NonEmptyVec::new(interleaved).map_err(|_| AudioSampleError::EmptyData {
-                operation: "opus stereo encode".to_string(),
+                operation: "silk_celt stereo encode".to_string(),
             })?;
 
         let stereo_f32: AudioSamples<'static, f32> = AudioSamples::from_interleaved_vec(

@@ -29,11 +29,11 @@ use crate::{AudioSampleResult, AudioSamples, StandardSample};
 
 // ── CeltEncodedFrame ──────────────────────────────────────────────────────────
 
-/// One CELT-encoded Opus audio frame.
+/// One CELT-encoded audio frame.
 ///
 /// The in-memory representation is equivalent to
 /// [`crate::codecs::perceptual::codec::EncodedSegment`] scoped to a single
-/// Opus frame. The `window_size` equals the frame length, so `n_frames` is
+/// frame. The `window_size` equals the frame length, so `n_frames` is
 /// typically 1 or 2 depending on how the MDCT hop interacts with the frame
 /// boundary.
 ///
@@ -45,13 +45,13 @@ pub struct CeltEncodedFrame {
     pub quantized: NonEmptyVec<i32>,
     /// Number of MDCT bins per frame (`window_size / 2`).
     pub n_coefficients: NonZeroUsize,
-    /// Number of MDCT analysis frames produced from this Opus frame.
+    /// Number of MDCT analysis frames produced from this frame.
     pub n_frames: NonZeroUsize,
     /// MDCT parameters used during analysis.
     pub mdct_params: MdctParams,
     /// Per-band bit allocation used for quantisation and dequantisation.
     pub allocation: BitAllocationResult,
-    /// Number of PCM samples in the original Opus frame.
+    /// Number of PCM samples in the original frame.
     pub n_samples: usize,
 }
 
@@ -113,7 +113,7 @@ pub fn celt_encode_frame<T: StandardSample>(
 
 // ── celt_decode_frame ─────────────────────────────────────────────────────────
 
-/// Decodes a CELT-encoded Opus audio frame.
+/// Decodes a CELT-encoded audio frame.
 ///
 /// Dequantises the MDCT coefficients and applies the IMDCT with overlap-add to
 /// reconstruct the time-domain signal.

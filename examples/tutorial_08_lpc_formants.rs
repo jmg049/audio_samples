@@ -9,7 +9,7 @@
 //!    train at f0 = 120 Hz (the glottal source) through an all-pole filter whose
 //!    three resonances (formants) are known exactly.
 //! 2. Estimates LPC coefficients with the crate's `lpc_analysis` (feature
-//!    `opus-codec`) and with a Levinson-Durbin recursion written out here, and
+//!    `silk-celt-codec`) and with a Levinson-Durbin recursion written out here, and
 //!    checks that they agree and solve the order-p normal equations.
 //! 3. Finds the roots of A(z) with a small Durand-Kerner root finder and turns
 //!    the complex pole pairs back into formant frequencies and bandwidths.

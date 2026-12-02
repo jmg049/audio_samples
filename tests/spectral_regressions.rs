@@ -4,10 +4,10 @@
 #![cfg(all(
     feature = "transforms",
     feature = "decomposition",
-    feature = "opus-codec"
+    feature = "silk-celt-codec"
 ))]
 
-use audio_samples::codecs::opus::{levinson_durbin, lpc_analysis};
+use audio_samples::codecs::silk_celt::{levinson_durbin, lpc_analysis};
 use audio_samples::operations::hpss::HpssConfig;
 use audio_samples::utils::audio_math::frequency_to_note;
 use audio_samples::{AudioSamples, AudioTransforms, nzu, sample_rate};

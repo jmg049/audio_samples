@@ -1,9 +1,9 @@
-//! Opus operating mode, audio bandwidth, and codec configuration types.
+//! Operating mode, audio bandwidth, and codec configuration types.
 //!
 //! ## Modes
 //!
-//! Opus defines three operating modes (RFC 6716 §2); this crate's Opus-inspired
-//! teaching codec mirrors them (it is not bitstream compatible with Opus):
+//! Opus defines three operating modes (RFC 6716 §2); this crate's teaching
+//! codec mirrors them (it is not bitstream compatible with Opus):
 //!
 //! | Mode   | Description |
 //! |--------|-------------|
@@ -11,20 +11,20 @@
 //! | `CELT` | MDCT codec for fullband music and generic audio (CELT/Xiph). |
 //! | `Hybrid` | SILK for 0-8 kHz, CELT extension for 8-20 kHz. |
 //!
-//! [`OpusConfig::mode`] forces a mode; `None` selects one per frame with
+//! [`SilkCeltConfig::mode`] forces a mode; `None` selects one per frame with
 //! [`detect_mode`].
 
-// ── OpusMode ──────────────────────────────────────────────────────────────────
+// ── SilkCeltMode ──────────────────────────────────────────────────────────────────
 
 /// Guard added to each sub-band energy before taking `ln()`, preventing `ln(0)`
 /// for silent sub-bands. The value is negligible compared to any audible signal.
 const LOG_GUARD_EPSILON: f64 = 1e-10;
 
-/// Operating mode of the Opus codec for a given audio frame.
+/// Operating mode of the codec for a given audio frame.
 ///
 /// See the [module documentation](self) for a comparison of modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpusMode {
+pub enum SilkCeltMode {
     /// SILK speech codec: linear prediction coding.
     ///
     /// Best suited for narrowband and wideband speech signals. Uses an
@@ -47,14 +47,14 @@ pub enum OpusMode {
     Hybrid,
 }
 
-// ── OpusBandwidth ─────────────────────────────────────────────────────────────
+// ── SilkCeltBandwidth ─────────────────────────────────────────────────────────────
 
-/// Audio bandwidth of an Opus stream.
+/// Audio bandwidth of an encoded stream.
 ///
 /// Limits the highest reproduced frequency and constrains which modes are
 /// applicable (RFC 6716 §2.1.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpusBandwidth {
+pub enum SilkCeltBandwidth {
     /// Narrowband: 0-4 kHz. Applicable mode: SILK only.
     NarrowBand,
     /// Mediumband: 0-6 kHz. Applicable mode: SILK only.
@@ -67,7 +67,7 @@ pub enum OpusBandwidth {
     FullBand,
 }
 
-impl OpusBandwidth {
+impl SilkCeltBandwidth {
     /// Returns the upper frequency limit in Hz for this bandwidth.
     #[inline]
     #[must_use]
@@ -83,7 +83,7 @@ impl OpusBandwidth {
 
     /// Returns `true` if SILK is a valid mode for this bandwidth.
     ///
-    /// SILK is only applicable up to and including [`OpusBandwidth::WideBand`].
+    /// SILK is only applicable up to and including [`SilkCeltBandwidth::WideBand`].
     #[inline]
     #[must_use]
     pub const fn supports_silk(self) -> bool {
@@ -92,7 +92,7 @@ impl OpusBandwidth {
 
     /// Returns `true` if CELT is a valid mode for this bandwidth.
     ///
-    /// CELT requires at least [`OpusBandwidth::WideBand`] to be useful.
+    /// CELT requires at least [`SilkCeltBandwidth::WideBand`] to be useful.
     #[inline]
     #[must_use]
     pub const fn supports_celt(self) -> bool {
@@ -100,25 +100,25 @@ impl OpusBandwidth {
     }
 }
 
-// ── OpusConfig ────────────────────────────────────────────────────────────────
+// ── SilkCeltConfig ────────────────────────────────────────────────────────────────
 
-/// Configuration parameters for the Opus sketch codec.
+/// Configuration parameters for the SILK/CELT codec.
 ///
-/// Passed to [`crate::codecs::opus::OpusCodec::new`] to control the operating
+/// Passed to [`crate::codecs::silk_celt::SilkCeltCodec::new`] to control the operating
 /// mode, bandwidth, bit budget, and frame length.
 #[derive(Debug, Clone, PartialEq)]
-pub struct OpusConfig {
+pub struct SilkCeltConfig {
     /// Forced operating mode for all frames.
     ///
     /// When `None`, the mode is detected automatically per frame via
     /// [`detect_mode`].
-    pub mode: Option<OpusMode>,
+    pub mode: Option<SilkCeltMode>,
 
     /// Audio bandwidth constraint.
     ///
     /// Determines the maximum reproduced frequency and restricts applicable
-    /// modes. Use [`OpusBandwidth::FullBand`] for generic audio.
-    pub bandwidth: OpusBandwidth,
+    /// modes. Use [`SilkCeltBandwidth::FullBand`] for generic audio.
+    pub bandwidth: SilkCeltBandwidth,
 
     /// Total bit budget per CELT frame, or the overall coding budget for SILK
     /// residual quantisation.
@@ -126,7 +126,7 @@ pub struct OpusConfig {
 
     /// Duration of one audio frame in milliseconds.
     ///
-    /// Valid Opus values are 2.5, 5, 10, 20, 40, and 60 ms. Other positive
+    /// Valid values are 2.5, 5, 10, 20, 40, and 60 ms. Other positive
     /// values are accepted but may produce sub-optimal performance. Default: 20 ms.
     pub frame_size_ms: f32,
 
@@ -137,10 +137,10 @@ pub struct OpusConfig {
     pub min_bits_per_band: u8,
 }
 
-impl OpusConfig {
-    /// Creates an `OpusConfig` with automatic mode detection and fullband audio.
+impl SilkCeltConfig {
+    /// Creates an `SilkCeltConfig` with automatic mode detection and fullband audio.
     ///
-    /// Uses [`OpusBandwidth::FullBand`], a 20 ms frame, and `min_bits_per_band = 1`.
+    /// Uses [`SilkCeltBandwidth::FullBand`], a 20 ms frame, and `min_bits_per_band = 1`.
     ///
     /// # Arguments
     /// - `bit_budget` - Bit budget per frame.
@@ -149,24 +149,24 @@ impl OpusConfig {
     pub fn new(bit_budget: u32) -> Self {
         Self {
             mode: None,
-            bandwidth: OpusBandwidth::FullBand,
+            bandwidth: SilkCeltBandwidth::FullBand,
             bit_budget,
             frame_size_ms: 20.0,
             min_bits_per_band: 1,
         }
     }
 
-    /// Creates an `OpusConfig` with a fixed operating mode.
+    /// Creates an `SilkCeltConfig` with a fixed operating mode.
     ///
     /// # Arguments
     /// - `mode` - Operating mode forced for every frame.
     /// - `bit_budget` - Bit budget per frame.
     #[inline]
     #[must_use]
-    pub fn with_mode(mode: OpusMode, bit_budget: u32) -> Self {
+    pub fn with_mode(mode: SilkCeltMode, bit_budget: u32) -> Self {
         Self {
             mode: Some(mode),
-            bandwidth: OpusBandwidth::FullBand,
+            bandwidth: SilkCeltBandwidth::FullBand,
             bit_budget,
             frame_size_ms: 20.0,
             min_bits_per_band: 1,
@@ -191,9 +191,9 @@ impl OpusConfig {
 ///    F ≈ 1 for stationary signals (steady tones, noise); F ≈ 0 for bursty signals
 ///    (speech with pauses, isolated transients).
 /// 3. Apply thresholds:
-///    - F > 0.8 → [`OpusMode::Celt`]
-///    - F < 0.4 → [`OpusMode::Silk`]
-///    - Otherwise → [`OpusMode::Hybrid`]
+///    - F > 0.8 → [`SilkCeltMode::Celt`]
+///    - F < 0.4 → [`SilkCeltMode::Silk`]
+///    - Otherwise → [`SilkCeltMode::Hybrid`]
 ///
 /// > **Note on interpretation**: F is computed from time-domain sub-window
 /// > energies, so it measures temporal stationarity, not spectral flatness
@@ -202,27 +202,31 @@ impl OpusConfig {
 /// # Arguments
 /// - `samples` - One audio frame (typically 20 ms of PCM, f32).
 /// - `_sample_rate` - Sample rate in Hz (reserved for future use).
-/// - `bandwidth` - Bandwidth constraint from [`OpusConfig`].
+/// - `bandwidth` - Bandwidth constraint from [`SilkCeltConfig`].
 #[must_use]
-pub fn detect_mode(samples: &[f32], _sample_rate: u32, bandwidth: OpusBandwidth) -> OpusMode {
+pub fn detect_mode(
+    samples: &[f32],
+    _sample_rate: u32,
+    bandwidth: SilkCeltBandwidth,
+) -> SilkCeltMode {
     // Bandwidth hard-constraints.
     if !bandwidth.supports_celt() {
-        return OpusMode::Silk;
+        return SilkCeltMode::Silk;
     }
     if !bandwidth.supports_silk() {
-        return OpusMode::Celt;
+        return SilkCeltMode::Celt;
     }
 
     let n = samples.len();
     if n < 4 {
-        return OpusMode::Celt;
+        return SilkCeltMode::Celt;
     }
 
     // Split frame into 8 sub-bands and compute SFM over band energies.
     const N_SUB_BANDS: usize = 8;
     let band_size = n / N_SUB_BANDS;
     if band_size == 0 {
-        return OpusMode::Celt;
+        return SilkCeltMode::Celt;
     }
 
     let mut band_energies = [0.0f64; N_SUB_BANDS];
@@ -243,10 +247,10 @@ pub fn detect_mode(samples: &[f32], _sample_rate: u32, bandwidth: OpusBandwidth)
     let sfm = (geom_mean / arith_mean) as f32;
 
     if sfm > 0.8 {
-        OpusMode::Celt
+        SilkCeltMode::Celt
     } else if sfm < 0.4 {
-        OpusMode::Silk
+        SilkCeltMode::Silk
     } else {
-        OpusMode::Hybrid
+        SilkCeltMode::Hybrid
     }
 }

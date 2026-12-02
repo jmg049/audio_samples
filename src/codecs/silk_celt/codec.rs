@@ -1,4 +1,4 @@
-//! [`OpusCodec`], [`OpusEncodedAudio`] and their [`AudioCodec`] implementation:
+//! [`SilkCeltCodec`], [`SilkCeltEncodedAudio`] and their [`AudioCodec`] implementation:
 //! mono audio cut into frames of `frame_size_ms` (20 ms by default), each coded
 //! with SILK, CELT or hybrid mode and decoded in order with the SILK filter state
 //! carried from frame to frame. The [module page](super) has an example.
@@ -15,18 +15,18 @@ use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, S
 
 use super::celt::{CeltEncodedFrame, celt_decode_frame, celt_encode_frame};
 use super::hybrid::{HybridEncodedFrame, hybrid_decode_frame, hybrid_encode_frame};
-use super::mode::{OpusConfig, OpusMode, detect_mode};
+use super::mode::{SilkCeltConfig, SilkCeltMode, detect_mode};
 use super::silk::{
     SilkEncodedFrame, SilkState, silk_decode_frame_stateful, silk_encode_frame_stateful,
 };
 
-// ── OpusFrameData ─────────────────────────────────────────────────────────────
+// ── SilkCeltFrameData ─────────────────────────────────────────────────────────────
 
-/// Codec-specific payload for one encoded Opus frame.
+/// Codec-specific payload for one encoded frame.
 ///
-/// The active variant matches the [`OpusEncodedFrame::mode`] field.
+/// The active variant matches the [`SilkCeltEncodedFrame::mode`] field.
 #[derive(Debug, Clone)]
-pub enum OpusFrameData {
+pub enum SilkCeltFrameData {
     /// SILK-encoded payload: LPC coefficients and quantised residual.
     Silk(SilkEncodedFrame),
     /// CELT-encoded payload: quantised MDCT coefficients and bit allocation.
@@ -35,69 +35,69 @@ pub enum OpusFrameData {
     Hybrid(HybridEncodedFrame),
 }
 
-// ── OpusEncodedFrame ──────────────────────────────────────────────────────────
+// ── SilkCeltEncodedFrame ──────────────────────────────────────────────────────────
 
-/// One encoded Opus audio frame.
+/// One encoded audio frame.
 ///
 /// Stores the operating mode, the encoded payload, and the number of PCM
 /// samples in the original frame (needed for accurate truncation on decode).
 #[derive(Debug, Clone)]
-pub struct OpusEncodedFrame {
+pub struct SilkCeltEncodedFrame {
     /// Mode used to encode this frame.
-    pub mode: OpusMode,
+    pub mode: SilkCeltMode,
     /// Codec-specific encoded payload.
-    pub data: OpusFrameData,
+    pub data: SilkCeltFrameData,
     /// Number of PCM samples in the original frame.
     pub n_samples: usize,
 }
 
-// ── OpusEncodedAudio ──────────────────────────────────────────────────────────
+// ── SilkCeltEncodedAudio ──────────────────────────────────────────────────────────
 
-/// In-memory encoded audio produced by [`OpusCodec`].
+/// In-memory encoded audio produced by [`SilkCeltCodec`].
 ///
-/// Contains one [`OpusEncodedFrame`] per audio frame in temporal order.
+/// Contains one [`SilkCeltEncodedFrame`] per audio frame in temporal order.
 /// Everything needed to reconstruct the original signal is embedded: LPC
 /// coefficients, MDCT parameters, per-band quantisation step sizes, and the
 /// total original signal length.
 #[derive(Debug, Clone)]
-pub struct OpusEncodedAudio {
+pub struct SilkCeltEncodedAudio {
     /// Encoded frames in temporal order.
-    pub frames: NonEmptyVec<OpusEncodedFrame>,
+    pub frames: NonEmptyVec<SilkCeltEncodedFrame>,
     /// Total original signal length in samples.
     pub original_length: usize,
     /// Sample rate of the original signal.
     pub sample_rate: NonZeroU32,
 }
 
-// ── OpusCodec ─────────────────────────────────────────────────────────────────
+// ── SilkCeltCodec ─────────────────────────────────────────────────────────────────
 
-/// An Opus-inspired perceptual codec supporting SILK (speech) and CELT (music) modes.
+/// An Perceptual codec supporting SILK (speech) and CELT (music) modes.
 ///
 /// ## What
 ///
-/// `OpusCodec` segments audio into fixed-length frames (default 20 ms) and
+/// `SilkCeltCodec` segments audio into fixed-length frames (default 20 ms) and
 /// encodes each frame using either:
 ///
 /// - **SILK** - order-16 LPC + 16-bit residual quantisation (speech).
 /// - **CELT** - MDCT + CELT-band psychoacoustic masking (music/generic).
 ///
-/// The mode is either fixed via [`OpusConfig::mode`] or detected per-frame with
+/// The mode is either fixed via [`SilkCeltConfig::mode`] or detected per-frame with
 /// a spectral-flatness heuristic ([`detect_mode`]).
 ///
 /// ## Architecture
 ///
 /// ```text
 /// AudioSamples<T>
-///     └── frame 0  ──► detect_mode ──► SILK encode ──► OpusEncodedFrame(Silk)
-///     └── frame 1  ──► detect_mode ──► CELT encode ──► OpusEncodedFrame(Celt)
+///     └── frame 0  ──► detect_mode ──► SILK encode ──► SilkCeltEncodedFrame(Silk)
+///     └── frame 1  ──► detect_mode ──► CELT encode ──► SilkCeltEncodedFrame(Celt)
 ///     └── …
-///     └── OpusEncodedAudio { frames, original_length, sample_rate }
+///     └── SilkCeltEncodedAudio { frames, original_length, sample_rate }
 /// ```
 ///
 /// ## Core design decisions
 ///
 /// - The CELT band layout is auto-derived from the frame size and signal sample
-///   rate unless [`OpusCodec::with_perceptual_config`] provides an explicit one.
+///   rate unless [`SilkCeltCodec::with_perceptual_config`] provides an explicit one.
 /// - Hybrid mode splits at 8 kHz: SILK encodes the low band, CELT the high band.
 /// - SILK frames carry cross-frame LPC state and long-term prediction (LTP).
 ///
@@ -112,21 +112,21 @@ pub struct OpusEncodedAudio {
 /// # use audio_samples::{sample_rate, sine_wave};
 /// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(48000), 0.5);
 /// use audio_samples::codecs::{encode, decode};
-/// use audio_samples::codecs::opus::{OpusCodec, OpusConfig, OpusMode};
+/// use audio_samples::codecs::silk_celt::{SilkCeltCodec, SilkCeltConfig, SilkCeltMode};
 /// use spectrograms::WindowType;
 ///
-/// let config = OpusConfig::with_mode(OpusMode::Celt, 128_000);
-/// let codec  = OpusCodec::new(config, WindowType::Hanning);
+/// let config = SilkCeltConfig::with_mode(SilkCeltMode::Celt, 128_000);
+/// let codec  = SilkCeltCodec::new(config, WindowType::Hanning);
 ///
 /// let encoded   = encode(&audio, codec)?;
-/// let recovered = decode::<OpusCodec, f32>(encoded)?;
+/// let recovered = decode::<SilkCeltCodec, f32>(encoded)?;
 /// assert_eq!(recovered.samples_per_channel(), audio.samples_per_channel());
 /// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[derive(Debug, Clone)]
-pub struct OpusCodec {
+pub struct SilkCeltCodec {
     /// Codec configuration: mode, bandwidth, bit budget, frame size.
-    pub config: OpusConfig,
+    pub config: SilkCeltConfig,
     /// Explicit CELT band layout. When `None`, a CELT-style layout is
     /// auto-constructed from the signal's sample rate and frame size.
     pub band_layout: Option<BandLayout>,
@@ -137,8 +137,8 @@ pub struct OpusCodec {
     pub window: WindowType,
 }
 
-impl OpusCodec {
-    /// Creates an `OpusCodec` with automatic CELT band layout and MPEG-1
+impl SilkCeltCodec {
+    /// Creates an `SilkCeltCodec` with automatic CELT band layout and MPEG-1
     /// psychoacoustic parameters.
     ///
     /// The CELT band layout is derived from the signal's sample rate and frame
@@ -149,7 +149,7 @@ impl OpusCodec {
     /// - `window` - MDCT window function for CELT frames.
     #[inline]
     #[must_use]
-    pub fn new(config: OpusConfig, window: WindowType) -> Self {
+    pub fn new(config: SilkCeltConfig, window: WindowType) -> Self {
         Self {
             config,
             band_layout: None,
@@ -158,7 +158,7 @@ impl OpusCodec {
         }
     }
 
-    /// Creates an `OpusCodec` with explicit CELT perceptual configuration.
+    /// Creates an `SilkCeltCodec` with explicit CELT perceptual configuration.
     ///
     /// Use this variant when you need full control over the CELT band layout and
     /// psychoacoustic parameters (e.g., for a fixed target sample rate).
@@ -172,7 +172,7 @@ impl OpusCodec {
     #[inline]
     #[must_use]
     pub fn with_perceptual_config(
-        config: OpusConfig,
+        config: SilkCeltConfig,
         window: WindowType,
         band_layout: BandLayout,
         psych_config: PsychoacousticConfig,
@@ -223,8 +223,8 @@ fn resolve_psych_config(
 
 // ── AudioCodec impl ───────────────────────────────────────────────────────────
 
-impl AudioCodec for OpusCodec {
-    type Encoded = OpusEncodedAudio;
+impl AudioCodec for SilkCeltCodec {
+    type Encoded = SilkCeltEncodedAudio;
 
     fn encode<T: StandardSample>(
         self,
@@ -233,7 +233,7 @@ impl AudioCodec for OpusCodec {
         if audio.num_channels().get() != 1 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "audio",
-                "OpusCodec requires mono input; mix down or extract a channel first",
+                "SilkCeltCodec requires mono input; mix down or extract a channel first",
             )));
         }
 
@@ -261,7 +261,7 @@ impl AudioCodec for OpusCodec {
         let all_samples: &[f32] = channel.as_slice().expect("to_format always contiguous");
 
         let n_frames_estimate = original_length.div_ceil(frame_size);
-        let mut frames: Vec<OpusEncodedFrame> = Vec::with_capacity(n_frames_estimate);
+        let mut frames: Vec<SilkCeltEncodedFrame> = Vec::with_capacity(n_frames_estimate);
         let mut silk_state = SilkState::default();
         let mut offset = 0;
 
@@ -277,28 +277,28 @@ impl AudioCodec for OpusCodec {
 
             // Frames shorter than 4 samples are forced to SILK to avoid MDCT issues.
             let effective_mode = if n_samples < 4 {
-                OpusMode::Silk
+                SilkCeltMode::Silk
             } else {
                 raw_mode
             };
 
             let encoded_frame = match effective_mode {
-                OpusMode::Silk => {
+                SilkCeltMode::Silk => {
                     let silk_frame = silk_encode_frame_stateful(
                         frame_samples,
                         sample_rate.get(),
                         &mut silk_state,
                     )?;
-                    OpusEncodedFrame {
-                        mode: OpusMode::Silk,
-                        data: OpusFrameData::Silk(silk_frame),
+                    SilkCeltEncodedFrame {
+                        mode: SilkCeltMode::Silk,
+                        data: SilkCeltFrameData::Silk(silk_frame),
                         n_samples,
                     }
                 }
-                OpusMode::Celt => {
+                SilkCeltMode::Celt => {
                     let ne = NonEmptyVec::new(frame_samples.to_vec()).map_err(|_| {
                         AudioSampleError::EmptyData {
-                            operation: "opus encode".to_string(),
+                            operation: "silk_celt encode".to_string(),
                         }
                     })?;
                     let frame_audio: AudioSamples<'static, f32> =
@@ -317,13 +317,13 @@ impl AudioCodec for OpusCodec {
                         self.config.bit_budget,
                         self.config.min_bits_per_band,
                     )?;
-                    OpusEncodedFrame {
-                        mode: OpusMode::Celt,
-                        data: OpusFrameData::Celt(celt_frame),
+                    SilkCeltEncodedFrame {
+                        mode: SilkCeltMode::Celt,
+                        data: SilkCeltFrameData::Celt(celt_frame),
                         n_samples,
                     }
                 }
-                OpusMode::Hybrid => {
+                SilkCeltMode::Hybrid => {
                     let hybrid_frame = hybrid_encode_frame(
                         frame_samples,
                         sample_rate.get(),
@@ -334,9 +334,9 @@ impl AudioCodec for OpusCodec {
                         self.config.min_bits_per_band,
                         &mut silk_state,
                     )?;
-                    OpusEncodedFrame {
-                        mode: OpusMode::Hybrid,
-                        data: OpusFrameData::Hybrid(hybrid_frame),
+                    SilkCeltEncodedFrame {
+                        mode: SilkCeltMode::Hybrid,
+                        data: SilkCeltFrameData::Hybrid(hybrid_frame),
                         n_samples,
                     }
                 }
@@ -347,10 +347,10 @@ impl AudioCodec for OpusCodec {
         }
 
         let frames_ne = NonEmptyVec::new(frames).map_err(|_| AudioSampleError::EmptyData {
-            operation: "opus encode".to_string(),
+            operation: "silk_celt encode".to_string(),
         })?;
 
-        Ok(OpusEncodedAudio {
+        Ok(SilkCeltEncodedAudio {
             frames: frames_ne,
             original_length,
             sample_rate,
@@ -371,11 +371,11 @@ impl AudioCodec for OpusCodec {
 
         for frame in encoded.frames.into_vec() {
             let frame_samples = match frame.data {
-                OpusFrameData::Silk(silk_frame) => {
+                SilkCeltFrameData::Silk(silk_frame) => {
                     silk_decode_frame_stateful(&silk_frame, &mut silk_state)
                 }
-                OpusFrameData::Celt(celt_frame) => celt_decode_frame(celt_frame, sample_rate)?,
-                OpusFrameData::Hybrid(hybrid_frame) => {
+                SilkCeltFrameData::Celt(celt_frame) => celt_decode_frame(celt_frame, sample_rate)?,
+                SilkCeltFrameData::Hybrid(hybrid_frame) => {
                     hybrid_decode_frame(hybrid_frame, sample_rate, &mut silk_state)?
                 }
             };
@@ -386,7 +386,7 @@ impl AudioCodec for OpusCodec {
 
         let samples_ne =
             NonEmptyVec::new(all_samples).map_err(|_| AudioSampleError::EmptyData {
-                operation: "opus encode".to_string(),
+                operation: "silk_celt encode".to_string(),
             })?;
         let f32_audio: AudioSamples<'static, f32> =
             AudioSamples::from_mono_vec(samples_ne, sample_rate);

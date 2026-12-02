@@ -137,7 +137,7 @@ transform with perfect reconstruction, but they use it differently:
 The library's
 [`PerceptualCodec`](crate::PerceptualCodec) follows this outline (MDCT,
 Bark bands, the masking model above, bit allocation, scalar quantisation),
-and [`codecs::opus`](crate::codecs::opus) is an Opus-*inspired* teaching codec
+and [`codecs::silk_celt`](crate::codecs::silk_celt) is an Opus-*inspired* teaching codec
 with SILK-like (LPC), CELT-like (MDCT) and hybrid modes. **Neither is
 bitstream compatible with MP3 or Opus**: there is no entropy or range coder
 and no standard bitstream; the encoded value is an in-memory structure.
@@ -451,7 +451,7 @@ assert!((spl - 82.0).abs() < 1e-12);
   without quantising; the 8-bit segmented codes of G.711 are a different,
   piecewise-linear approximation. For integer μ-law codes use
   [`mu_law_encode`](crate::mu_law_encode) / [`mu_law_decode`](crate::mu_law_decode).
-- **Not Opus.** `codecs::opus` is a teaching codec; it cannot read or write
+- **Not Opus.** `codecs::silk_celt` is a teaching codec; it cannot read or write
   `.opus` files.
 
 ## References
@@ -480,7 +480,7 @@ assert!((spl - 82.0).abs() < 1e-12);
   [`PsychoacousticConfig`](crate::PsychoacousticConfig),
   [`BandLayout`](crate::BandLayout)
 - [`PerceptualCodec`](crate::PerceptualCodec), [`codecs::encode`](crate::codecs::encode),
-  [`codecs::decode`](crate::codecs::decode), [`codecs::opus`](crate::codecs::opus)
+  [`codecs::decode`](crate::codecs::decode), [`codecs::silk_celt`](crate::codecs::silk_celt)
 - [`AudioProcessing::mu_expand`](crate::AudioProcessing::mu_expand)
 - Previous chapter: [13. Onsets and tempo](13_onsets_tempo.md);
   quantisation basics: [02. Quantisation and dither](02_quantisation_dither.md);

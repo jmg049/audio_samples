@@ -10,14 +10,14 @@
 //! Use it to study the structure of a hybrid speech and music codec, not to
 //! produce or decode `.opus` data.
 //!
-//! [`OpusCodec`] cuts mono audio into fixed-length
+//! [`SilkCeltCodec`] cuts mono audio into fixed-length
 //! frames and codes each with the mode set in
-//! [`OpusConfig`], or the one detected per frame;
-//! [`OpusStereoCodec`] codes two channels as
+//! [`SilkCeltConfig`], or the one detected per frame;
+//! [`SilkCeltStereoCodec`] codes two channels as
 //! mid and side. Encoded audio is an in-memory structure.
 //!
 //! ```rust
-//! use audio_samples::codecs::opus::{OpusCodec, OpusConfig, OpusMode};
+//! use audio_samples::codecs::silk_celt::{SilkCeltCodec, SilkCeltConfig, SilkCeltMode};
 //! use audio_samples::codecs::{decode, encode};
 //! use audio_samples::{sample_rate, sine_wave};
 //! use spectrograms::WindowType;
@@ -26,9 +26,9 @@
 //! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(48000), 0.5);
 //!
 //! // Music mode, 128 kbit/s.
-//! let codec = OpusCodec::new(OpusConfig::with_mode(OpusMode::Celt, 128_000), WindowType::Hanning);
+//! let codec = SilkCeltCodec::new(SilkCeltConfig::with_mode(SilkCeltMode::Celt, 128_000), WindowType::Hanning);
 //! let encoded = encode(&audio, codec).unwrap();
-//! let decoded = decode::<OpusCodec, f32>(encoded).unwrap();
+//! let decoded = decode::<SilkCeltCodec, f32>(encoded).unwrap();
 //! assert_eq!(decoded.samples_per_channel(), audio.samples_per_channel());
 //! ```
 //!
@@ -62,7 +62,7 @@ pub mod silk;
 pub mod stereo;
 
 pub use celt::{CeltEncodedFrame, celt_decode_frame, celt_encode_frame};
-pub use codec::{OpusCodec, OpusEncodedAudio, OpusEncodedFrame, OpusFrameData};
+pub use codec::{SilkCeltCodec, SilkCeltEncodedAudio, SilkCeltEncodedFrame, SilkCeltFrameData};
 pub use hybrid::{
     HYBRID_CROSSOVER_HZ, HybridEncodedFrame, hybrid_decode_frame, hybrid_encode_frame,
 };
@@ -71,9 +71,9 @@ pub use lpc::{
     lpc_analysis, lpc_residual, lpc_residual_stateful, lpc_synthesis, lpc_synthesis_stateful,
     ltp_residual, ltp_synthesis,
 };
-pub use mode::{OpusBandwidth, OpusConfig, OpusMode, detect_mode};
+pub use mode::{SilkCeltBandwidth, SilkCeltConfig, SilkCeltMode, detect_mode};
 pub use silk::{
     SilkEncodedFrame, SilkState, silk_decode_frame, silk_decode_frame_stateful, silk_encode_frame,
     silk_encode_frame_stateful,
 };
-pub use stereo::{OpusStereoCodec, OpusStereoEncodedAudio};
+pub use stereo::{SilkCeltStereoCodec, SilkCeltStereoEncodedAudio};

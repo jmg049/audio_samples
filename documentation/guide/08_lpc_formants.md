@@ -69,7 +69,7 @@ tilt before analysis. (Exercise 3 uses a source with the full -12 dB per octave
 and no radiation term, so a -6 dB per octave tilt remains after pre-emphasis.)
 
 The crate's LPC routines live in the speech-codec module and are exported from
-the crate root when the `opus-codec` feature is on (it is part of
+the crate root when the `silk-celt-codec` feature is on (it is part of
 `full_no_plotting`): [`lpc_analysis`](crate::lpc_analysis) (Hamming window,
 autocorrelation, Levinson-Durbin) and [`levinson_durbin`](crate::levinson_durbin).
 There is no first-class LPC or formant API outside the codec feature, and no
@@ -504,7 +504,7 @@ assert!((q(44_100.0) - 46.1).abs() < 1e-9);
 
 - [`lpc_analysis`](crate::lpc_analysis), [`levinson_durbin`](crate::levinson_durbin),
   [`LpcCoefficients`](crate::LpcCoefficients), [`lpc_residual`](crate::lpc_residual),
-  [`lpc_synthesis`](crate::lpc_synthesis) (feature `opus-codec`).
+  [`lpc_synthesis`](crate::lpc_synthesis) (feature `silk-celt-codec`).
 - [`topics::lpc`](crate::educational::topics::lpc) for the formulas evaluated
   at your settings.
 - [`AudioTransforms::rfft`](crate::AudioTransforms::rfft) for the magnitude
