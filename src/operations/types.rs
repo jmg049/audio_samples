@@ -1327,13 +1327,13 @@ pub enum PitchDetectionMethod {
     /// for this variant.
     Cepstrum,
 
-    /// Harmonic Product Spectrum (HPS). **Not implemented.**
+    /// Harmonic Product Spectrum (HPS).
     ///
-    /// Reserved for a detector that multiplies down-sampled copies of the
-    /// magnitude spectrum to reinforce the fundamental.
-    /// [`track_pitch`](crate::operations::traits::AudioPitchAnalysis::track_pitch)
-    /// currently returns [`AudioSampleError::Parameter`]
-    /// for this variant.
+    /// Multiplies the magnitude spectrum with its copies compressed by 2, 3,
+    /// 4 and 5, so that the product peaks at the fundamental of a harmonic
+    /// tone. Needs no minimum frame length beyond a few periods, but can pick
+    /// an octave error when the fundamental is weak. See
+    /// [`hps_pitch_detection`](crate::operations::pitch_analysis::hps_pitch_detection).
     HarmonicProduct,
 }
 

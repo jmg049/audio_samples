@@ -459,23 +459,18 @@ fn vad_spectral_rejects_unusable_band() {
 #[test]
 fn unimplemented_pitch_methods_error() {
     let audio = mono(sine(220.0, 16_000, 16_000), 16_000);
-    for m in [
-        PitchDetectionMethod::Cepstrum,
-        PitchDetectionMethod::HarmonicProduct,
-    ] {
-        assert!(
-            audio
-                .track_pitch(
-                    NonZeroUsize::new(1024).unwrap(),
-                    NonZeroUsize::new(256).unwrap(),
-                    m,
-                    0.1,
-                    60.0,
-                    800.0
-                )
-                .is_err()
-        );
-    }
+    assert!(
+        audio
+            .track_pitch(
+                NonZeroUsize::new(1024).unwrap(),
+                NonZeroUsize::new(256).unwrap(),
+                PitchDetectionMethod::Cepstrum,
+                0.1,
+                60.0,
+                800.0
+            )
+            .is_err()
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -3373,8 +3373,7 @@ where
     /// Returns [crate::AudioSampleError::Layout] for multi-channel audio.
     /// Returns [crate::AudioSampleError::Parameter] if `window_size > signal length`,
     /// `hop_size >= window_size`, the threshold or frequency range is invalid, or
-    /// `method` is [`PitchDetectionMethod::Cepstrum`] or
-    /// [`PitchDetectionMethod::HarmonicProduct`] (not implemented).
+    /// `method` is [`PitchDetectionMethod::Cepstrum`] (not implemented).
     ///
     /// # Example
     ///

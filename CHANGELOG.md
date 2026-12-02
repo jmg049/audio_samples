@@ -4,7 +4,17 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `PitchDetectionMethod::HarmonicProduct` works in `track_pitch`, through the new
+  `hps_pitch_detection`. It was an error before.
+
 ### Fixed
+
+- `StreamingResampler::new` no longer panics when the two rates are equal at `Medium`,
+  `High` or `VeryHigh`; the stream copies its input. Construction for extreme upsampling
+  (1 Hz to 48 kHz at `VeryHigh` took 19 s) is now immediate: block-DFT plans are limited
+  to an inverse transform of 2^19 points, and larger ratios use the two-stage plan.
 
 - Reversing, fading, `apply_to_channel_data`, `try_apply_to_channel_data` and
   `apply_to_windows` work on mono audio whose samples are not contiguous in memory, and

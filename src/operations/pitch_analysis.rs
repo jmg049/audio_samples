@@ -462,16 +462,19 @@ where
     /// The final, truncated frames are kept while they are at least
     /// `window_size / 2` samples long. A frame is unvoiced (`None`) when it is
     /// at most `2·⌊f_s/min_frequency⌋ + 1` samples long, so choose
-    /// `window_size` > 2 periods of the lowest f₀ of interest. Only
-    /// [`PitchDetectionMethod::Yin`] and [`PitchDetectionMethod::Autocorrelation`]
-    /// are implemented; other variants return an error.
+    /// `window_size` > 2 periods of the lowest f₀ of interest.
+    /// [`PitchDetectionMethod::HarmonicProduct`] analyses each frame with
+    /// [`hps_pitch_detection`] and has no such minimum length. Only
+    /// [`PitchDetectionMethod::Yin`], [`PitchDetectionMethod::Autocorrelation`]
+    /// and [`PitchDetectionMethod::HarmonicProduct`] are implemented;
+    /// [`PitchDetectionMethod::Cepstrum`] returns an error.
     ///
     /// # Arguments
     ///
     /// - `window_size` - Analysis frame length in samples; must be ≤ signal length.
     /// - `hop_size` - Step between successive frames in samples; must be < `window_size`.
     /// - `method` - Pitch detection algorithm to use per frame.
-    /// - `threshold` - YIN threshold on d′; ignored for autocorrelation.
+    /// - `threshold` - YIN threshold on d′; ignored for the other methods.
     /// - `min_frequency` - Lowest frequency searched, in Hz.
     /// - `max_frequency` - Highest frequency searched, in Hz.
     ///
@@ -486,8 +489,7 @@ where
     /// Returns [crate::AudioSampleError::Layout] for multi-channel audio.
     /// Returns [crate::AudioSampleError::Parameter] if `window_size > signal length`,
     /// `hop_size >= window_size`, the threshold or frequency range is invalid, or
-    /// `method` is [`PitchDetectionMethod::Cepstrum`] or
-    /// [`PitchDetectionMethod::HarmonicProduct`] (not implemented).
+    /// `method` is [`PitchDetectionMethod::Cepstrum`] (not implemented).
     ///
     /// # Example
     ///
@@ -551,7 +553,9 @@ where
         // Unsupported methods are rejected once, before the analysis loop.
         if !matches!(
             method,
-            PitchDetectionMethod::Yin | PitchDetectionMethod::Autocorrelation
+            PitchDetectionMethod::Yin
+                | PitchDetectionMethod::Autocorrelation
+                | PitchDetectionMethod::HarmonicProduct
         ) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "method",
@@ -578,7 +582,7 @@ where
                     )));
                 }
             }
-            PitchDetectionMethod::Autocorrelation
+            PitchDetectionMethod::Autocorrelation | PitchDetectionMethod::HarmonicProduct
                 if (min_frequency <= 1.0 || max_frequency <= min_frequency) =>
             {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
@@ -641,6 +645,9 @@ where
                         autocorr_pitch_detection(window, min_tau, max_tau)
                             .map(|tau| sample_rate / tau)
                     }
+                }
+                PitchDetectionMethod::HarmonicProduct => {
+                    hps_pitch_detection(window, sample_rate, min_frequency, max_frequency)
                 }
                 // Unsupported methods are rejected before this loop, so this arm is
                 // unreachable in practice; return `None` defensively without logging.
@@ -1313,6 +1320,90 @@ pub fn autocorr_pitch_detection(samples: &[f64], min_tau: usize, max_tau: usize)
     }
 }
 
+/// Number of spectrum copies multiplied by [`hps_pitch_detection`].
+const HPS_HARMONICS: usize = 5;
+
+/// Fundamental frequency of one frame by the harmonic product spectrum.
+///
+/// The frame is Hann-windowed and zero-padded to at least four times its
+/// length (a power of two), and the magnitude spectrum `|X[k]|` is taken.
+/// For each bin `k` the product `P[k] = ∏ |X[h·k]|`, `h = 1..=5`, is large
+/// only where the bins `k, 2k, …, 5k` all hold energy, which is at the
+/// fundamental of a harmonic tone. The peak of `P` over the bins between
+/// `min_frequency` and `max_frequency` is refined by parabolic interpolation
+/// and converted to Hz.
+///
+/// Returns `None` when the range holds no bin whose fifth multiple lies in the
+/// spectrum (the sample rate is too low for `max_frequency`), or when the
+/// frame is silent. Octave errors are possible for signals with a weak
+/// fundamental, as for any HPS detector.
+///
+/// # Examples
+/// ```
+/// use audio_samples::operations::pitch_analysis::hps_pitch_detection;
+///
+/// let sr = 16_000.0;
+/// let frame: Vec<f64> = (0..2048)
+///     .map(|i| {
+///         let t = i as f64 / sr;
+///         (1..=4).map(|h| (std::f64::consts::TAU * 200.0 * h as f64 * t).sin() / h as f64).sum()
+///     })
+///     .collect();
+/// let f0 = hps_pitch_detection(&frame, sr, 60.0, 800.0).unwrap();
+/// assert!((f0 - 200.0).abs() < 1.0);
+/// ```
+#[must_use]
+pub fn hps_pitch_detection(
+    samples: &[f64],
+    sample_rate: f64,
+    min_frequency: f64,
+    max_frequency: f64,
+) -> Option<f64> {
+    let n = samples.len();
+    if n < 2 {
+        return None;
+    }
+    let n_fft = (4 * n).next_power_of_two();
+    let frame = NonEmptySlice::new(samples)?;
+    let planner = SpectrogramPlanner::new();
+    let power = planner
+        .compute_power_spectrum(frame, NonZeroUsize::new(n_fft)?, WindowType::Hanning)
+        .ok()?;
+    let mag: Vec<f64> = power.iter().map(|p| p.max(0.0).sqrt()).collect();
+    let bin_hz = sample_rate / n_fft as f64;
+    let lo = ((min_frequency / bin_hz).ceil() as usize).max(1);
+    let hi = ((max_frequency / bin_hz).floor() as usize).min((mag.len() - 1) / HPS_HARMONICS);
+    if lo > hi {
+        return None;
+    }
+    let product = |k: usize| (1..=HPS_HARMONICS).map(|h| mag[h * k]).product::<f64>();
+    let (mut best, mut best_value) = (0, 0.0);
+    for k in lo..=hi {
+        let v = product(k);
+        if v > best_value {
+            best = k;
+            best_value = v;
+        }
+    }
+    if best == 0 || !best_value.is_finite() {
+        return None;
+    }
+    // Parabolic refinement on the log product, which is closer to a parabola
+    // than the product itself.
+    let mut offset = 0.0;
+    if best > lo.max(1) && best < hi {
+        let (a, b, c) = (product(best - 1), best_value, product(best + 1));
+        if a > 0.0 && c > 0.0 {
+            let (a, b, c) = (a.ln(), b.ln(), c.ln());
+            let denom = a - 2.0 * b + c;
+            if denom < 0.0 {
+                offset = (0.5 * (a - c) / denom).clamp(-0.5, 0.5);
+            }
+        }
+    }
+    Some((best as f64 + offset) * bin_hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1857,5 +1948,47 @@ mod tests {
             },
             Mode::Minor
         );
+    }
+
+    #[test]
+    fn hps_tracks_harmonic_tone_and_survives_missing_fundamental() {
+        use crate::operations::types::PitchDetectionMethod;
+        let sr = 16_000.0;
+        let tone = |harmonics: std::ops::RangeInclusive<u32>| {
+            let x: Vec<f64> = (0..8000)
+                .map(|i| {
+                    harmonics
+                        .clone()
+                        .map(|h| (2.0 * PI * 220.0 * f64::from(h) * i as f64 / sr).sin())
+                        .sum()
+                })
+                .collect();
+            AudioSamples::new_mono(Array1::from(x), sample_rate!(16000)).unwrap()
+        };
+        for audio in [tone(1..=5), tone(2..=6)] {
+            let track = audio
+                .track_pitch(
+                    NonZeroUsize::new(1024).unwrap(),
+                    NonZeroUsize::new(512).unwrap(),
+                    PitchDetectionMethod::HarmonicProduct,
+                    0.1,
+                    80.0,
+                    800.0,
+                )
+                .unwrap();
+            let mean = track.mean_pitch().unwrap();
+            assert!((mean - 220.0).abs() < 2.0, "mean {mean}");
+        }
+    }
+
+    #[test]
+    fn hps_silence_and_unreachable_range_are_unvoiced() {
+        assert_eq!(
+            hps_pitch_detection(&[0.0; 1024], 16_000.0, 80.0, 800.0),
+            None
+        );
+        let x: Vec<f64> = (0..1024).map(|i| (0.1 * i as f64).sin()).collect();
+        // Fifth multiple of 7 kHz is beyond Nyquist.
+        assert_eq!(hps_pitch_detection(&x, 16_000.0, 7000.0, 7900.0), None);
     }
 }
