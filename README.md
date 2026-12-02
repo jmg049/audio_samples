@@ -42,7 +42,7 @@ The default feature set (`bare-bones`) is the core types and traits with no
 optional dependencies. Add features for the operations you need; see
 [Features](#features).
 
-Upgrading from 1.x? See [the migration guide](documentation/MIGRATING_TO_2.0.md). Changes in 3.0 are listed in [CHANGELOG.md](CHANGELOG.md).
+Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

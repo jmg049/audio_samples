@@ -833,9 +833,7 @@ odd-length spectral bin spacing, `frequency_to_note` and
 
 ## 2.0.0
 
-A breaking release that unifies the public API. See
-[documentation/MIGRATING_TO_2.0.md](documentation/MIGRATING_TO_2.0.md) for
-upgrade steps.
+A breaking release that unifies the public API.
 
 ### Added
 
