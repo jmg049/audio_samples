@@ -430,6 +430,21 @@ impl core::str::FromStr for SampleType {
     }
 }
 
+/// Calls `f` on a channel as one slice. A channel that is not contiguous is copied to a buffer
+/// and back.
+pub(crate) fn with_slice_mut<T: Copy, R>(
+    mut channel: ArrayViewMut1<'_, T>,
+    f: impl FnOnce(&mut [T]) -> R,
+) -> R {
+    if let Some(slice) = channel.as_slice_mut() {
+        return f(slice);
+    }
+    let mut buffer = channel.to_vec();
+    let result = f(&mut buffer);
+    channel.iter_mut().zip(buffer).for_each(|(x, b)| *x = b);
+    result
+}
+
 /// Internal storage variant for single-channel (mono) audio data.
 ///
 /// `MonoRepr` is the innermost representation used by [`MonoData`]. Callers should
@@ -679,6 +694,12 @@ where
                 unreachable!("Self should have been converted to owned by now")
             }
         }
+    }
+
+    /// Calls `f` on the samples as one slice. Samples that are not contiguous are copied to a
+    /// buffer and back.
+    pub(crate) fn with_slice_mut<R>(&mut self, f: impl FnOnce(&mut [T]) -> R) -> R {
+        with_slice_mut(self.to_mut(), f)
     }
 
     fn into_owned<'b>(self) -> MonoData<'b, T> {
@@ -3602,7 +3623,7 @@ where
     #[inline]
     pub fn as_slice_mut(&mut self) -> Option<&mut [T]> {
         match &mut self.data {
-            AudioData::Mono(mono_data) => Some(mono_data.as_slice_mut()),
+            AudioData::Mono(mono_data) => mono_data.to_mut().into_slice(),
             AudioData::Multi(multi_data) => multi_data.as_slice_mut(),
         }
     }

@@ -127,3 +127,70 @@ fn float_arithmetic_is_plain() {
     assert_eq!((a.clone() / a.clone()).as_slice().unwrap(), &[1.0, 1.0]);
     assert_eq!((-a).as_slice().unwrap(), &[-0.5, 0.25]);
 }
+
+/// Mono and multi-channel audio whose samples are spaced apart or reversed in memory.
+#[cfg(feature = "editing")]
+mod strided {
+    use audio_samples::operations::types::FadeCurve;
+    use audio_samples::{AudioEditing, AudioSamples, sample_rate};
+    use ndarray::{Array1, Array2, s};
+
+    fn layouts() -> Vec<AudioSamples<'static, f32>> {
+        let mono = || Array1::from_iter((0..10u8).map(f32::from));
+        let multi = Array2::from_shape_fn((2, 10), |(c, i)| (c * 10 + i) as f32);
+        let rate = sample_rate!(44100);
+        vec![
+            AudioSamples::new_mono(mono().slice_move(s![..;2]), rate).unwrap(),
+            AudioSamples::new_mono(mono().slice_move(s![..;-1]), rate).unwrap(),
+            AudioSamples::new_multi_channel(multi.slice_move(s![.., ..;2]), rate).unwrap(),
+        ]
+    }
+
+    /// The same audio in one contiguous block.
+    fn compact(audio: &AudioSamples<'static, f32>) -> AudioSamples<'static, f32> {
+        match audio.as_mono() {
+            Some(m) => {
+                AudioSamples::new_mono(Array1::from_iter(m.iter().copied()), audio.sample_rate())
+            }
+            None => {
+                let m = audio.as_multi_channel().unwrap();
+                let (channels, frames) = m.dim();
+                let data = Array2::from_shape_fn((channels.get(), frames.get()), |i| m[[i.0, i.1]]);
+                AudioSamples::new_multi_channel(data, audio.sample_rate())
+            }
+        }
+        .unwrap()
+    }
+
+    fn same(op: impl Fn(&mut AudioSamples<'static, f32>)) {
+        for mut audio in layouts() {
+            let mut expected = compact(&audio);
+            op(&mut audio);
+            op(&mut expected);
+            assert_eq!(audio.to_interleaved_vec(), expected.to_interleaved_vec());
+        }
+    }
+
+    #[test]
+    fn as_slice_mut_is_none() {
+        for mut audio in layouts() {
+            assert!(audio.as_slice_mut().is_none());
+        }
+    }
+
+    #[test]
+    fn in_place_operations_match_contiguous_audio() {
+        same(|a| a.reverse_in_place().unwrap());
+        same(|a| a.fade_in_in_place(1e-4, FadeCurve::Linear).unwrap());
+        same(|a| a.fade_out_in_place(1e-4, FadeCurve::Exponential).unwrap());
+        same(|a| a.apply_to_channel_data(|ch, x| x[0] = ch as f32 + 7.0));
+        same(|a| a.apply_to_windows(3, 2, |w, x| x[0] = w as f32));
+    }
+
+    #[test]
+    fn try_apply_to_channel_data_does_not_panic() {
+        let mut audio = layouts().swap_remove(0);
+        audio.try_apply_to_channel_data(|_, x| x[0] = 7.0).unwrap();
+        assert_eq!(audio.as_mono().unwrap()[0], 7.0);
+    }
+}

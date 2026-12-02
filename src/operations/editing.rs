@@ -29,7 +29,7 @@ use crate::operations::types::{FadeCurve, NoiseColor, PadSide};
 
 #[cfg(all(feature = "random-generation", feature = "iir-filtering"))]
 use crate::operations::types::{PerturbationConfig, PerturbationMethod};
-use crate::repr::{AudioData, ChannelCount};
+use crate::repr::{AudioData, ChannelCount, with_slice_mut};
 use crate::traits::apply_gain_to_sample;
 use crate::utils::seconds_to_samples;
 use crate::{
@@ -176,25 +176,16 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [`crate::AudioSampleError::Layout`] if an internal multi-channel
-    ///   array row is not contiguous.
+    /// Does not fail.
     fn reverse_in_place(&mut self) -> AudioSampleResult<()> {
         match self.data_mut() {
             AudioData::Mono(arr) => {
-                arr.as_slice_mut().reverse();
+                arr.with_slice_mut(<[T]>::reverse);
             }
             AudioData::Multi(arr) => {
                 // Reverse along the time axis (axis 1)
-                for mut channel in arr.axis_iter_mut(Axis(0)) {
-                    channel
-                        .as_slice_mut()
-                        .ok_or_else(|| {
-                            AudioSampleError::Layout(LayoutError::NonContiguous {
-                                operation: "array access".to_string(),
-                                layout_type: "Multi-channel samples must be contiguous".to_string(),
-                            })
-                        })?
-                        .reverse();
+                for channel in arr.axis_iter_mut(Axis(0)) {
+                    with_slice_mut(channel, <[T]>::reverse);
                 }
             }
         }
@@ -1049,14 +1040,13 @@ where
             ($gain:expr) => {{
                 match self.data_mut() {
                     AudioData::Mono(arr) => {
-                        apply_gain_to_slice(&mut arr.as_slice_mut()[..n], step, 0.0, $gain);
+                        arr.with_slice_mut(|s| apply_gain_to_slice(&mut s[..n], step, 0.0, $gain));
                     }
                     AudioData::Multi(arr) => {
-                        for mut ch in arr.axis_iter_mut(Axis(0)) {
-                            let s = ch
-                                .as_slice_mut()
-                                .expect("fade_in: channel row must be contiguous");
-                            apply_gain_to_slice(&mut s[..n], step, 0.0, $gain);
+                        for ch in arr.axis_iter_mut(Axis(0)) {
+                            with_slice_mut(ch, |s| {
+                                apply_gain_to_slice(&mut s[..n], step, 0.0, $gain);
+                            });
                         }
                     }
                 }
@@ -1140,19 +1130,15 @@ where
             ($gain:expr) => {{
                 match self.data_mut() {
                     AudioData::Mono(arr) => {
-                        apply_gain_to_slice(
-                            &mut arr.as_slice_mut()[start..start + n],
-                            -step,
-                            1.0,
-                            $gain,
-                        );
+                        arr.with_slice_mut(|s| {
+                            apply_gain_to_slice(&mut s[start..start + n], -step, 1.0, $gain);
+                        });
                     }
                     AudioData::Multi(arr) => {
-                        for mut ch in arr.axis_iter_mut(Axis(0)) {
-                            let s = ch
-                                .as_slice_mut()
-                                .expect("fade_out: channel row must be contiguous");
-                            apply_gain_to_slice(&mut s[start..start + n], -step, 1.0, $gain);
+                        for ch in arr.axis_iter_mut(Axis(0)) {
+                            with_slice_mut(ch, |s| {
+                                apply_gain_to_slice(&mut s[start..start + n], -step, 1.0, $gain);
+                            });
                         }
                     }
                 }

@@ -4958,8 +4958,7 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [`crate::AudioSampleError::Layout`] if an internal multi-channel
-    ///   array row is not contiguous.
+    /// Does not fail.
     fn reverse_in_place(&mut self) -> AudioSampleResult<()>
     where
         Self: Sized;

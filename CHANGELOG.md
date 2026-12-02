@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Reversing, fading, `apply_to_channel_data`, `try_apply_to_channel_data` and
+  `apply_to_windows` work on mono audio whose samples are not contiguous in memory, and
+  `as_slice_mut` returns `None` for it. They panicked. Reversing and fading also work on
+  such multi-channel audio.
+
 ## 3.0.0
 
 A breaking release. Code written for 2.0 needs the changes listed under

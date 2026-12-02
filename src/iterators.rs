@@ -568,8 +568,7 @@ where
     {
         match self.data_mut() {
             AudioData::Mono(arr) => {
-                let slice = arr.as_slice_mut();
-                f(0, slice);
+                arr.with_slice_mut(|slice| f(0, slice));
             }
             AudioData::Multi(arr) => {
                 let (channels, samples_per_channel) = arr.dim();
@@ -638,7 +637,7 @@ where
         F: FnMut(usize, &mut [T]), // (channel_index, channel_samples)
     {
         match self.data_mut() {
-            AudioData::Mono(arr) => f(0, arr.as_slice_mut()),
+            AudioData::Mono(arr) => arr.with_slice_mut(|slice| f(0, slice)),
             AudioData::Multi(arr) => {
                 let (channels, samples_per_channel) = arr.dim();
                 let (channels, samples_per_channel) = (channels.get(), samples_per_channel.get());
@@ -740,13 +739,13 @@ where
                 let mut window_idx = 0;
                 let mut pos = 0;
 
-                while pos + window_size <= total_samples {
-                    let slice = arr.as_slice_mut();
-                    let window_slice = &mut slice[pos..pos + window_size];
-                    f(window_idx, window_slice);
-                    pos += hop_size;
-                    window_idx += 1;
-                }
+                arr.with_slice_mut(|slice| {
+                    while pos + window_size <= total_samples {
+                        f(window_idx, &mut slice[pos..pos + window_size]);
+                        pos += hop_size;
+                        window_idx += 1;
+                    }
+                });
             }
             AudioData::Multi(arr) => {
                 let (rows, cols) = arr.dim();
