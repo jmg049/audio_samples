@@ -13,6 +13,21 @@ updates:
     groups:
       cargo-minor-and-patch:
         update-types: ["minor", "patch"]
+    # These crates appear in this crate's public signatures and are shared with
+    # the other audio projects, so a major version moves with them, by hand.
+    ignore:
+      - dependency-name: "i24"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "spectrograms"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "html_view"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "ndarray"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "non-empty-slice"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "non-empty-iter"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "pip"
     directory: "/tests/reference"
     schedule:
