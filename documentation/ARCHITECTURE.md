@@ -53,6 +53,7 @@ It defines the interface for all supported audio sample formats:
 
 **Supported Types:**
 
+- `u8`: 8-bit unsigned samples, offset binary with 128 as silence
 - `i16`: 16-bit signed integer samples (most common for audio files)
 - `I24`: 24-bit signed integer samples (professional audio) -- **Always use the re-export of ``I24`` from the crate.**
 - `i32`: 32-bit signed integer samples (high precision)
@@ -225,6 +226,7 @@ Provides supporting functionality organized by purpose:
 - `generation.rs`: Signal generation. Beyond the classic oscillators (`sine_wave`, `cosine_wave`, `square_wave`, `triangle_wave`, `sawtooth_wave`, `chirp`, `impulse`, `silence`, `compound_tone`, `am_signal`), this includes exponential/log chirps (`exponential_chirp`), band-limited oscillators (`square_wave_bandlimited`, `sawtooth_wave_bandlimited`, `triangle_wave_bandlimited`), FM signals (`fm_signal`), and the noise sources `white_noise`/`pink_noise`/`brown_noise` (under `random-generation`).
 - `detection.rs`: Feature detection algorithms
 - `comparison.rs`: Audio comparison and similarity metrics - `correlation`, `mse`, `snr`, `psnr`, `segmental_snr`, `log_spectral_distance`, plus per-channel variants of the first three (`correlation_per_channel`, `mse_per_channel`, `snr_per_channel`).
+- `array_ops.rs`, `notation.rs`, `example_clips.rs`: array helpers (`localmax`, `match_events`, `interp1d`, `pad_center`, ...), tuning systems and note names, and deterministic example clips (`example_clip`).
 - `audio_math.rs`: Audio-domain mathematical utilities and canonical unit conversions, including the Slaney and HTK mel scales, frame/sample/time conversions and tuning helpers.
 
 **Design Patterns:**
@@ -278,6 +280,7 @@ Available:
 - AudioPerceptualAnalysis (psychoacoustic; defined in `codecs::perceptual`)
 - AudioPlotting
 - AudioDecomposition
+- AudioPitchFilterbank (`iirt`; `pitch-filterbank`)
 - AudioTypeConversion
 
 Frame-wise analysis (each defined in its own module together with its implementation; see [Frame-wise analysis](#frame-wise-analysis)):
@@ -609,6 +612,13 @@ A second family of traits covers frame-wise spectral analysis, rhythm, tonal fea
 - `effects.rs` (`AudioEffects`, `effects`): phase vocoder, `time_stretch`, `pitch_shift`, pre-/de-emphasis with filter state, dB-based `trim_db` / `split_db`, `remix`, median-filter HPSS (`hpss_spectrogram`, `softmask`), Griffin-Lim, `nn_filter`, Burg LPC and `clicks`.
 - `pitch_tracking.rs` (`AudioPitchTracking`, `pitch-analysis`): frame-wise `yin` and `pyin` (HMM decoding through `sequence`), `salience`, `interp_harmonics`, `f0_harmonics`.
 - `sequence.rs` (`sequence`, free functions on `(n_features, n_frames)` matrices): DTW, Viterbi (plain, discriminative, binary) and transition-matrix builders, RQA, recurrence and cross-similarity matrices, lag conversions and `sync`.
+- `linalg.rs` (`linalg`, free functions): symmetric eigenproblem (`eigh`), `svd`, `randomized_svd`, `pinv`, `nnls` and `nnls_matrix`.
+- `inverse.rs` (`feature-inversion`, free functions): `mel_to_stft`, `mel_to_audio`, `mfcc_to_mel` and `mfcc_to_audio`. The results are estimates, because a mel spectrogram discards phase.
+- `factorization.rs` (`factorization`, free functions): `nmf`, `nmf_transform` and `decompose`.
+- `pitch_filterbank.rs` (`AudioPitchFilterbank`, `pitch-filterbank`): `mr_frequencies`, the multirate `semitone_filterbank` and the IIR time-frequency representation `iirt`.
+- `mellin.rs` (`mellin`): `mellin_transform`.
+- `segment.rs` (`segmentation`, free functions): `diagonal_filter`, `path_enhance`, `timelag_filter`, `agglomerative` and `subsegment`.
+- `codecs/` (`psychoacoustic`, `opus-codec`): `perceptual` holds the psychoacoustic analysis and two MDCT teaching codecs; `silk_celt` adds a teaching codec with the SILK, CELT and hybrid structure of Opus. Neither produces a standard file format.
 - `utils/audio_math.rs` (always on): Slaney and HTK mel scales (`MelScale`, `*_with_scale`), frame/sample/time conversions with the `n_fft` offset (`frames_to_time_with_offset`, `time_to_frames_floor`, `times_like`, ...), octave and tuning helpers, `cqt_frequencies`, `key_to_notes` / `key_to_degrees`.
 
 ### Reference test suites

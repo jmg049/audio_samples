@@ -42,7 +42,7 @@ The default feature set (`bare-bones`) is the core types and traits with no
 optional dependencies. Add features for the operations you need; see
 [Features](#features).
 
-Upgrading from 1.x? See [the migration guide](documentation/MIGRATING_TO_2.0.md).
+Upgrading from 1.x? See [the migration guide](documentation/MIGRATING_TO_2.0.md). Changes in 3.0 are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -191,7 +191,7 @@ dependencies. Enable the rest as needed.
 | ----------------- | --------------------------------------------------------------------------- |
 | `transforms`      | FFT, STFT and inverse STFT, MFCC, chromagram, CQT, power spectral density; librosa-compatible STFT/ISTFT, mel spectrogram, MFCC, dB scaling, mel filterbanks and windows (`AudioSpectrum`); with `resampling`, librosa-compatible CQT/VQT (`AudioConstantQ`) |
 | `psychoacoustic`  | Bark/Mel band layouts, absolute threshold of hearing, masking thresholds, SMR (requires `transforms`) |
-| `pitch-analysis`  | YIN and autocorrelation pitch detection and tracking; librosa-compatible frame-wise YIN and pYIN (`AudioPitchTracking`) (requires `transforms`, `sequence`) |
+| `pitch-analysis`  | YIN, autocorrelation and harmonic product spectrum pitch detection and tracking; librosa-compatible frame-wise YIN and pYIN (`AudioPitchTracking`) (requires `transforms`, `sequence`) |
 | `onset-detection` | Onset detection (requires `transforms`, `peak-picking`, `processing`)        |
 | `beat-tracking`   | Beat tracking and tempo estimation (`estimate_tempo`); librosa-compatible onset strength/detection, tempograms, tempo, dynamic-programming beat tracking and PLP (`AudioRhythm`) |
 | `peak-picking`    | Peak picking on onset-strength envelopes                                     |
@@ -199,6 +199,12 @@ dependencies. Enable the rest as needed.
 | `feature-extraction` | librosa-compatible frame-wise spectral features, RMS, ZCR, PCEN, weightings (`AudioFeatures`) and chroma / tuning (`AudioTonal`) (requires `transforms`) |
 | `effects`         | librosa-compatible time stretch, pitch shift, pre-/de-emphasis, dB trim/split, remix, HPSS, Griffin-Lim (`AudioEffects`) (requires `transforms`, `resampling`, `editing`, `sequence`) |
 | `sequence`        | DTW, Viterbi, transition matrices, recurrence matrices, RQA, `sync` |
+| `linalg`          | Symmetric eigenproblem, SVD, randomized SVD, pseudo-inverse, non-negative least squares |
+| `feature-inversion` | Mel and MFCC inversion to spectrograms and audio (requires `feature-extraction`, `effects`, `linalg`) |
+| `factorization`   | Non-negative matrix factorisation and `decompose` (requires `linalg`) |
+| `pitch-filterbank` | Multirate semitone filterbank and IIR time-frequency representation (`iirt`) (requires `iir-filtering`, `resampling`, `transforms`) |
+| `mellin`          | Fast Mellin (scale) transform (requires `transforms`) |
+| `segmentation`    | Path enhancement, temporally constrained clustering, subsegmentation (requires `sequence`, `transforms`) |
 
 ### Utility
 
@@ -206,9 +212,14 @@ dependencies. Enable the rest as needed.
 | ------------------- | -------------------------------------------------------------------- |
 | `resampling`        | Delay-free windowed-sinc sample-rate conversion                      |
 | `random-generation` | White, pink, and brown noise generators                              |
+| `parallel`          | Parallel codec encoding and decoding with `rayon`                    |
+| `silk-celt-codec`   | Teaching codec with a SILK speech mode, a CELT music mode and a hybrid mode; not Opus and not bitstream compatible |
 | `fixed-size-audio`  | Stack-allocated fixed-size buffers                                   |
 | `plotting`          | Interactive HTML plots (waveform, spectrum, phase, spectrogram, Lissajous) via plotly |
 | `static-plots`      | PNG/SVG export (requires `plotting`; see [PLOTTING.md](PLOTTING.md)) |
+| `html_view`         | Show plots in a native window through the `html_view` crate           |
+| `fancy`             | Coloured caret-underline error rendering through `miette`            |
+| `python`            | Turns on `i24/pyo3`; the Python bindings are in `audio_samples_python` |
 | `simd`              | SIMD-accelerated sample conversions via the `wide` crate (stable; results are bit-identical to the scalar path) |
 | `educational`       | The explain API (`audio_samples::educational`): configurations and topics describe their formulas, numbers and warnings; with `full_no_plotting`, also the learning guide (`audio_samples::guide`) |
 
@@ -216,8 +227,8 @@ dependencies. Enable the rest as needed.
 
 | Feature            | Description                  |
 | ------------------ | ---------------------------- |
-| `full`             | Everything below             |
-| `full_no_plotting` | Everything except plotting   |
+| `full`             | `full_no_plotting` and `plotting`. Leaves out `educational`, `fancy`, `simd`, `static-plots`, `html_view` and `python` |
+| `full_no_plotting` | Every feature above except `plotting` and the ones `full` leaves out |
 
 ---
 

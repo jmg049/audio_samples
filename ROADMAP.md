@@ -22,8 +22,10 @@ Version 2.0 unified the public API into a single convention:
   builders/validation for multi-parameter operations, and structured return
   types (`Psd`, `PitchContour`, `Key`) in place of bare tuples.
 
-From 2.0 on the API is intended to remain stable: changes should be additive,
-with deprecations rather than silent breakage.
+Version 3.0 changed a small set of signatures and several outputs; the changelog
+lists them. Within a major version, changes are meant to be additive, with
+deprecations rather than silent breakage. Output changes that fix a bug are
+recorded in the changelog.
 
 Quality criteria for every release:
 
