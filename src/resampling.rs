@@ -668,6 +668,10 @@ const DFT_EXTRA_DB: f64 = 5.0;
 
 /// Largest forward transform (complex points, `n1 / 2`) of a [`Plan::Dft`].
 const DFT_MAX_POINTS: usize = 1 << 15;
+/// Largest inverse transform (complex points, `n2 / 2`) of a [`Plan::Dft`]:
+/// larger ones cost seconds to plan and hundreds of megabytes (upsampling
+/// by tens of thousands).
+const DFT_MAX_OUT_POINTS: usize = 1 << 19;
 
 /// Whether `n` has no prime factor above 7 (fast mixed-radix transforms).
 fn smooth(mut n: usize) -> bool {
@@ -700,7 +704,7 @@ fn dft_block(l: usize, m: usize, half: usize) -> Option<usize> {
     };
     (2..)
         .step_by(2)
-        .take_while(|&a| a * m / 2 <= DFT_MAX_POINTS)
+        .take_while(|&a| a * m / 2 <= DFT_MAX_POINTS && a * l / 2 <= DFT_MAX_OUT_POINTS)
         .filter(|&a| smooth(a))
         .filter_map(|a| {
             let n1 = a * m;
@@ -848,6 +852,15 @@ fn stage_a_half(spec: FilterSpec, l: u64, m: u64) -> f64 {
 /// # Errors
 /// See [`Kernel::new`].
 fn plan(in_sr: u32, out_sr: u32, quality: ResamplingQuality) -> AudioSampleResult<Plan> {
+    // Equal rates copy the input: the linear kernel at ratio 1 : 1 does so
+    // exactly, and no filter can be designed for a zero-width transition.
+    if in_sr == out_sr {
+        return Ok(Plan::Direct(cached_kernel(
+            in_sr,
+            out_sr,
+            ResamplingQuality::Fast,
+        )?));
+    }
     let KernelKind::Sinc(spec) = kernel_kind(quality, in_sr, out_sr) else {
         return Ok(Plan::Direct(cached_kernel(in_sr, out_sr, quality)?));
     };
@@ -2514,6 +2527,46 @@ mod tests {
             err += (actual[i] - expected[i]).powi(2);
         }
         10.0 * (sig / err.max(1e-300)).log10()
+    }
+
+    #[test]
+    fn streaming_equal_rates_construct_at_every_tier() {
+        for quality in [
+            ResamplingQuality::Fast,
+            ResamplingQuality::Medium,
+            ResamplingQuality::High,
+            ResamplingQuality::VeryHigh,
+        ] {
+            let mut s = StreamingResampler::<f64>::new(
+                sample_rate!(44100),
+                sample_rate!(44100),
+                channels!(1),
+                quality,
+            )
+            .unwrap();
+            let x = sine(5000, 1000.0, 44100.0, 0.0);
+            let mut total = 0;
+            if let Some(o) = s.process_chunk(&mono(x, sample_rate!(44100))).unwrap() {
+                total += o.samples_per_channel().get();
+            }
+            if let Some(o) = s.finish().unwrap() {
+                total += o.samples_per_channel().get();
+            }
+            assert_eq!(total, 5000);
+        }
+    }
+
+    #[test]
+    fn streaming_extreme_upsample_constructs_quickly() {
+        let start = std::time::Instant::now();
+        StreamingResampler::<f64>::new(
+            sample_rate!(1),
+            sample_rate!(48000),
+            channels!(1),
+            ResamplingQuality::VeryHigh,
+        )
+        .unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]
