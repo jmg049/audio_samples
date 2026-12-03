@@ -4,7 +4,7 @@ Companion to the guide
 [Moving from librosa](https://github.com/jmg049/audio_samples_python/blob/main/docs/source/moving_from_librosa.rst),
 which has the measurements, the pipeline in Python, the differences that catch people out and
 the list of what is missing. This page is for porting a librosa pipeline to Rust. Every code
-block here is a doctest (`cargo test --doc --features full_no_plotting`) except file reading,
+block here is a doctest (`cargo test --doc --features full`) except file reading,
 which needs a separate crate and is a runnable example in the Python bindings' repository.
 [LIBROSA_MIGRATION.md](LIBROSA_MIGRATION.md) is the function-by-function lookup.
 
@@ -191,5 +191,5 @@ guide lists the intentional differences.
 ## What is not here
 
 Everything listed under "When to stay on librosa" in the guide also applies in Rust. In addition, the
-crate has no `librosa.display`: `AudioPlotting` (feature `plotting`) has its own plotly plots.
+crate has no `librosa.display`: the `audio_samples_plotting` crate has its own plotly plots.
 Arrays are `ndarray`, shaped `(channels, n_features, n_frames)`.

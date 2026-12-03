@@ -106,7 +106,7 @@ and its numbered caption ("Figure 1.1. ..."). A marker whose figure does not
 exist fails the build; a figure that no marker uses is reported as a warning.
 
 The figures crate (`figures/`, its own workspace, depending on `audio_samples`
-by path with the `educational` and `full_no_plotting` features) has one binary
+by path with the `educational` and `full` features) has one binary
 per chapter, `figures/src/chapters/chNN.rs`. Each binary:
 
 1. runs the computations of its chapter with the same library calls and

@@ -18,7 +18,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_02_quantisation_dither --features educational,full_no_plotting
+//! cargo run --release --example tutorial_02_quantisation_dither --features educational,full
 //! ```
 
 use std::num::NonZeroUsize;

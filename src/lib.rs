@@ -320,14 +320,7 @@
     not(feature = "psychoacoustic"),
     doc = r#" | Masking thresholds and perceptual coding | `codecs` |"#
 )]
-#![cfg_attr(
-    feature = "plotting",
-    doc = r#" | Interactive plots | [`AudioPlotting`](operations::AudioPlotting) |"#
-)]
-#![cfg_attr(
-    not(feature = "plotting"),
-    doc = r#" | Interactive plots | `AudioPlotting` |"#
-)]
+//! | Interactive plots | [`audio_samples_plotting`](https://docs.rs/audio_samples_plotting) (separate crate) |
 //!
 #![cfg_attr(
     feature = "transforms",
@@ -580,14 +573,6 @@
     doc = r#" | `silk-celt-codec` | `codecs::silk_celt` | `psychoacoustic`, `statistics` |"#
 )]
 #![cfg_attr(
-    feature = "plotting",
-    doc = r#" | `plotting` | [`operations::plotting`] | `channels`, `transforms`, `editing` |"#
-)]
-#![cfg_attr(
-    not(feature = "plotting"),
-    doc = r#" | `plotting` | `operations::plotting` | `channels`, `transforms`, `editing` |"#
-)]
-#![cfg_attr(
     feature = "fixed-size-audio",
     doc = r#" | `fixed-size-audio` | [`fixed_audio`] | |"#
 )]
@@ -606,22 +591,21 @@
     doc = r#" | `educational` | `educational` | `processing`, `fancy` |"#
 )]
 #![cfg_attr(
-    all(feature = "educational", feature = "full_no_plotting"),
-    doc = r#" | `educational` + `full_no_plotting` | [`guide`] | |"#
+    all(feature = "educational", feature = "full"),
+    doc = r#" | `educational` + `full` | [`guide`] | |"#
 )]
 #![cfg_attr(
-    not(all(feature = "educational", feature = "full_no_plotting")),
-    doc = r#" | `educational` + `full_no_plotting` | `guide` | |"#
+    not(all(feature = "educational", feature = "full")),
+    doc = r#" | `educational` + `full` | `guide` | |"#
 )]
 #![cfg_attr(
-    feature = "full_no_plotting",
-    doc = r#" | `full_no_plotting` | [`librosa_migration`], [`moving_from_librosa_rust`] | every feature above except `plotting` and `educational` |"#
+    feature = "full",
+    doc = r#" | `full` | [`librosa_migration`], [`moving_from_librosa_rust`] | every feature above except `educational` |"#
 )]
 #![cfg_attr(
-    not(feature = "full_no_plotting"),
-    doc = r#" | `full_no_plotting` | `librosa_migration`, `moving_from_librosa_rust` | every feature above except `plotting` and `educational` |"#
+    not(feature = "full"),
+    doc = r#" | `full` | `librosa_migration`, `moving_from_librosa_rust` | every feature above except `educational` |"#
 )]
-//! | `full` | | `full_no_plotting`, `plotting` |
 //!
 //! Features that change behaviour rather than add modules:
 //!
@@ -631,12 +615,9 @@
 //! | `parallel` | Encodes and decodes the segments of the perceptual codec on several threads |
 //! | `simd` | Vectorised conversion between `f32` and `i16` or `i32` in [`simd_conversions`] |
 //! | `fancy` | Coloured diagnostics, with carets, for [`AudioSampleError`] |
-//! | `static-plots` | PNG and SVG export of plots; enables `plotting` |
-//! | `html_view` | Opens plots in a browser window |
 //! | `python` | Python conversion of [`I24`], for the Python bindings |
 //!
-//! `full` enables everything except `educational`, `fancy`, `simd`,
-//! `static-plots`, `html_view` and `python`.
+//! `full` enables everything except `educational`, `fancy`, `simd` and `python`.
 //!
 //! ### Performance
 //!
@@ -647,11 +628,11 @@
 //! ## Learning and related crates
 //!
 #![cfg_attr(
-    all(feature = "educational", feature = "full_no_plotting"),
+    all(feature = "educational", feature = "full"),
     doc = r#" - [`guide`]: a short course in speech and audio processing, fourteen chapters"#
 )]
 #![cfg_attr(
-    not(all(feature = "educational", feature = "full_no_plotting")),
+    not(all(feature = "educational", feature = "full")),
     doc = r#" - `guide`: a short course in speech and audio processing, fourteen chapters"#
 )]
 //!   from sampling to perceptual coding. Every code block is a doctest, and each
@@ -669,11 +650,11 @@
 //!   the formula the code evaluates, each symbol with its unit, and the numbers for
 //!   your configuration.
 #![cfg_attr(
-    feature = "full_no_plotting",
+    feature = "full",
     doc = r#" - [`librosa_migration`] and [`moving_from_librosa_rust`]: librosa functions"#
 )]
 #![cfg_attr(
-    not(feature = "full_no_plotting"),
+    not(feature = "full"),
     doc = r#" - `librosa_migration` and `moving_from_librosa_rust`: librosa functions"#
 )]
 //!   mapped to their counterparts here, and a worked port of a librosa pipeline.
@@ -682,6 +663,9 @@
 //!   whole or streamed.
 //! - [`audio_samples_streaming`](https://docs.rs/audio_samples_streaming): chunked
 //!   streaming of `AudioSamples` between files, audio devices and async runtimes.
+//! - [`audio_samples_plotting`](https://docs.rs/audio_samples_plotting): interactive
+//!   Plotly plots of `AudioSamples` (waveforms, spectrograms, spectra, overlays)
+//!   through its `AudioPlotting` trait.
 //! - [`audio_samples_python`](https://github.com/jmg049/audio_samples_python): the
 //!   same types and operations from Python and NumPy (`pip install audio_samples`),
 //!   with the guide's chapters as notebooks.
@@ -751,19 +735,19 @@ pub mod educational;
 // Documentation only: renders documentation/LIBROSA_MIGRATION.md and runs its
 // examples as doctests. The module has no items. build.rs writes the copy with
 // the links to the other migration document turned into intra-doc links.
-#[cfg(all(feature = "full_no_plotting", any(doc, doctest)))]
+#[cfg(all(feature = "full", any(doc, doctest)))]
 pub mod librosa_migration {
     #![doc = include_str!(concat!(env!("OUT_DIR"), "/migration/LIBROSA_MIGRATION.md"))]
 }
 
 // Documentation only: renders documentation/MOVING_FROM_LIBROSA_RUST.md and runs
 // its examples as doctests. The module has no items.
-#[cfg(all(feature = "full_no_plotting", any(doc, doctest)))]
+#[cfg(all(feature = "full", any(doc, doctest)))]
 pub mod moving_from_librosa_rust {
     #![doc = include_str!(concat!(env!("OUT_DIR"), "/migration/MOVING_FROM_LIBROSA_RUST.md"))]
 }
 
-#[cfg(all(feature = "educational", feature = "full_no_plotting"))]
+#[cfg(all(feature = "educational", feature = "full"))]
 pub mod guide;
 
 pub use crate::audio_float::AudioFloat;

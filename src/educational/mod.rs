@@ -6,8 +6,10 @@
 //! - **The explaining chain.** [`explaining`](crate::Explainable::explaining) wraps
 //!   an owned [`AudioSamples`] so that each processing call records the formula it
 //!   applied and a before and after snapshot. [`render_explanation_document`] turns
-//!   the records into a self-contained HTML page with rendered formulas and
-//!   waveform panels; [`open_explanation_document`] also opens it in a browser.
+//!   the records into a self-contained HTML page with rendered formulas, and
+//!   before and after waveform panels once a [`WaveformRenderer`] is set
+//!   (`audio_samples_plotting` provides one); [`open_explanation_document`] also
+//!   opens it in a browser.
 //! - **The explain API** ([`explain`]). [`Explain`] and [`ExplainFor`] describe a
 //!   configuration before anything runs: the formulas the code evaluates, each
 //!   symbol with its unit, the numbers your settings produce and warnings about
@@ -16,11 +18,11 @@
 //!   configuration type, such as aliasing or quantisation.
 //!
 #![cfg_attr(
-    feature = "full_no_plotting",
+    feature = "full",
     doc = r#" The [`guide`](crate::guide) is the course these parts support."#
 )]
 #![cfg_attr(
-    not(feature = "full_no_plotting"),
+    not(feature = "full"),
     doc = r#" The `guide` module is the course these parts support."#
 )]
 //!
@@ -51,7 +53,7 @@
 use explainable::{ExplainDisplay, Explainable, Explanation, RenderVisual};
 
 use crate::repr::AudioSamples;
-use crate::traits::StandardSample;
+use crate::traits::{AudioTypeConversion, StandardSample};
 
 #[cfg(feature = "processing")]
 pub(crate) mod processing;
@@ -63,15 +65,57 @@ pub use explain::{
     Topic, Warning, WarningLevel, topics,
 };
 
+/// Draws one waveform panel of an explanation document.
+///
+/// It gets the audio before or after an operation, converted to `f64`, and
+/// returns an HTML fragment to embed in the card, or `None` for an empty panel.
+/// The document loads Plotly from a CDN, so Plotly `<div>` fragments render
+/// without more setup. Install one with [`set_waveform_renderer`];
+/// `audio_samples_plotting` provides one.
+pub type WaveformRenderer = fn(&AudioSamples<'_, f64>) -> Option<String>;
+
+static WAVEFORM_RENDERER: std::sync::RwLock<Option<WaveformRenderer>> =
+    std::sync::RwLock::new(None);
+
+/// Sets the renderer that draws the before and after waveform panels of each
+/// card in [`render_explanation_document`], for the whole process. `None`
+/// removes it. Without a renderer the cards have no waveform panels.
+///
+/// Only explanations recorded after the call get panels: the panels are drawn
+/// when the chain records each step.
+///
+/// ```rust
+/// use audio_samples::AudioSamples;
+/// use audio_samples::educational::set_waveform_renderer;
+///
+/// fn peak_label(audio: &AudioSamples<'_, f64>) -> Option<String> {
+///     let peak = audio.as_slice()?.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+///     Some(format!("<p>peak {peak:.3}</p>"))
+/// }
+///
+/// set_waveform_renderer(Some(peak_label));
+/// # set_waveform_renderer(None);
+/// ```
+pub fn set_waveform_renderer(renderer: Option<WaveformRenderer>) {
+    *WAVEFORM_RENDERER
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = renderer;
+}
+
+fn waveform_renderer() -> Option<WaveformRenderer> {
+    *WAVEFORM_RENDERER
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Opaque visual explanation for one operation step.
 ///
-/// Holds Plotly inline HTML fragments when compiled with `plotting`; otherwise
-/// a zero-size stub. The visual is not displayed immediately - collect all
-/// explanations first and pass them to [`render_explanation_document`].
+/// Holds the HTML fragments that the [`WaveformRenderer`] drew for the audio
+/// before and after the step; both are empty when no renderer is set. The visual
+/// is not displayed immediately - collect all explanations first and pass them
+/// to [`render_explanation_document`].
 pub struct AudioSamplesVisual {
-    #[cfg(feature = "plotting")]
     pub(crate) before_fragment: String,
-    #[cfg(feature = "plotting")]
     pub(crate) after_fragment: String,
 }
 
@@ -97,24 +141,20 @@ pub struct AudioSamplesVisual {
 // No `unsafe` is involved: the worst a mismatch could do is call some other
 // type's `display()`, never misinterpret memory.
 
-#[cfg(feature = "plotting")]
 static LIVE_VISUALS: std::sync::Mutex<Option<std::collections::HashSet<usize>>> =
     std::sync::Mutex::new(None);
 
-#[cfg(feature = "plotting")]
 thread_local! {
     static CAPTURE: std::cell::RefCell<Option<Option<(String, String)>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(feature = "plotting")]
 fn live_visuals() -> std::sync::MutexGuard<'static, Option<std::collections::HashSet<usize>>> {
     LIVE_VISUALS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[cfg(feature = "plotting")]
 impl Drop for AudioSamplesVisual {
     fn drop(&mut self) {
         let addr = std::ptr::from_ref::<Self>(self) as usize;
@@ -129,7 +169,6 @@ impl ExplainDisplay for AudioSamplesVisual {
         // Individual display is suppressed: call render_explanation_document /
         // open_explanation_document instead. When the document renderer has
         // armed the capture slot, hand it the fragments.
-        #[cfg(feature = "plotting")]
         CAPTURE.with(|slot| {
             if let Some(captured) = slot.borrow_mut().as_mut() {
                 *captured = Some((self.before_fragment.clone(), self.after_fragment.clone()));
@@ -140,35 +179,22 @@ impl ExplainDisplay for AudioSamplesVisual {
 
 impl<T: StandardSample> RenderVisual for AudioSamples<'static, T> {
     fn render_visual(before: &Self, after: &Self) -> Box<dyn ExplainDisplay> {
-        #[cfg(feature = "plotting")]
-        {
-            use crate::operations::AudioPlotting;
-            use crate::operations::plotting::WaveformPlotParams;
-            // Use None so Plotly generates a unique UUID per div - a fixed ID
-            // causes every step to share one element and only the last renders.
-            let before_frag = before
-                .plot_waveform(&WaveformPlotParams::default())
-                .map(|p| p.inline_html(None))
-                .unwrap_or_default();
-            let after_frag = after
-                .plot_waveform(&WaveformPlotParams::default())
-                .map(|p| p.inline_html(None))
-                .unwrap_or_default();
-            let visual = Box::new(AudioSamplesVisual {
-                before_fragment: before_frag,
-                after_fragment: after_frag,
-            });
-            let addr = std::ptr::from_ref::<AudioSamplesVisual>(&visual) as usize;
-            live_visuals()
-                .get_or_insert_with(Default::default)
-                .insert(addr);
-            visual
-        }
-        #[cfg(not(feature = "plotting"))]
-        {
-            let _ = (before, after);
-            Box::new(AudioSamplesVisual {})
-        }
+        let (before_fragment, after_fragment) = match waveform_renderer() {
+            Some(render) => (
+                render(&before.to_format::<f64>()).unwrap_or_default(),
+                render(&after.to_format::<f64>()).unwrap_or_default(),
+            ),
+            None => (String::new(), String::new()),
+        };
+        let visual = Box::new(AudioSamplesVisual {
+            before_fragment,
+            after_fragment,
+        });
+        let addr = std::ptr::from_ref::<AudioSamplesVisual>(&visual) as usize;
+        live_visuals()
+            .get_or_insert_with(Default::default)
+            .insert(addr);
+        visual
     }
 }
 
@@ -439,7 +465,6 @@ fn render_card(index: usize, exp: &Explanation, is_first: bool) -> String {
 /// Extracts the before/after Plotly fragments of `visual` if (and only if) it
 /// is a live [`AudioSamplesVisual`] created by this crate. See the comment on
 /// `LIVE_VISUALS` for why this is sound without a downcast.
-#[cfg(feature = "plotting")]
 fn captured_fragments(visual: &dyn ExplainDisplay) -> Option<(String, String)> {
     let addr = std::ptr::from_ref(visual).cast::<()>() as usize;
     let ours = live_visuals()
@@ -454,8 +479,6 @@ fn captured_fragments(visual: &dyn ExplainDisplay) -> Option<(String, String)> {
 }
 
 fn render_visual_block(exp: &Explanation) -> String {
-    let _ = exp;
-    #[cfg(feature = "plotting")]
     if let Some((before, after)) = exp.visual.as_deref().and_then(captured_fragments) {
         if !before.is_empty() || !after.is_empty() {
             return format!(
@@ -1384,9 +1407,12 @@ mod tests {
         assert_eq!(render_visual_block(&exp), "");
     }
 
-    #[cfg(feature = "plotting")]
     #[test]
     fn own_visuals_are_rendered_and_unregistered_on_drop() {
+        fn panel(audio: &AudioSamples<'_, f64>) -> Option<String> {
+            Some(format!("<p>{} samples</p>", audio.samples_per_channel()))
+        }
+        set_waveform_renderer(Some(panel));
         let a = sample();
         let b = a.scale(0.5);
         let visual = <Edu as RenderVisual>::render_visual(&a, &b);
@@ -1395,7 +1421,9 @@ mod tests {
         let exp =
             explainable::Explanation::new(explainable::ExplainMode::Visual, None, Some(visual));
         let block = render_visual_block(&exp);
+        set_waveform_renderer(None);
         assert!(block.contains("waveform-panel before"), "{block}");
+        assert!(block.contains(" samples</p>"), "{block}");
         // `surface()`-style display outside the renderer stays silent.
         exp.visual.as_ref().unwrap().display();
         drop(exp);

@@ -205,9 +205,6 @@ pub mod vad;
 #[cfg(feature = "onset-detection")]
 pub mod onset;
 
-#[cfg(feature = "plotting")]
-pub mod plotting;
-
 #[cfg(feature = "envelopes")]
 pub mod envelopes;
 
@@ -315,41 +312,8 @@ pub use onset::*;
 #[cfg(feature = "decomposition")]
 pub use hpss::*;
 
-#[cfg(feature = "plotting")]
-pub use traits::AudioPlotting;
-
-#[cfg(feature = "plotting")]
-pub use plotting::waveform::{WaveformPlot, WaveformPlotParams, create_waveform_plot};
-
 #[cfg(feature = "envelopes")]
 pub use traits::AudioEnvelopes;
-
-#[cfg(feature = "plotting")]
-pub use plotting::spectrograms::{
-    SpectrogramPlot, SpectrogramPlotParams, SpectrogramType, create_spectrogram_plot,
-};
-
-#[cfg(feature = "plotting")]
-pub use plotting::composite::{CompositeLayout, CompositePlot, PlotComponent};
-
-#[cfg(feature = "plotting")]
-pub use plotting::spectrum::{
-    MagnitudeSpectrumParams, MagnitudeSpectrumPlot, create_magnitude_spectrum_plot,
-};
-
-#[cfg(feature = "plotting")]
-pub use plotting::phase_spectrum::{
-    PhaseSpectrumParams, PhaseSpectrumPlot, create_phase_spectrum_plot,
-};
-
-#[cfg(feature = "plotting")]
-pub use plotting::lissajous::{LissajousParams, LissajousPlot, create_lissajous_plot};
-
-#[cfg(feature = "plotting")]
-pub use plotting::{ChannelManagementStrategy, Layout, PlotParams, PlotUtils};
-
-#[cfg(feature = "plotting")]
-pub use plotting::dsp_overlays;
 
 #[cfg(feature = "resampling")]
 pub use types::ResamplingQuality;

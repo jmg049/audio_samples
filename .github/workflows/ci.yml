@@ -41,8 +41,8 @@ jobs:
       # Lint levels are configured via the [lints] table in Cargo.toml; `-D
       # warnings` is scoped to the clippy step (not a global RUSTFLAGS) so it
       # does not force every test/doc/build job to treat warnings as errors.
-      - run: cargo clippy --all-targets --features full_no_plotting -- -D warnings
       - run: cargo clippy --all-targets --features full -- -D warnings
+      - run: cargo clippy --all-targets --features full,educational -- -D warnings
 
   test:
     name: test (${{ matrix.features }})
@@ -52,11 +52,10 @@ jobs:
       matrix:
         features:
           - ""                       # bare-bones (default)
-          - "full_no_plotting"
           - "full"
           - "psychoacoustic random-generation"
           - "silk-celt-codec random-generation"
-          - "simd full_no_plotting"
+          - "simd full"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,9 +75,9 @@ jobs:
             cargo test --features "$FEATURES"
           fi
       - name: example tests
-        if: matrix.features == 'full_no_plotting'
+        if: matrix.features == 'full'
         # Examples' #[test] functions only compile under `cargo test --examples`.
-        run: cargo test --examples --features "full_no_plotting educational"
+        run: cargo test --examples --features "full educational"
 
   doc:
     name: doc (${{ matrix.features }})
@@ -92,12 +91,11 @@ jobs:
       matrix:
         features:
           - ""                       # bare-bones (default)
-          - "full_no_plotting"
           - "full"
           - "full educational"
           - "psychoacoustic random-generation"
           - "silk-celt-codec random-generation"
-          - "simd full_no_plotting"
+          - "simd full"
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
@@ -130,7 +128,7 @@ jobs:
           rustup toolchain install nightly --profile minimal --no-self-update
           rustup default nightly
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo doc --no-deps --features full,educational,simd,python,fancy,html_view
+      - run: cargo doc --no-deps --features full,educational,simd,python,fancy
 
   msrv:
     name: msrv (1.95)
@@ -144,7 +142,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
           rustup default 1.95.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo build --features full_no_plotting
+      - run: cargo build --features full
 
   feature-powerset:
     name: feature powerset (hack)
@@ -161,8 +159,8 @@ jobs:
         with:
           tool: cargo-hack
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # Exclude plotting/static-plots (heavy, pull a browser stack) and
-      # educational (pulls `open`); they are covered by the `full` test job.
+      # Exclude educational (pulls `open`) and python; the `full` test and doc
+      # jobs cover them.
       - run: >
           cargo hack check --feature-powerset --depth 2 --no-dev-deps
-          --exclude-features plotting,static-plots,educational,html_view,python
+          --exclude-features educational,python

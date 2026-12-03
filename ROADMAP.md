@@ -18,7 +18,8 @@ Quality criteria for every release:
 
 ## Plotting and DSP overlays
 
-- Move plotting into its own crate.
+Plotting is in its own crate, `audio_samples_plotting`.
+
 - Tidy up and expand the plotting and DSP overlay features: more examples, better documentation, and a more intuitive API.
 - Improve the `html_view` crate and its integration with `audio_samples`: live plotting, interactive controls for adjusting DSP parameters and hearing the effect in real time, and richer views of audio features and processing results.
 

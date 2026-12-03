@@ -18,7 +18,7 @@
 //!    numbers.
 //!
 //! Run with:
-//! `cargo run --release --example tutorial_12_dynamics --features educational,full_no_plotting`
+//! `cargo run --release --example tutorial_12_dynamics --features educational,full`
 
 use audio_samples::educational::ExplainFor;
 use audio_samples::operations::dynamic_range::{

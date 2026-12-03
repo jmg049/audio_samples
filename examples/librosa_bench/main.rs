@@ -17,7 +17,7 @@
 //! windows, resampler kernels), so these numbers are per call in steady state.
 //!
 //! ```sh
-//! cargo run --release --example librosa_bench --features full_no_plotting -- \
+//! cargo run --release --example librosa_bench --features full -- \
 //!     --signals target/librosa_bench/signals --pairs pairs.tsv
 //! ```
 

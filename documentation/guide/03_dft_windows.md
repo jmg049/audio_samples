@@ -333,4 +333,4 @@ assert_eq!(count(1024), 1);
 * Previous: [02. Quantisation and dither](02_quantisation_dither.md).
   Next: [04. STFT and spectrograms](04_stft_spectrograms.md).
 * Lab: `examples/tutorial_03_dft_windows.rs`
-  (`cargo run --release --example tutorial_03_dft_windows --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_03_dft_windows --features educational,full`).

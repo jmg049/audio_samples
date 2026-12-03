@@ -18,7 +18,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_04_stft_spectrograms --features educational,full_no_plotting
+//! cargo run --release --example tutorial_04_stft_spectrograms --features educational,full
 //! ```
 
 use std::f64::consts::PI;

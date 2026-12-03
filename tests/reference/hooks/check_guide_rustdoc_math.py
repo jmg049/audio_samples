@@ -15,7 +15,7 @@ fenced code blocks, inline code spans and HTML comments are skipped first.
 Usage:
   check_guide_rustdoc_math.py [--build] [repo_root]
 
---build runs `cargo doc --features educational,full_no_plotting --no-deps`
+--build runs `cargo doc --features educational,full --no-deps`
 first. Exits 1 on any mismatch.
 """
 
@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-FEATURES = "educational,full_no_plotting"
+FEATURES = "educational,full"
 
 
 def squash(s: str) -> str:

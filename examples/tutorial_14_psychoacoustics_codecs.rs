@@ -17,7 +17,7 @@
 //! 6. The perceptual MDCT codec: SNR rises with the bit budget.
 //!
 //! Run with:
-//! `cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full_no_plotting`
+//! `cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full`
 
 use std::f64::consts::PI;
 use std::num::NonZeroUsize;

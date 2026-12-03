@@ -31,6 +31,19 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Plotting is in its own crate, `audio_samples_plotting`. This is a breaking change.
+  The `plotting`, `static-plots` and `html_view` features are gone, and so are the
+  `operations::plotting` module, the `AudioPlotting` trait and the plot types that
+  `operations` re-exported. Add `audio_samples_plotting` and import `AudioPlotting`
+  and the plot types from it; the names are the same. The plotting examples and tests
+  moved with it.
+- `full` now holds every operation feature directly, and `full_no_plotting` is gone.
+- `StandardSample` no longer requires `MaybeSerdeAudioSample`, and that trait and the
+  optional `serde` dependency are removed. Only `static-plots` used them.
+- Explanation documents get their before and after waveform panels from a renderer
+  set with `educational::set_waveform_renderer` (type `educational::WaveformRenderer`).
+  Without one the cards have no panels. `audio_samples_plotting` provides a renderer.
+
 - The teaching codec is renamed so that it cannot be mistaken for Opus: the module
   `codecs::opus` is `codecs::silk_celt`, the feature `opus-codec` is `silk-celt-codec`, and
   `OpusCodec`, `OpusConfig`, `OpusMode`, `OpusBandwidth`, `OpusStereoCodec` and the encoded

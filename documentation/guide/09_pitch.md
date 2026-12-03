@@ -416,4 +416,4 @@ assert!((f(0.019) - 200.0).abs() < 0.1);
   [`c10_cepstrum_mel_mfcc`](10_cepstrum_mel_mfcc.md), which finds the
   pitch a third way, in the cepstrum.
 - Lab: `examples/tutorial_09_pitch.rs`
-  (`cargo run --release --example tutorial_09_pitch --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_09_pitch --features educational,full`).

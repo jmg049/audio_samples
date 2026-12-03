@@ -74,7 +74,7 @@ for stage in "${STAGES[@]}"; do
   case "$stage" in
     build)
       (cd "$REPO" && CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
-        cargo build --release --example librosa_bench --features full_no_plotting --target-dir "$TARGET_DIR")
+        cargo build --release --example librosa_bench --features full --target-dir "$TARGET_DIR")
       ;;
     signals)
       "$PY" -c "import sys; sys.path.insert(0, '$HERE'); import common; common.write_signals('$SIG')"

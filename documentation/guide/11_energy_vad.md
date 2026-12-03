@@ -381,4 +381,4 @@ assert_eq!(active(VadMethod::Combined), 0);
 - Previous chapter: [10. Cepstrum, mel and MFCC](10_cepstrum_mel_mfcc.md);
   next chapter: [12. Dynamics](12_dynamics.md)
 - Lab: `examples/tutorial_11_energy_vad.rs`
-  (`cargo run --release --example tutorial_11_energy_vad --features educational,full_no_plotting`)
+  (`cargo run --release --example tutorial_11_energy_vad --features educational,full`)

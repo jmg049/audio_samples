@@ -72,7 +72,7 @@ name = "ch15"
 path = "src/chapters/ch15.rs"
 
 [dependencies]
-audio_samples = { path = "../..", features = ["educational", "full_no_plotting"] }
+audio_samples = { path = "../..", features = ["educational", "full"] }
 plotters = { version = "0.3.7", default-features = false, features = [
     "svg_backend",
     "bitmap_backend",

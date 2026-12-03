@@ -1,9 +1,9 @@
 //! Print explanations of common settings in the terminal.
 //!
 //! ```text
-//! cargo run --example explain --features educational,full_no_plotting
-//! cargo run --example explain --features educational,full_no_plotting -- all
-//! cargo run --example explain --features educational,full_no_plotting -- markdown
+//! cargo run --example explain --features educational,full
+//! cargo run --example explain --features educational,full -- all
+//! cargo run --example explain --features educational,full -- markdown
 //! ```
 //!
 //! The default prints a handful of explanations; `all` prints every

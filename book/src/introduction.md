@@ -39,7 +39,7 @@ Every chapter has a lab, `examples/tutorial_NN_<topic>.rs`, which runs the
 chapter's computations and prints the results:
 
 ```sh
-cargo run --release --example tutorial_01_sampling_aliasing --features educational,full_no_plotting
+cargo run --release --example tutorial_01_sampling_aliasing --features educational,full
 ```
 
 To use the snippets in a crate of your own, see

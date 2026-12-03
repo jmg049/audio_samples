@@ -545,4 +545,4 @@ assert!((20.0 * peak.log10() + 51.0).abs() < 0.1);
 - Previous chapter: [05. Convolution and FIR filters](05_convolution_fir.md);
   next chapter: [07. Resampling](07_resampling.md)
 - Lab: `examples/tutorial_06_iir_filters.rs`
-  (`cargo run --release --example tutorial_06_iir_filters --features educational,full_no_plotting`)
+  (`cargo run --release --example tutorial_06_iir_filters --features educational,full`)

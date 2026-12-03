@@ -70,7 +70,7 @@ and no radiation term, so a -6 dB per octave tilt remains after pre-emphasis.)
 
 The crate's LPC routines live in the speech-codec module and are exported from
 the crate root when the `silk-celt-codec` feature is on (it is part of
-`full_no_plotting`): [`lpc_analysis`](crate::lpc_analysis) (Hamming window,
+`full`): [`lpc_analysis`](crate::lpc_analysis) (Hamming window,
 autocorrelation, Levinson-Durbin) and [`levinson_durbin`](crate::levinson_durbin).
 There is no first-class LPC or formant API outside the codec feature, and no
 root finder, so this chapter writes the formant step itself.
@@ -513,4 +513,4 @@ assert!((q(44_100.0) - 46.1).abs() < 1e-9);
   [`c09_pitch`](09_pitch.md), which estimates the *source* half of the
   model.
 - Lab: `examples/tutorial_08_lpc_formants.rs`
-  (`cargo run --release --example tutorial_08_lpc_formants --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_08_lpc_formants --features educational,full`).

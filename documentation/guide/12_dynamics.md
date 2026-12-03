@@ -366,4 +366,4 @@ assert!(overshoot(323) >= 0.01);
 - Previous chapter: [11. Short-time energy, zero crossings and VAD](11_energy_vad.md);
   next chapter: [13. Onsets and tempo](13_onsets_tempo.md)
 - Lab: `examples/tutorial_12_dynamics.rs`
-  (`cargo run --release --example tutorial_12_dynamics --features educational,full_no_plotting`)
+  (`cargo run --release --example tutorial_12_dynamics --features educational,full`)

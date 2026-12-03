@@ -364,4 +364,4 @@ assert!((s.data()[[0, last]] - peak + 142.13).abs() < 0.01);
   Next: [05. Convolution and FIR filters](05_convolution_fir.md).
   Mel features in depth: [10. Cepstrum, mel and MFCC](10_cepstrum_mel_mfcc.md).
 * Lab: `examples/tutorial_04_stft_spectrograms.rs`
-  (`cargo run --release --example tutorial_04_stft_spectrograms --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_04_stft_spectrograms --features educational,full`).

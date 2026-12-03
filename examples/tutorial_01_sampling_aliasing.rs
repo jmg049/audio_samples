@@ -16,7 +16,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_01_sampling_aliasing --features educational,full_no_plotting
+//! cargo run --release --example tutorial_01_sampling_aliasing --features educational,full
 //! ```
 
 use std::num::NonZeroUsize;

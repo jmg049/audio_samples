@@ -73,7 +73,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
-      - run: cargo test --features full_no_plotting
+      - run: cargo test --features full
 
   dry-run:
     if: github.event_name == 'workflow_dispatch' && inputs.dry_run
@@ -93,7 +93,7 @@ jobs:
         run: |
           cargo package --no-verify
           python3 "$RELEASE_META" check-size target/package/*.crate
-      - run: cargo publish --dry-run --features full_no_plotting,educational
+      - run: cargo publish --dry-run --features full,educational
 
   publish:
     if: github.event_name == 'push' || !inputs.dry_run
@@ -136,7 +136,7 @@ jobs:
         if: steps.state.outputs.publish == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --features full_no_plotting,educational
+        run: cargo publish --features full,educational
 
   github-release:
     needs: [verify, publish]

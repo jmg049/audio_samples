@@ -486,4 +486,4 @@ assert!((spl - 82.0).abs() < 1e-12);
   quantisation basics: [02. Quantisation and dither](02_quantisation_dither.md);
   the mel scale in practice: [10. Cepstrum, mel and MFCC](10_cepstrum_mel_mfcc.md)
 - Lab: `examples/tutorial_14_psychoacoustics_codecs.rs`
-  (`cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full_no_plotting`)
+  (`cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full`)

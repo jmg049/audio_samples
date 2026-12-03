@@ -65,7 +65,6 @@ It defines the interface for all supported audio sample formats:
 - Standard arithmetic operations (`Add`, `Sub`, `Mul`, `Div`)
 - Memory safety guarantees (`NoUninit` for safe byte serialization)
 - Numeric operations (`Num`, `Zero`, `One`, `Signed`)
-- Optional serde support via the `MaybeSerdeAudioSample` bound (adds `Serialize`/`Deserialize` only when the `serde` feature is enabled)
 - Constants for range information (`MAX`, `MIN`, `BITS`)
 
 The `StandardSample` trait extends the `AudioSample` trait with conversion functionality provided via the `ConvertTo` and `ConvertFrom` traits.
@@ -278,7 +277,6 @@ Available:
 - AudioChannelOps
 - AudioEnvelopes
 - AudioPerceptualAnalysis (psychoacoustic; defined in `codecs::perceptual`)
-- AudioPlotting
 - AudioDecomposition
 - AudioPitchFilterbank (`iirt`; `pitch-filterbank`)
 - AudioTypeConversion
@@ -628,32 +626,11 @@ Two golden-fixture suites pin the numerical behaviour to reference values:
 - `tests/filter_reference.rs`: IIR designs and filtering (fixtures from `tests/reference/generate_filter_fixtures.py`; `tests/reference/README.md` lists the reference implementations).
 - `tests/analysis_reference/` (one module per area): the frame-wise analysis API. The generator `tests/reference/analysis/generate_analysis_fixtures.py` is a `uv` project with pinned dependencies (see its README); it builds deterministic signals (`tests/fixtures/analysis/signals.json`) and writes one fixture per area to `tests/fixtures/analysis/<area>.json`. Every tolerance in the Rust tests carries a comment naming its error source (FFT butterfly order, summation order, single-precision reference bases, or a different resampler, which is compared by SNR). Discrete outputs (onsets, beats, paths, tempi) must match exactly.
 
-Run with `cargo test --release --features full_no_plotting --test analysis_reference` (`-- --nocapture` prints the measured errors). `pre-commit` runs the suite when the covered code or fixtures change, and checks the fixtures against the generator when either changes.
+Run with `cargo test --release --features full --test analysis_reference` (`-- --nocapture` prints the measured errors). `pre-commit` runs the suite when the covered code or fixtures change, and checks the fixtures against the generator when either changes.
 
-### Plotting (./operations/plotting)
+### Plotting
 
-**Purpose**: audio visualisation (requires `plotting`). Plots render to interactive HTML via plotly; PNG/SVG export is available behind `static-plots`.
-
-**How to use it**: the `AudioPlotting` trait adds plot constructors to `AudioSamples`:
-
-- `plot_waveform()`, `plot_magnitude_spectrum()`, `plot_phase_spectrum()`, `plot_spectrogram()`, `plot_lissajous()`
-
-Each returns a plot value (`WaveformPlot`, `MagnitudeSpectrumPlot`, `PhaseSpectrumPlot`, `SpectrogramPlot`, `LissajousPlot`) that renders to an HTML string.
-
-**Module layout**:
-
-- `waveform.rs`, `spectrum.rs`, `spectrograms.rs`, `phase_spectrum.rs`, `lissajous.rs`: the individual plot types and their parameter structs (`WaveformPlotParams`, `MagnitudeSpectrumParams`, `SpectrogramPlotParams`, `PhaseSpectrumParams`, `LissajousParams`).
-- `composite.rs`: `CompositePlot` / `CompositeLayout` for arranging several plots together.
-- `dsp_overlays.rs`: overlays (onset and beat markers, event lines) drawn on top of a base plot.
-- `mod.rs`: shared styling types (`PlotParams`, `FontSizes`, `Layout`) and the `AudioPlotting` trait wiring.
-
-**Styling**: each plot has a `*Params` struct (with builders such as `WaveformPlotParamsBuilder`) for its own appearance; `PlotParams`, `FontSizes`, and `Layout` cover the shared title, axis, and size options.
-
-**API Contracts**:
-
-- Time and frequency axes are derived from the sample rate and the transform parameters.
-- Plots render to an in-memory HTML string; nothing is written to disk unless the caller asks for it.
-- Plotting is feature-gated and is not compiled when disabled.
+Plots are in the separate crate `audio_samples_plotting`. Its `AudioPlotting` trait adds `plot_waveform()`, `plot_spectrogram()` and the other plot methods to `AudioSamples`. The explanation documents of the `educational` module show waveform panels once a renderer is set with `educational::set_waveform_renderer`; `audio_samples_plotting` provides one.
 
 ## API Design Contracts
 

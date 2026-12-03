@@ -7,7 +7,6 @@ rustc-wrapper = ""
 
 # `cargo docs` builds and opens the documentation with every feature that builds
 # from the local registry cache. Plain `cargo doc` documents only the default
-# features. `--all-features` (the docs.rs set) also needs `static-plots` and
-# `html_view`, whose dependencies are not always cached.
+# features.
 [alias]
 docs = "doc --no-deps --open --features full,educational,simd,python"

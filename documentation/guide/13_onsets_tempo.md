@@ -436,4 +436,4 @@ assert!((fine - 1.38).abs() < 0.005);
 - Previous chapter: [`c12_dynamics`](12_dynamics.md); next:
   [`c14_psychoacoustics_codecs`](14_psychoacoustics_codecs.md).
 - Lab: `examples/tutorial_13_onsets_tempo.rs`
-  (`cargo run --release --example tutorial_13_onsets_tempo --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_13_onsets_tempo --features educational,full`).

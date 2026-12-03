@@ -19,7 +19,7 @@
 //!    the pass band and leaves spectral images; the sinc tiers do not.
 //!
 //! Run with:
-//! `cargo run --release --example tutorial_07_resampling --features educational,full_no_plotting`
+//! `cargo run --release --example tutorial_07_resampling --features educational,full`
 
 use std::f64::consts::PI;
 use std::time::Duration;

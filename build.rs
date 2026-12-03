@@ -10,11 +10,11 @@
 //! (`crate::guide::c02_quantisation_dither`).
 //! `src/guide.rs` includes those copies. Nothing is done for the guide unless
 //! the `guide` module is being built (features `educational` and
-//! `full_no_plotting`).
+//! `full`).
 //!
 //! The two librosa migration documents (`documentation/LIBROSA_MIGRATION.md` and
 //! `documentation/MOVING_FROM_LIBROSA_RUST.md`) link to each other by file name,
-//! which works on GitHub. With `full_no_plotting` this script writes copies to
+//! which works on GitHub. With `full` this script writes copies to
 //! `$OUT_DIR/migration/` with those links turned into intra-doc links to the
 //! modules that render them (`crate::librosa_migration`,
 //! `crate::moving_from_librosa_rust`), and `src/lib.rs` includes the copies.
@@ -30,8 +30,8 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/rustdoc_math.rs");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_EDUCATIONAL");
-    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_FULL_NO_PLOTTING");
-    if env::var_os("CARGO_FEATURE_FULL_NO_PLOTTING").is_none() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_FULL");
+    if env::var_os("CARGO_FEATURE_FULL").is_none() {
         return;
     }
     migration_docs();

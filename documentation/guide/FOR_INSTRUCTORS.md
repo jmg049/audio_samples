@@ -74,9 +74,9 @@ checked by doctests where it has examples; explanatory text without an example
 hand, not tested. Concretely:
 
 - every guide code block is a doctest
-  (`cargo test --doc --features educational,full_no_plotting -- guide`);
+  (`cargo test --doc --features educational,full -- guide`);
 - every lab `assert!`s what it prints
-  (`cargo run --release --example tutorial_NN_<topic> --features educational,full_no_plotting`);
+  (`cargo run --release --example tutorial_NN_<topic> --features educational,full`);
 - every notebook ends its exercises with asserted solution cells and is
   executed headlessly by `pytest --nbmake docs/source/tutorials`;
 - a `pre-commit` hook runs the guide doctests, the explain API tests and the
@@ -159,9 +159,9 @@ Limitations of the teaching material itself:
 
 - Rust: the guide's [README](README.md) lists the exact `[dependencies]`
   block a student needs to compile the chapter code in their own crate
-  (`audio_samples` with the `educational` and `full_no_plotting` features, plus
-  `spectrograms`, `ndarray`, `num-complex` and `non-empty-slice`). Add
-  `plotting` for HTML plots. Reading and writing WAV or FLAC files is in the
+  (`audio_samples` with the `educational` and `full` features, plus
+  `spectrograms`, `ndarray`, `num-complex` and `non-empty-slice`). Add the
+  `audio_samples_plotting` crate for HTML plots. Reading and writing WAV or FLAC files is in the
   companion crate `audio_samples_io`.
 - Python: `pip install audio_samples`, then
   `pip install matplotlib scipy librosa jupyter pytest nbmake` for the

@@ -28,9 +28,7 @@ exclude = [
 ]
 
 [package.metadata.docs.rs]
-# Every feature except `static-plots`, whose build script needs Chrome and network
-# access, neither of which docs.rs has.
-features = ["full", "educational", "simd", "python", "fancy", "html_view"]
+features = ["full", "educational", "simd", "python", "fancy"]
 rustdoc-args = ["--cfg", "docsrs", "--html-in-header", "documentation/katex-header.html"]
 
 [lib]
@@ -107,20 +105,9 @@ i24 = { version = "2.3.6", features = [
     "std",
 ] }
 
-serde = { version = "1.0", features = ["derive"], optional = true }
 rand = { version = "0.10.2", optional = true }
 wide = { version = "1.6.0", optional = true }
 spectrograms = { version = "2.2.1", optional = true }
-
-serde_json = { version = "1.0.150", optional = true }
-
-plotly = { version = "0.14.1", optional = true }
-plotly_static = { version = "0.1.0", features = [
-    "chromedriver",
-    "webdriver_download",
-], optional = true }
-html_view = { version = "0.2.2", optional = true }
-base64 = { version = "0.22", optional = true }
 
 rayon = { version = "1.12.0", optional = true }
 explainable = { version = "0.1.1", optional = true }
@@ -170,7 +157,6 @@ vad = ["dep:realfft"] # Voice activity detection operations (the spectral method
 psychoacoustic = ["transforms"] # Psychoacoustic analysis: band layouts, masking thresholds, SMR
 parallel = ["dep:rayon"] # Parallel codec encoding/decoding via rayon (works with psychoacoustic)
 silk-celt-codec = ["psychoacoustic", "statistics"] # Teaching codec with the SILK, CELT and hybrid structure of Opus
-plotting = ["dep:plotly", "dep:base64", "dep:serde_json", "channels", "transforms", "editing"]
 envelopes = [
     "dynamic-range",
     "editing",
@@ -188,9 +174,8 @@ pitch-filterbank = ["iir-filtering", "resampling", "transforms"] # Multirate sem
 mellin = ["transforms"] # Fast Mellin (scale) transform
 segmentation = ["sequence", "transforms"] # Path enhancement, temporally constrained clustering, subsegmentation
 
-full = ["full_no_plotting", "plotting"]
-
-full_no_plotting = [
+# Every operation feature. Leaves out `educational`, `fancy`, `simd` and `python`.
+full = [
     "statistics",
     "editing",
     "transforms",
@@ -227,12 +212,9 @@ full_no_plotting = [
 educational = ["dep:explainable", "dep:term-maths", "dep:open", "processing", "fancy"]
 bare-bones = [] # No features, just the core API and basic types
 
-# Plotting sub-features (require plotting)
-static-plots = ["plotting", "dep:plotly_static", "dep:serde", "i24/serde"]
 simd = ["dep:wide"]
 random-generation = ["dep:rand"]
 python = ["i24/pyo3"]
-html_view = ["dep:html_view"]
 dlpack = [] # Zero-copy exchange with other tensor libraries through DLPack
 
 [dev-dependencies]
@@ -329,107 +311,67 @@ required-features = ["educational", "processing"]
 
 [[example]]
 name = "explain"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_01_sampling_aliasing"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_02_quantisation_dither"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_03_dft_windows"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_04_stft_spectrograms"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_05_convolution_fir"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_06_iir_filters"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_07_resampling"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_08_lpc_formants"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_09_pitch"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_10_cepstrum_mel_mfcc"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_11_energy_vad"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_12_dynamics"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_13_onsets_tempo"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "tutorial_14_psychoacoustics_codecs"
-required-features = ["educational", "full_no_plotting"]
-
-[[example]]
-name = "plotting_basic"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_auto_zoom"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_spectrum"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_overlays"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_composite_basics"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_composite_advanced"
-required-features = ["plotting", "envelopes"]
-
-[[example]]
-name = "plotting_configurable_padding"
-required-features = ["plotting", "transforms"]
-
-[[example]]
-name = "plotting_dsp_overlays"
-required-features = ["plotting", "statistics"]
-
-[[example]]
-name = "plotting_spectral_overlays"
-required-features = ["plotting", "statistics"]
-
-[[example]]
-name = "plotting_event_markers"
-required-features = ["plotting", "onset-detection", "beat-tracking", "statistics"]
+required-features = ["educational", "full"]
 
 [[example]]
 name = "librosa_bench"
-required-features = ["full_no_plotting"]
+required-features = ["full"]
 
 [[test]]
 name = "codec_quality"
@@ -458,12 +400,12 @@ required-features = ["iir-filtering", "parametric-eq", "processing", "channels"]
 [[test]]
 name = "analysis_reference"
 path = "tests/analysis_reference/main.rs"
-required-features = ["full_no_plotting"]
+required-features = ["full"]
 
 
 [[test]]
 name = "example_clips"
-required-features = ["full_no_plotting"]
+required-features = ["full"]
 
 [[test]]
 name = "effects_chain"
@@ -482,16 +424,12 @@ name = "examples_gallery"
 path = "tests/examples_gallery.rs"
 
 [[test]]
-name = "plotting_integration"
-required-features = ["plotting"]
-
-[[test]]
 name = "educational_integration"
 required-features = ["educational", "processing"]
 
 [[test]]
 name = "explain_api"
-required-features = ["educational", "full_no_plotting"]
+required-features = ["educational", "full"]
 
 [[bench]]
 name = "filtering"

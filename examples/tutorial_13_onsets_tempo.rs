@@ -23,7 +23,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_13_onsets_tempo --features educational,full_no_plotting
+//! cargo run --release --example tutorial_13_onsets_tempo --features educational,full
 //! ```
 
 use std::num::NonZeroUsize;

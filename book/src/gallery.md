@@ -111,7 +111,7 @@ Measures leakage for bin-centred and off-bin tones and compares windows. Text in
 [`examples/tutorial_03_dft_windows.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_03_dft_windows.rs)
 
 ```sh
-cargo run --example tutorial_03_dft_windows --features educational,full_no_plotting
+cargo run --example tutorial_03_dft_windows --features educational,full
 ```
 
 <!-- figure: ch03-windows -->
@@ -125,7 +125,7 @@ Frame counts, the inverse STFT and the time-frequency trade-off. Text in [chapte
 [`examples/tutorial_04_stft_spectrograms.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_04_stft_spectrograms.rs)
 
 ```sh
-cargo run --example tutorial_04_stft_spectrograms --features educational,full_no_plotting
+cargo run --example tutorial_04_stft_spectrograms --features educational,full
 ```
 
 <!-- figure: ch04-tradeoff -->
@@ -141,7 +141,7 @@ Derives the real cepstrum, the mel filterbank and MFCCs and checks them against 
 [`examples/tutorial_10_cepstrum_mel_mfcc.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_10_cepstrum_mel_mfcc.rs)
 
 ```sh
-cargo run --example tutorial_10_cepstrum_mel_mfcc --features educational,full_no_plotting
+cargo run --example tutorial_10_cepstrum_mel_mfcc --features educational,full
 ```
 
 <!-- figure: ch10-filterbank -->
@@ -187,7 +187,7 @@ Derives both estimators and shows why they make octave errors. Text in [chapter 
 [`examples/tutorial_09_pitch.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_09_pitch.rs)
 
 ```sh
-cargo run --example tutorial_09_pitch --features educational,full_no_plotting
+cargo run --example tutorial_09_pitch --features educational,full
 ```
 
 <!-- figure: ch09-yin -->
@@ -201,7 +201,7 @@ Linear prediction of a synthetic vowel and the formants read from its poles. Tex
 [`examples/tutorial_08_lpc_formants.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_08_lpc_formants.rs)
 
 ```sh
-cargo run --example tutorial_08_lpc_formants --features educational,full_no_plotting
+cargo run --example tutorial_08_lpc_formants --features educational,full
 ```
 
 <!-- figure: ch08-envelope -->
@@ -217,7 +217,7 @@ Onset detection and tempo estimation on a click track, with the peak picking der
 [`examples/tutorial_13_onsets_tempo.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_13_onsets_tempo.rs)
 
 ```sh
-cargo run --example tutorial_13_onsets_tempo --features educational,full_no_plotting
+cargo run --example tutorial_13_onsets_tempo --features educational,full
 ```
 
 <!-- figure: ch13-onsets -->
@@ -225,20 +225,6 @@ cargo run --example tutorial_13_onsets_tempo --features educational,full_no_plot
 <!-- figure: ch13-tempo -->
 
 <!-- output: tutorial_13_onsets_tempo -->
-
-### Onsets and beats on a waveform
-
-Detects onsets and beats in a percussive pattern and marks them on an interactive waveform.
-
-[`examples/plotting_event_markers.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_event_markers.rs)
-
-```sh
-cargo run --example plotting_event_markers --features plotting,onset-detection,beat-tracking,statistics
-```
-
-<!-- plot: plotting_event_markers_combined Onsets and beats from the example, as markers on the waveform. -->
-
-<!-- output: plotting_event_markers -->
 
 ## Separation
 
@@ -315,7 +301,7 @@ Compressor and limiter behaviour measured on steps in level. Text in [chapter 12
 [`examples/tutorial_12_dynamics.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_12_dynamics.rs)
 
 ```sh
-cargo run --example tutorial_12_dynamics --features educational,full_no_plotting
+cargo run --example tutorial_12_dynamics --features educational,full
 ```
 
 <!-- figure: ch12-compressor-step -->
@@ -343,7 +329,7 @@ Short-time energy, zero crossings and a detector built from them. Text in [chapt
 [`examples/tutorial_11_energy_vad.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_11_energy_vad.rs)
 
 ```sh
-cargo run --example tutorial_11_energy_vad --features educational,full_no_plotting
+cargo run --example tutorial_11_energy_vad --features educational,full
 ```
 
 <!-- output: tutorial_11_energy_vad -->
@@ -371,7 +357,7 @@ The quality settings measured against each other. Text in [chapter 7](07_resampl
 [`examples/tutorial_07_resampling.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_07_resampling.rs)
 
 ```sh
-cargo run --example tutorial_07_resampling --features educational,full_no_plotting
+cargo run --example tutorial_07_resampling --features educational,full
 ```
 
 <!-- figure: ch07-alias-suppression -->
@@ -385,7 +371,7 @@ Predicts and measures where a tone above Nyquist lands. Text in [chapter 1](01_s
 [`examples/tutorial_01_sampling_aliasing.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_01_sampling_aliasing.rs)
 
 ```sh
-cargo run --example tutorial_01_sampling_aliasing --features educational,full_no_plotting
+cargo run --example tutorial_01_sampling_aliasing --features educational,full
 ```
 
 <!-- figure: ch01-samples -->
@@ -399,7 +385,7 @@ Quantisation error with and without dither. Text in [chapter 2](02_quantisation_
 [`examples/tutorial_02_quantisation_dither.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_02_quantisation_dither.rs)
 
 ```sh
-cargo run --example tutorial_02_quantisation_dither --features educational,full_no_plotting
+cargo run --example tutorial_02_quantisation_dither --features educational,full
 ```
 
 <!-- figure: ch02-dither-spectra -->
@@ -455,7 +441,7 @@ Designs a windowed-sinc low-pass and measures its response. Text in [chapter 5](
 [`examples/tutorial_05_convolution_fir.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_05_convolution_fir.rs)
 
 ```sh
-cargo run --example tutorial_05_convolution_fir --features educational,full_no_plotting
+cargo run --example tutorial_05_convolution_fir --features educational,full
 ```
 
 <!-- figure: ch05-magnitude-response -->
@@ -469,7 +455,7 @@ Poles, zeros, stability and notch filters. Text in [chapter 6](06_iir_filters.md
 [`examples/tutorial_06_iir_filters.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_06_iir_filters.rs)
 
 ```sh
-cargo run --example tutorial_06_iir_filters --features educational,full_no_plotting
+cargo run --example tutorial_06_iir_filters --features educational,full
 ```
 
 <!-- figure: ch06-pole-zero -->
@@ -478,133 +464,7 @@ cargo run --example tutorial_06_iir_filters --features educational,full_no_plott
 
 ## Plotting
 
-The `plotting` feature draws interactive Plotly pages. Each example renders its plots to HTML; the frames below show one plot from each. They load the Plotly library from a CDN.
-
-### Waveform and spectrogram
-
-The two basic plots of a stereo tone.
-
-[`examples/plotting_basic.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_basic.rs)
-
-```sh
-cargo run --example plotting_basic --features plotting,transforms
-```
-
-<!-- plot: plotting_basic Mel spectrogram from the example. -->
-
-<!-- output: plotting_basic -->
-
-### Magnitude spectrum
-
-dB and linear scales and a zoomed frequency range.
-
-[`examples/plotting_spectrum.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_spectrum.rs)
-
-```sh
-cargo run --example plotting_spectrum --features plotting,transforms
-```
-
-<!-- plot: plotting_spectrum Spectrum zoomed to 0 to 2 kHz. -->
-
-<!-- output: plotting_spectrum -->
-
-### Spectrogram frequency range
-
-The automatic zoom to the occupied frequencies, turned off, and overridden by hand.
-
-[`examples/plotting_auto_zoom.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_auto_zoom.rs)
-
-```sh
-cargo run --example plotting_auto_zoom --features plotting,transforms
-```
-
-<!-- plot: plotting_auto_zoom Spectrogram with the automatic zoom. -->
-
-<!-- output: plotting_auto_zoom -->
-
-### Frequency padding
-
-The padding around the automatic frequency range.
-
-[`examples/plotting_configurable_padding.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_configurable_padding.rs)
-
-```sh
-cargo run --example plotting_configurable_padding --features plotting,transforms
-```
-
-<!-- plot: plotting_configurable_padding_30 Spectrogram with 30 % padding. -->
-
-<!-- output: plotting_configurable_padding -->
-
-### Overlays and shaded regions
-
-Lines and shaded regions over a waveform, and a pitch contour over a spectrogram.
-
-[`examples/plotting_overlays.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_overlays.rs)
-
-```sh
-cargo run --example plotting_overlays --features plotting,transforms
-```
-
-<!-- plot: plotting_overlays Waveform with overlays. -->
-
-<!-- output: plotting_overlays -->
-
-### RMS, peak, ZCR and energy overlays
-
-Waveforms with analysis curves computed by the `dsp_overlays` module.
-
-[`examples/plotting_dsp_overlays.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_dsp_overlays.rs)
-
-```sh
-cargo run --example plotting_dsp_overlays --features plotting,statistics
-```
-
-<!-- plot: plotting_dsp_overlays_combined Waveform with several overlays together. -->
-
-<!-- output: plotting_dsp_overlays -->
-
-### Spectral centroid and rolloff overlays
-
-Spectrograms of a chirp with centroid and rolloff curves on top.
-
-[`examples/plotting_spectral_overlays.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_spectral_overlays.rs)
-
-```sh
-cargo run --example plotting_spectral_overlays --features plotting,statistics
-```
-
-<!-- plot: plotting_spectral_overlays_combined Spectrogram with centroid and rolloff. -->
-
-<!-- output: plotting_spectral_overlays -->
-
-### Composite figures
-
-A waveform and a spectrogram arranged vertically and horizontally.
-
-[`examples/plotting_composite_basics.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_composite_basics.rs)
-
-```sh
-cargo run --example plotting_composite_basics --features plotting,transforms
-```
-
-<!-- plot: plotting_composite_basics Vertical composite. -->
-
-<!-- output: plotting_composite_basics -->
-
-### Composite figures with overlays
-
-A modulated tone with its envelope, stacked over its spectrum.
-
-[`examples/plotting_composite_advanced.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/plotting_composite_advanced.rs)
-
-```sh
-cargo run --example plotting_composite_advanced --features plotting,envelopes
-```
-
-<!-- plot: plotting_composite_advanced Waveform with overlays over the spectrum. -->
-
-<!-- output: plotting_composite_advanced -->
+Interactive plots are in the separate crate [`audio_samples_plotting`](https://github.com/jmg049/audio_samples_plotting), which has its own examples.
 
 ## Explanations, and the rest
 
@@ -615,7 +475,7 @@ Prints what common settings mean, using the same text as the `explain` API.
 [`examples/explain.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/explain.rs)
 
 ```sh
-cargo run --example explain --features educational,full_no_plotting
+cargo run --example explain --features educational,full
 ```
 
 <!-- output: explain -->
@@ -637,7 +497,7 @@ Hearing thresholds, masking, mu-law and the perceptual codec. Text in [chapter 1
 [`examples/tutorial_14_psychoacoustics_codecs.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/tutorial_14_psychoacoustics_codecs.rs)
 
 ```sh
-cargo run --example tutorial_14_psychoacoustics_codecs --features educational,full_no_plotting
+cargo run --example tutorial_14_psychoacoustics_codecs --features educational,full
 ```
 
 <!-- figure: ch14-masking -->
@@ -651,7 +511,7 @@ The native side of the benchmark against librosa. It reads signal files written 
 [`examples/librosa_bench/main.rs`](https://github.com/jmg049/audio_samples/blob/main/examples/librosa_bench/main.rs)
 
 ```sh
-cargo run --example librosa_bench --features full_no_plotting
+cargo run --example librosa_bench --features full
 ```
 
 ## Gaps

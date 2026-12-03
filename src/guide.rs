@@ -6,7 +6,7 @@
 //! [illustrated book](https://jmg049.github.io/audio_samples/).
 //!
 //! The maths renders with KaTeX on docs.rs. For a local build, pass the header:
-//! `RUSTDOCFLAGS="--html-in-header documentation/katex-header.html" cargo doc --features educational,full_no_plotting --no-deps`.
+//! `RUSTDOCFLAGS="--html-in-header documentation/katex-header.html" cargo doc --features educational,full --no-deps`.
 #![doc = include_str!(concat!(env!("OUT_DIR"), "/guide/README.md"))]
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/guide/01_sampling_aliasing.md"))]

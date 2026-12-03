@@ -16,7 +16,7 @@
 //! 6. `VadConfig::explain` turns the settings into milliseconds and hertz.
 //!
 //! Run with:
-//! `cargo run --release --example tutorial_11_energy_vad --features educational,full_no_plotting`
+//! `cargo run --release --example tutorial_11_energy_vad --features educational,full`
 
 use std::f64::consts::PI;
 use std::num::NonZeroUsize;

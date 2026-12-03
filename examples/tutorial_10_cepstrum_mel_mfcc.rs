@@ -6,7 +6,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full_no_plotting
+//! cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full
 //! ```
 
 use std::f64::consts::PI;

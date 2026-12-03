@@ -346,4 +346,4 @@ assert!((penalty - 10.0 * 3f64.log10()).abs() < 0.2);
 * Previous: [01. Sampling and aliasing](01_sampling_aliasing.md).
   Next: [03. The DFT, windows and leakage](03_dft_windows.md).
 * Lab: `examples/tutorial_02_quantisation_dither.rs`
-  (`cargo run --release --example tutorial_02_quantisation_dither --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_02_quantisation_dither --features educational,full`).

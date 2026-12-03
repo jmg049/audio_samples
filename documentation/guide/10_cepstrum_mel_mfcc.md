@@ -418,4 +418,4 @@ assert!((factor - 24.91).abs() < 0.005);
 - Previous chapter: [`c09_pitch`](09_pitch.md); next:
   [`c11_energy_vad`](11_energy_vad.md).
 - Lab: `examples/tutorial_10_cepstrum_mel_mfcc.rs`
-  (`cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full`).

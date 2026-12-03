@@ -19,7 +19,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_09_pitch --features educational,full_no_plotting
+//! cargo run --release --example tutorial_09_pitch --features educational,full
 //! ```
 
 use std::f64::consts::PI;

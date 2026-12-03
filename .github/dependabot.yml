@@ -20,8 +20,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "spectrograms"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "html_view"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "ndarray"
         update-types: ["version-update:semver-major"]
       - dependency-name: "non-empty-slice"

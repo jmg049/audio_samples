@@ -13,7 +13,7 @@
 # With no arguments everything is checked.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-FEATURES="educational,full_no_plotting"
+FEATURES="educational,full"
 
 python3 tests/reference/hooks/check_doc_math.py
 

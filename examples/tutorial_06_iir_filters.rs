@@ -20,7 +20,7 @@
 //!    (-6.02 dB at the cutoff).
 //!
 //! Run with:
-//! `cargo run --release --example tutorial_06_iir_filters --features educational,full_no_plotting`
+//! `cargo run --release --example tutorial_06_iir_filters --features educational,full`
 
 use std::f64::consts::PI;
 use std::time::Duration;

@@ -8,7 +8,7 @@
 # With no arguments every tutorial lab is run.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-FEATURES="educational,full_no_plotting"
+FEATURES="educational,full"
 
 # Guide chapters and educational/explain doctests.
 cargo test --quiet --doc --features "$FEATURES" -- guide educational

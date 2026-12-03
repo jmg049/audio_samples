@@ -111,12 +111,12 @@ from librosa, the cause is listed under
 | `processing` | `mu_law_encode`, `mu_law_decode`, `AudioProcessing::mu_compress` |
 | (none) | `utils::audio_math` conversions, `sine_wave` / `chirp` generators |
 
-`full_no_plotting` (and `full`) enable all of them.
+`full` (and `full`) enable all of them.
 
 ## Common operations side by side
 
 Each example below compiles and runs as a doctest with
-`--features full_no_plotting`. In place of `librosa.load`, read a file with
+`--features full`. In place of `librosa.load`, read a file with
 [`audio_samples_io`](https://crates.io/crates/audio_samples_io) or build an
 `AudioSamples` from an `ndarray` (`AudioSamples::new_mono`,
 `AudioSamples::new_multi_channel`). The examples use a generated tone.
@@ -567,15 +567,15 @@ All of these are free functions in `operations::sequence` (feature
 
 ### `librosa.display`
 
-The Rust crate plots with plotly through the `AudioPlotting` trait (feature `plotting`),
-and `operations::plotting::matrix` draws feature matrices. The Python bindings have
+Rust plots with plotly through the `AudioPlotting` trait of the separate
+`audio_samples_plotting` crate, and its `matrix` module draws feature matrices. The Python bindings have
 `audio_samples.mpl`.
 
 | librosa | Rust | Python | status |
 |---|---|---|---|
-| `specshow` | `operations::plotting::matrix::plot_matrix` | `mpl.plot_matrix` | with differences: every axis type and value scale; plotly tick labels in Rust |
+| `specshow` | `audio_samples_plotting::matrix::plot_matrix` | `mpl.plot_matrix` | with differences: every axis type and value scale; plotly tick labels in Rust |
 | `waveshow`, `AdaptiveWaveplot` | `AudioPlotting::plot_waveform` | `mpl.plot_waveform_adaptive`, `mpl.AdaptiveWaveform` | with differences |
-| `wavebars`, `wavef0` | `operations::plotting::matrix::plot_waveform_bars`, `plot_waveform_f0` | `mpl.plot_waveform_bars`, `mpl.plot_waveform_f0` | with differences |
+| `wavebars`, `wavef0` | `audio_samples_plotting::matrix::plot_waveform_bars`, `plot_waveform_f0` | `mpl.plot_waveform_bars`, `mpl.plot_waveform_f0` | with differences |
 | `multiplot`, `highlight`, `legend_for_axes`, `colorbar_db`, `colorbar_phase`, `infer_cmap` | plotly's subplots, legends and colour scales | `mpl.plot_grid`, `mpl.highlight_effects`, `mpl.legend_for_axes`, `mpl.add_db_colorbar`, `mpl.add_phase_colorbar`, `mpl.infer_colormap` | with differences |
 | `TimeFormatter`, `NoteFormatter`, `LogHzFormatter`, `ChromaFormatter`, `ChromaFJSFormatter`, `ChromaSvaraFormatter`, `FJSFormatter`, `TonnetzFormatter`, `Transformf0` | tick text in `plot_matrix` | `mpl.` the same names (`mpl.F0Transform` for `Transformf0`) | equivalent |
 
@@ -808,7 +808,7 @@ librosa itself:
 Run the suite (add `-- --nocapture` to print the measured error of every case):
 
 ```sh
-cargo test --release --features full_no_plotting --test analysis_reference
+cargo test --release --features full --test analysis_reference
 ```
 
 Regenerate the fixtures, or check that the committed ones match the generator
@@ -854,7 +854,7 @@ librosa-compatible code, the generator or the fixtures change.
 
 ### Measured agreement
 
-Worst case per area, from `cargo test --release --features full_no_plotting
+Worst case per area, from `cargo test --release --features full
 --test analysis_reference -- --nocapture` (peak-relative unless stated):
 
 | Area | Worst measured | Notes |

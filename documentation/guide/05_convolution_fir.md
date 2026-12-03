@@ -405,4 +405,4 @@ assert!(doc.has_warning_containing("type I") && doc.quantity("Group delay").unwr
 * Previous: [04. STFT and spectrograms](04_stft_spectrograms.md).
   Next: [06. IIR filters](06_iir_filters.md).
 * Lab: `examples/tutorial_05_convolution_fir.rs`
-  (`cargo run --release --example tutorial_05_convolution_fir --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_05_convolution_fir --features educational,full`).

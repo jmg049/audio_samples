@@ -4,7 +4,8 @@
 //! Run with:
 //!   cargo run --example educational --features educational,processing
 //!
-//! Add `--features plotting` to include before/after waveform panels in each card.
+//! The cards have before and after waveform panels when a renderer is set with
+//! `educational::set_waveform_renderer`; `audio_samples_plotting` provides one.
 
 use audio_samples::educational;
 use audio_samples::operations::types::NormalizationConfig;

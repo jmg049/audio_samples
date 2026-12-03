@@ -216,20 +216,18 @@ dependencies. Enable the rest as needed.
 | `silk-celt-codec`   | Teaching codec with a SILK speech mode, a CELT music mode and a hybrid mode; not Opus and not bitstream compatible |
 | `fixed-size-audio`  | Stack-allocated fixed-size buffers                                   |
 | `dlpack`            | Zero-copy exchange with PyTorch, JAX, NumPy, libtorch and other tensor libraries through DLPack (`audio_samples::dlpack`); no extra dependencies |
-| `plotting`          | Interactive HTML plots (waveform, spectrum, phase, spectrogram, Lissajous) via plotly |
-| `static-plots`      | PNG/SVG export (requires `plotting`; see [PLOTTING.md](PLOTTING.md)) |
-| `html_view`         | Show plots in a native window through the `html_view` crate           |
 | `fancy`             | Coloured caret-underline error rendering through `miette`            |
 | `python`            | Turns on `i24/pyo3`; the Python bindings are in `audio_samples_python` |
 | `simd`              | SIMD-accelerated sample conversions via the `wide` crate (stable; results are bit-identical to the scalar path) |
-| `educational`       | The explain API (`audio_samples::educational`): configurations and topics describe their formulas, numbers and warnings; with `full_no_plotting`, also the learning guide (`audio_samples::guide`) |
+| `educational`       | The explain API (`audio_samples::educational`): configurations and topics describe their formulas, numbers and warnings; with `full`, also the learning guide (`audio_samples::guide`) |
 
 ### Bundles
 
 | Feature            | Description                  |
 | ------------------ | ---------------------------- |
-| `full`             | `full_no_plotting` and `plotting`. Leaves out `educational`, `fancy`, `simd`, `static-plots`, `html_view` and `python` |
-| `full_no_plotting` | Every feature above except `plotting` and the ones `full` leaves out |
+| `full`             | Every feature above except `educational`, `fancy`, `simd` and `python` |
+
+Plots are in the separate crate [`audio_samples_plotting`](https://github.com/jmg049/audio_samples_plotting).
 
 ---
 
@@ -252,7 +250,7 @@ The crate is also teaching material for a speech and audio processing course:
 
 - **The learning guide**, fourteen chapters from sampling and aliasing to
   psychoacoustics and codecs. It is the `audio_samples::guide` module in the
-  API documentation (built with `--features educational,full_no_plotting`);
+  API documentation (built with `--features educational,full`);
   the Markdown sources are in
   [documentation/guide/](documentation/guide/README.md), which also lists the
   dependencies needed to run the snippets in your own crate. Every code block
@@ -263,12 +261,12 @@ The crate is also teaching material for a speech and audio processing course:
   it locally with `book/build.sh`; see [book/README.md](book/README.md).
 - **Labs**: one runnable program per chapter,
   `examples/tutorial_NN_<topic>.rs`, for example
-  `cargo run --release --example tutorial_01_sampling_aliasing --features educational,full_no_plotting`.
+  `cargo run --release --example tutorial_01_sampling_aliasing --features educational,full`.
 - **The explain API** (`educational` feature): `Explain`/`ExplainFor` on
   parameter types and the functions in `educational::topics` return a
   document with the formula the code evaluates, every symbol with its unit,
   the derived numbers for your configuration and warnings about suspicious
-  settings. `cargo run --example explain --features educational,full_no_plotting -- all`
+  settings. `cargo run --example explain --features educational,full -- all`
   prints all of them.
 - **Python notebooks**: the same fourteen chapters as Jupyter notebooks in the
   [Python bindings](https://github.com/jmg049/audio_samples_python)

@@ -366,4 +366,4 @@ assert!(clean[1300] / clean[700] < 1e-9);  // absent
 * Next: [02. Quantisation and dither](02_quantisation_dither.md).
   Resampling in depth: [07. Resampling](07_resampling.md).
 * Lab: `examples/tutorial_01_sampling_aliasing.rs`
-  (`cargo run --release --example tutorial_01_sampling_aliasing --features educational,full_no_plotting`).
+  (`cargo run --release --example tutorial_01_sampling_aliasing --features educational,full`).

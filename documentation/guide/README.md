@@ -4,20 +4,20 @@ A short, runnable course in speech and audio processing built on `audio_samples`
 
 | # | Chapter | Rust lab |
 |---|---|---|
-| 01 | [Sampling and aliasing](01_sampling_aliasing.md) | `cargo run --release --example tutorial_01_sampling_aliasing --features educational,full_no_plotting` |
-| 02 | [Quantisation and dither](02_quantisation_dither.md) | `cargo run --release --example tutorial_02_quantisation_dither --features educational,full_no_plotting` |
-| 03 | [The DFT, windows and leakage](03_dft_windows.md) | `cargo run --release --example tutorial_03_dft_windows --features educational,full_no_plotting` |
-| 04 | [STFT and spectrograms](04_stft_spectrograms.md) | `cargo run --release --example tutorial_04_stft_spectrograms --features educational,full_no_plotting` |
-| 05 | [Convolution and FIR filters](05_convolution_fir.md) | `cargo run --release --example tutorial_05_convolution_fir --features educational,full_no_plotting` |
-| 06 | [IIR filters: design, poles, zeros and stability](06_iir_filters.md) | `cargo run --release --example tutorial_06_iir_filters --features educational,full_no_plotting` |
-| 07 | [Resampling](07_resampling.md) | `cargo run --release --example tutorial_07_resampling --features educational,full_no_plotting` |
-| 08 | [LPC, the source-filter model and formants](08_lpc_formants.md) | `cargo run --release --example tutorial_08_lpc_formants --features educational,full_no_plotting` |
-| 09 | [Pitch: autocorrelation and YIN](09_pitch.md) | `cargo run --release --example tutorial_09_pitch --features educational,full_no_plotting` |
-| 10 | [Cepstrum, mel and MFCC](10_cepstrum_mel_mfcc.md) | `cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full_no_plotting` |
-| 11 | [Short-time energy, zero crossings and VAD](11_energy_vad.md) | `cargo run --release --example tutorial_11_energy_vad --features educational,full_no_plotting` |
-| 12 | [Dynamics: compressors and limiters](12_dynamics.md) | `cargo run --release --example tutorial_12_dynamics --features educational,full_no_plotting` |
-| 13 | [Onsets and tempo](13_onsets_tempo.md) | `cargo run --release --example tutorial_13_onsets_tempo --features educational,full_no_plotting` |
-| 14 | [Psychoacoustics and codecs](14_psychoacoustics_codecs.md) | `cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full_no_plotting` |
+| 01 | [Sampling and aliasing](01_sampling_aliasing.md) | `cargo run --release --example tutorial_01_sampling_aliasing --features educational,full` |
+| 02 | [Quantisation and dither](02_quantisation_dither.md) | `cargo run --release --example tutorial_02_quantisation_dither --features educational,full` |
+| 03 | [The DFT, windows and leakage](03_dft_windows.md) | `cargo run --release --example tutorial_03_dft_windows --features educational,full` |
+| 04 | [STFT and spectrograms](04_stft_spectrograms.md) | `cargo run --release --example tutorial_04_stft_spectrograms --features educational,full` |
+| 05 | [Convolution and FIR filters](05_convolution_fir.md) | `cargo run --release --example tutorial_05_convolution_fir --features educational,full` |
+| 06 | [IIR filters: design, poles, zeros and stability](06_iir_filters.md) | `cargo run --release --example tutorial_06_iir_filters --features educational,full` |
+| 07 | [Resampling](07_resampling.md) | `cargo run --release --example tutorial_07_resampling --features educational,full` |
+| 08 | [LPC, the source-filter model and formants](08_lpc_formants.md) | `cargo run --release --example tutorial_08_lpc_formants --features educational,full` |
+| 09 | [Pitch: autocorrelation and YIN](09_pitch.md) | `cargo run --release --example tutorial_09_pitch --features educational,full` |
+| 10 | [Cepstrum, mel and MFCC](10_cepstrum_mel_mfcc.md) | `cargo run --release --example tutorial_10_cepstrum_mel_mfcc --features educational,full` |
+| 11 | [Short-time energy, zero crossings and VAD](11_energy_vad.md) | `cargo run --release --example tutorial_11_energy_vad --features educational,full` |
+| 12 | [Dynamics: compressors and limiters](12_dynamics.md) | `cargo run --release --example tutorial_12_dynamics --features educational,full` |
+| 13 | [Onsets and tempo](13_onsets_tempo.md) | `cargo run --release --example tutorial_13_onsets_tempo --features educational,full` |
+| 14 | [Psychoacoustics and codecs](14_psychoacoustics_codecs.md) | `cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full` |
 
 See also [For instructors](FOR_INSTRUCTORS.md).
 
@@ -28,7 +28,7 @@ LaTeX maths (`$...$` inline, `$$...$$` display). They are published three ways
 from the same files:
 
 * in the API documentation, as the `audio_samples::guide` module
-  (`cargo doc --open --features educational,full_no_plotting`), where every code
+  (`cargo doc --open --features educational,full`), where every code
   block is a doctest;
 * as an [illustrated book](https://jmg049.github.io/audio_samples/) with figures computed by the library
   (`book/README.md` in the repository says how to build it);
@@ -50,7 +50,7 @@ snippets in a crate of your own, add these dependencies to its `Cargo.toml`
 
 ```toml
 [dependencies]
-audio_samples = { version = "3", features = ["educational", "full_no_plotting"] }
+audio_samples = { version = "3", features = ["educational", "full"] }
 spectrograms = "2.2.1"    # StftParams, WindowType, MelParams, LogParams, ...
 ndarray = "0.17"          # Array1 and the array! macro
 num-complex = "0.4"       # complex numbers in the "How it works" sections

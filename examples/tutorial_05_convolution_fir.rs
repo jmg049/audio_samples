@@ -20,7 +20,7 @@
 //! Run with:
 //!
 //! ```text
-//! cargo run --release --example tutorial_05_convolution_fir --features educational,full_no_plotting
+//! cargo run --release --example tutorial_05_convolution_fir --features educational,full
 //! ```
 
 use std::f64::consts::PI;

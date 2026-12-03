@@ -504,4 +504,4 @@ assert!(1e-7 / slope < 5.1e-7);
   next chapter: [08. LPC, the source-filter model and formants](08_lpc_formants.md);
   aliasing basics: [01. Sampling and aliasing](01_sampling_aliasing.md)
 - Lab: `examples/tutorial_07_resampling.rs`
-  (`cargo run --release --example tutorial_07_resampling --features educational,full_no_plotting`)
+  (`cargo run --release --example tutorial_07_resampling --features educational,full`)

@@ -2,7 +2,7 @@
   KaTeX for rustdoc: renders $...$ (inline) and $$...$$ (display) maths in doc comments.
   Wired in via `--html-in-header documentation/katex-header.html`
   (Cargo.toml [package.metadata.docs.rs] rustdoc-args; locally:
-  RUSTDOCFLAGS="--html-in-header documentation/katex-header.html" cargo doc --features educational,full_no_plotting --no-deps).
+  RUSTDOCFLAGS="--html-in-header documentation/katex-header.html" cargo doc --features educational,full --no-deps).
   Code spans and code blocks (<code>, <pre>) are left untouched.
 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
