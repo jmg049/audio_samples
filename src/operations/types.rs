@@ -429,14 +429,23 @@ pub enum FadeCurve {
 }
 
 #[cfg(feature = "editing")]
+const FADE_CURVE_NAMES: &[&str] = &[
+    "linear",
+    "exp",
+    "exponential",
+    "log",
+    "logarithmic",
+    "smooth",
+    "smoothstep",
+];
+
+#[cfg(feature = "editing")]
 impl FromStr for FadeCurve {
     type Err = AudioSampleError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
-            return Err(AudioSampleError::parse::<Self, _>(
-                "Input must not be empty. Must be one of ['linear', 'exp', 'exponential', 'log', 'logarithmic', 'smooth', 'smoothstep']",
-            ));
+            return Err(EnumParseError::new("FadeCurve", s, FADE_CURVE_NAMES).into());
         }
 
         let normalised = s.trim();
@@ -445,9 +454,7 @@ impl FromStr for FadeCurve {
             "exp" | "exponential" => Ok(Self::Exponential),
             "log" | "logarithmic" => Ok(Self::Logarithmic),
             "smooth" | "smoothstep" => Ok(Self::SmoothStep),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {normalised}. Must be one of ['linear', 'exp', 'exponential', 'log', 'logarithmic', 'smooth', 'smoothstep']"
-            ))),
+            _ => Err(EnumParseError::new("FadeCurve", s, FADE_CURVE_NAMES).into()),
         }
     }
 }
@@ -828,13 +835,19 @@ impl VadConfig {
         if self.hop_size > self.frame_size {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "hop_size",
-                "must be <= frame_size",
+                format!(
+                    "hop_size {} is larger than frame_size {}; use a hop no larger than the frame",
+                    self.hop_size, self.frame_size
+                ),
             )));
         }
         if self.zcr_min < 0.0 || self.zcr_max > 1.0 || self.zcr_min > self.zcr_max {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "zcr_*",
-                "expected 0 <= zcr_min <= zcr_max <= 1",
+                "zcr_min/zcr_max",
+                format!(
+                    "got zcr_min {} and zcr_max {}; they must satisfy 0 <= zcr_min <= zcr_max <= 1",
+                    self.zcr_min, self.zcr_max
+                ),
             )));
         }
         if self.speech_band_low_hz <= 0.0
@@ -842,14 +855,20 @@ impl VadConfig {
             || self.speech_band_low_hz >= self.speech_band_high_hz
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "speech_band_*",
-                "expected 0 < low_hz < high_hz",
+                "speech_band_low_hz/speech_band_high_hz",
+                format!(
+                    "got {} Hz to {} Hz; the band must satisfy 0 < low < high",
+                    self.speech_band_low_hz, self.speech_band_high_hz
+                ),
             )));
         }
         if self.spectral_ratio_threshold < 0.0 || self.spectral_ratio_threshold > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "spectral_ratio_threshold",
-                "expected 0 <= threshold <= 1",
+                self.spectral_ratio_threshold,
+                0.0,
+                1.0,
+                "the threshold is a fraction of the frame energy",
             )));
         }
 
@@ -879,7 +898,10 @@ impl VadConfig {
         if updated.hop_size > updated.frame_size {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "frame_size",
-                "must be >= hop_size",
+                format!(
+                    "frame_size {} is smaller than hop_size {}; use a frame at least as long as the hop",
+                    updated.frame_size, updated.hop_size
+                ),
             )));
         }
         Ok(updated)
@@ -899,7 +921,10 @@ impl VadConfig {
         if updated.hop_size > updated.frame_size {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "hop_size",
-                "must be <= frame_size",
+                format!(
+                    "hop_size {} is larger than frame_size {}; use a hop no larger than the frame",
+                    updated.hop_size, updated.frame_size
+                ),
             )));
         }
         Ok(updated)
@@ -952,7 +977,10 @@ impl VadConfig {
         if updated.zcr_min < 0.0 || updated.zcr_min > 1.0 || updated.zcr_min > updated.zcr_max {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "zcr_min",
-                "expected 0 <= zcr_min <= zcr_max <= 1",
+                format!(
+                    "got zcr_min {} and zcr_max {}; they must satisfy 0 <= zcr_min <= zcr_max <= 1",
+                    updated.zcr_min, updated.zcr_max
+                ),
             )));
         }
         Ok(updated)
@@ -972,7 +1000,10 @@ impl VadConfig {
         if updated.zcr_max < 0.0 || updated.zcr_max > 1.0 || updated.zcr_min > updated.zcr_max {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "zcr_max",
-                "expected 0 <= zcr_min <= zcr_max <= 1",
+                format!(
+                    "got zcr_min {} and zcr_max {}; they must satisfy 0 <= zcr_min <= zcr_max <= 1",
+                    updated.zcr_min, updated.zcr_max
+                ),
             )));
         }
         Ok(updated)
@@ -1045,7 +1076,10 @@ impl VadConfig {
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "speech_band_low_hz",
-                "expected 0 < low_hz < high_hz",
+                format!(
+                    "got {} Hz to {} Hz; the band must satisfy 0 < low < high",
+                    updated.speech_band_low_hz, updated.speech_band_high_hz
+                ),
             )));
         }
         Ok(updated)
@@ -1070,7 +1104,10 @@ impl VadConfig {
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "speech_band_high_hz",
-                "expected 0 < low_hz < high_hz",
+                format!(
+                    "got {} Hz to {} Hz; the band must satisfy 0 < low < high",
+                    updated.speech_band_low_hz, updated.speech_band_high_hz
+                ),
             )));
         }
         Ok(updated)
@@ -1094,9 +1131,12 @@ impl VadConfig {
             ..self
         };
         if updated.spectral_ratio_threshold < 0.0 || updated.spectral_ratio_threshold > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "spectral_ratio_threshold",
-                "expected 0 <= threshold <= 1",
+                updated.spectral_ratio_threshold,
+                0.0,
+                1.0,
+                "the threshold is a fraction of the frame energy",
             )));
         }
         Ok(updated)
@@ -1275,12 +1315,12 @@ impl FromStr for SpectrogramScale {
             // Mel
             "mel" | "mel-scale" | "melscale" => Ok(Self::Mel),
 
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "SpectrogramScale",
                 s,
-                ["linear", "lin", "log", "db", "decibel", "mel", "mel-scale",]
-            ))),
+                &["linear", "lin", "log", "db", "decibel", "mel", "mel-scale"],
+            )
+            .into()),
         }
     }
 }
@@ -1372,11 +1412,10 @@ impl FromStr for PitchDetectionMethod {
                 Ok(Self::HarmonicProduct)
             }
 
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "PitchDetectionMethod",
                 s,
-                [
+                &[
                     "yin",
                     "autocorrelation",
                     "acf",
@@ -1384,8 +1423,9 @@ impl FromStr for PitchDetectionMethod {
                     "cep",
                     "harmonic_product",
                     "hps",
-                ]
-            ))),
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -1471,19 +1511,19 @@ impl FromStr for IirFilterType {
             "chebyshev2" | "cheby2" | "chebyshev_ii" | "chebyshev-ii" => Ok(Self::ChebyshevII),
             "elliptic" | "cauer" | "ellip" => Ok(Self::Elliptic),
             "bessel" | "bessel-thomson" | "thomson" => Ok(Self::Bessel),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "IirFilterType",
                 s,
-                [
+                &[
                     "butterworth",
                     "chebyshev1",
                     "chebyshev2",
                     "elliptic",
                     "cauer",
                     "bessel",
-                ]
-            ))),
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -1556,14 +1596,14 @@ impl FromStr for FilterResponse {
             "bandpass" | "band-pass" | "bp" => Ok(Self::BandPass),
             "bandstop" | "band-stop" | "bs" | "notch" => Ok(Self::BandStop),
 
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "FilterResponse",
                 s,
-                [
+                &[
                     "lowpass", "highpass", "bandpass", "bandstop", "lp", "hp", "bp", "bs",
-                ]
-            ))),
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -1614,12 +1654,7 @@ impl FromStr for BesselNorm {
             "mag" | "magnitude" => Ok(Self::Magnitude),
             "phase" => Ok(Self::Phase),
             "delay" => Ok(Self::Delay),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
-                s,
-                ["mag", "phase", "delay"]
-            ))),
+            _ => Err(EnumParseError::new("BesselNorm", s, &["mag", "phase", "delay"]).into()),
         }
     }
 }
@@ -2234,11 +2269,10 @@ impl FromStr for EqBandType {
             "highpass" | "high-pass" | "hp" => Ok(Self::HighPass),
             "bandpass" | "band-pass" | "bp" => Ok(Self::BandPass),
             "bandstop" | "band-stop" | "bs" => Ok(Self::BandStop),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "EqBandType",
                 s,
-                [
+                &[
                     "peak",
                     "bell",
                     "low_shelf",
@@ -2247,8 +2281,9 @@ impl FromStr for EqBandType {
                     "highpass",
                     "bandpass",
                     "bandstop",
-                ]
-            ))),
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -2552,14 +2587,17 @@ impl EqBand {
                 format!("{} Hz", self.frequency),
                 "0",
                 format!("{nyquist}"),
-                "Frequency must be between 0 and Nyquist frequency",
+                "the frequency must be above 0 Hz and below the Nyquist frequency (half the sample rate)",
             )));
         }
 
         if !(self.q_factor > 0.0 && self.q_factor.is_finite()) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "q_factor",
-                "Q factor must be positive and finite",
+                format!(
+                    "got {}; the Q factor must be positive and finite (0.707 is a common default)",
+                    self.q_factor
+                ),
             )));
         }
 
@@ -2570,7 +2608,7 @@ impl EqBand {
                 format!("{} dB", self.gain_db),
                 "-40",
                 "40",
-                "Gain must be within reasonable range",
+                "the gain must be between -40 dB and 40 dB",
             )));
         }
 
@@ -2746,8 +2784,8 @@ impl ParametricEq {
                 Ok(_) => {}
                 Err(er) => {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "band",
-                        format!("Band {}/{} validation error: {}", i, self.bands.len(), er),
+                        format!("bands[{i}]"),
+                        format!("band {} of {} is invalid: {}", i, self.bands.len(), er),
                     )));
                 }
             }
@@ -2944,21 +2982,27 @@ impl ThreeBandEqConfig {
         if self.low_freq <= 0.0 || self.mid_freq <= 0.0 || self.high_freq <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "frequency",
-                "All band frequencies must be greater than 0.0 Hz",
+                format!(
+                    "got low_freq {} Hz, mid_freq {} Hz, high_freq {} Hz; all must be above 0 Hz",
+                    self.low_freq, self.mid_freq, self.high_freq
+                ),
             )));
         }
 
         if !(self.low_freq < self.mid_freq && self.mid_freq < self.high_freq) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "frequency",
-                "Band frequencies must be strictly ordered: low_freq < mid_freq < high_freq",
+                format!(
+                    "got low_freq {} Hz, mid_freq {} Hz, high_freq {} Hz; they must satisfy low_freq < mid_freq < high_freq",
+                    self.low_freq, self.mid_freq, self.high_freq
+                ),
             )));
         }
 
         if self.mid_q <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "mid_q",
-                "Mid Q factor must be greater than 0.0",
+                format!("got {}; the mid Q factor must be above 0", self.mid_q),
             )));
         }
 
@@ -3020,19 +3064,19 @@ impl FromStr for KneeType {
         match normalised.as_str() {
             "hard" | "hard-knee" | "hardknee" => Ok(Self::Hard),
             "soft" | "soft-knee" | "softknee" => Ok(Self::Soft),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "KneeType",
                 s,
-                [
+                &[
                     "hard",
                     "hard-knee",
                     "hardknee",
                     "soft",
                     "soft-knee",
-                    "softknee"
-                ]
-            ))),
+                    "softknee",
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -3099,14 +3143,14 @@ impl FromStr for DynamicRangeMethod {
             "rms" | "average" | "avg" => Ok(Self::Rms),
             "peak" | "pk" => Ok(Self::Peak),
             "hybrid" | "mixed" | "combo" => Ok(Self::Hybrid),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "DynamicRangeMethod",
                 s,
-                [
-                    "rms", "average", "avg", "peak", "pk", "hybrid", "mixed", "combo"
-                ]
-            ))),
+                &[
+                    "rms", "average", "avg", "peak", "pk", "hybrid", "mixed", "combo",
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -3296,18 +3340,24 @@ impl SideChainConfig {
         if let Some(hp_freq) = self.high_pass_freq
             && !(hp_freq > 0.0 && hp_freq < sample_rate / 2.0)
         {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "high_pass_freq",
-                "High-pass frequency must be between 0 and Nyquist frequency",
+                hp_freq,
+                0.0,
+                sample_rate / 2.0,
+                "the high-pass frequency must be above 0 Hz and below the Nyquist frequency",
             )));
         }
 
         if let Some(lp_freq) = self.low_pass_freq
             && !(lp_freq > 0.0 && lp_freq < sample_rate / 2.0)
         {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "low_pass_freq",
-                "Low-pass frequency must be between 0 and Nyquist frequency",
+                lp_freq,
+                0.0,
+                sample_rate / 2.0,
+                "the low-pass frequency must be above 0 Hz and below the Nyquist frequency",
             )));
         }
 
@@ -3316,21 +3366,29 @@ impl SideChainConfig {
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "high_pass_freq",
-                "High-pass frequency must be less than low-pass frequency",
+                format!(
+                    "high-pass frequency {hp} Hz is not below low-pass frequency {lp} Hz; lower the high-pass or raise the low-pass"
+                ),
             )));
         }
 
         if !(0.0..=1.0).contains(&self.external_mix) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "external_mix",
-                "External mix must be between 0.0 and 1.0",
+                self.external_mix,
+                0.0,
+                1.0,
+                "the mix is a fraction: 0 uses the input, 1 the external side-chain",
             )));
         }
 
         if !(-40.0..=40.0).contains(&self.pre_emphasis_db) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "pre_emphasis_db",
-                "Pre-emphasis must be a finite gain between -40 and 40 dB",
+                self.pre_emphasis_db,
+                -40.0,
+                40.0,
+                "the pre-emphasis gain must be finite",
             )));
         }
 
@@ -3547,49 +3605,70 @@ impl CompressorConfig {
         if self.threshold_db > 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "threshold_db",
-                "Threshold should be negative (below 0 dB)",
+                format!(
+                    "got {} dB; the threshold must be at or below 0 dB",
+                    self.threshold_db
+                ),
             )));
         }
 
         if self.ratio < 1.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
-                "Ratio must be1.0 or greater",
+                format!(
+                    "got {}; the ratio must be 1.0 or greater (4.0 means 4:1)",
+                    self.ratio
+                ),
             )));
         }
 
         if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Attack time must be between 0.01 and 1000 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "attack_ms",
+                self.attack_ms,
+                0.01,
+                1000.0,
+                "the attack time is in milliseconds",
             )));
         }
 
         if self.release_ms < 1.0 || self.release_ms > 10000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Release time must be between1.0 and 10000 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "release_ms",
+                self.release_ms,
+                1.0,
+                10000.0,
+                "the release time is in milliseconds",
             )));
         }
 
         if self.makeup_gain_db.abs() > 40.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Makeup gain must be between -40.0 and +40.0 dB",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "makeup_gain_db",
+                self.makeup_gain_db,
+                -40.0,
+                40.0,
+                "the makeup gain is in dB",
             )));
         }
 
         if self.knee_width_db < 0.0 || self.knee_width_db > 20.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Knee width must be between0.0 and 20.0 dB",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "knee_width_db",
+                self.knee_width_db,
+                0.0,
+                20.0,
+                "the knee width is in dB",
             )));
         }
 
         if self.lookahead_ms < 0.0 || self.lookahead_ms > 20.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Lookahead time must be between0.0 and 20.0 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "lookahead_ms",
+                self.lookahead_ms,
+                0.0,
+                20.0,
+                "the lookahead time is in milliseconds",
             )));
         }
 
@@ -3855,36 +3934,51 @@ impl LimiterConfig {
     pub fn validate(self, sample_rate: f64) -> AudioSampleResult<Self> {
         if self.ceiling_db > 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Ceiling should be negative (below 0 dB)",
+                "ceiling_db",
+                format!(
+                    "got {} dB; the ceiling must be at or below 0 dB",
+                    self.ceiling_db
+                ),
             )));
         }
 
         if self.attack_ms < 0.001 || self.attack_ms > 100.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Attack time must be between 0.001 and 100 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "attack_ms",
+                self.attack_ms,
+                0.001,
+                100.0,
+                "the attack time is in milliseconds",
             )));
         }
 
         if self.release_ms < 1.0 || self.release_ms > 10000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Release time must be between1.0 and 10000 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "release_ms",
+                self.release_ms,
+                1.0,
+                10000.0,
+                "the release time is in milliseconds",
             )));
         }
 
         if self.knee_width_db < 0.0 || self.knee_width_db > 10.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Knee width must be between0.0 and 10.0 dB",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "knee_width_db",
+                self.knee_width_db,
+                0.0,
+                10.0,
+                "the knee width is in dB",
             )));
         }
 
         if self.lookahead_ms < 0.0 || self.lookahead_ms > 20.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Lookahead time must be between0.0 and 20.0 ms",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "lookahead_ms",
+                self.lookahead_ms,
+                0.0,
+                20.0,
+                "the lookahead time is in milliseconds",
             )));
         }
 
@@ -4048,21 +4142,27 @@ impl GateConfig {
         if self.ratio <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
-                "Gate ratio must be greater than 0.0",
+                format!("got {}; the gate ratio must be above 0", self.ratio),
             )));
         }
 
         if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
-                "Attack time must be between 0.01 and 1000 ms",
+                self.attack_ms,
+                0.01,
+                1000.0,
+                "the attack time is in milliseconds",
             )));
         }
 
         if self.release_ms < 1.0 || self.release_ms > 10000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
-                "Release time must be between 1.0 and 10000 ms",
+                self.release_ms,
+                1.0,
+                10000.0,
+                "the release time is in milliseconds",
             )));
         }
 
@@ -4215,21 +4315,27 @@ impl ExpanderConfig {
         if self.ratio <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
-                "Expander ratio must be greater than 0.0",
+                format!("got {}; the expander ratio must be above 0", self.ratio),
             )));
         }
 
         if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
-                "Attack time must be between 0.01 and 1000 ms",
+                self.attack_ms,
+                0.01,
+                1000.0,
+                "the attack time is in milliseconds",
             )));
         }
 
         if self.release_ms < 1.0 || self.release_ms > 10000.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
-                "Release time must be between 1.0 and 10000 ms",
+                self.release_ms,
+                1.0,
+                10000.0,
+                "the release time is in milliseconds",
             )));
         }
 
@@ -4302,11 +4408,10 @@ impl FromStr for AdaptiveThresholdMethod {
             "delta" | "offset" => Ok(Self::Delta),
             "percentile" | "quantile" | "pct" => Ok(Self::Percentile),
             "combined" | "hybrid" | "mixed" => Ok(Self::Combined),
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "AdaptiveThresholdMethod",
                 s,
-                [
+                &[
                     "delta",
                     "offset",
                     "percentile",
@@ -4314,9 +4419,10 @@ impl FromStr for AdaptiveThresholdMethod {
                     "pct",
                     "combined",
                     "hybrid",
-                    "mixed"
-                ]
-            ))),
+                    "mixed",
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -4546,36 +4652,45 @@ impl AdaptiveThresholdConfig {
     pub fn validate(self) -> AudioSampleResult<Self> {
         if self.delta < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Delta must be non-negative",
+                "delta",
+                format!("got {}; delta must be 0 or more", self.delta),
             )));
         }
 
         if self.percentile < 0.0 || self.percentile > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Percentile must be between0.0 and1.0",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "percentile",
+                self.percentile,
+                0.0,
+                1.0,
+                "the percentile is a fraction (0.9 means the 90th percentile)",
             )));
         }
 
         if self.window_size == 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Window size must be greater than 0",
+                "window_size",
+                "got 0; the window must hold at least one frame",
             )));
         }
 
         if self.min_threshold < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Minimum threshold must be non-negative",
+                "min_threshold",
+                format!(
+                    "got {}; min_threshold must be 0 or more",
+                    self.min_threshold
+                ),
             )));
         }
 
         if self.max_threshold <= self.min_threshold {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Maximum threshold must be greater than minimum threshold",
+                "max_threshold",
+                format!(
+                    "max_threshold {} is not above min_threshold {}; raise max_threshold",
+                    self.max_threshold, self.min_threshold
+                ),
             )));
         }
 
@@ -4944,16 +5059,23 @@ impl PeakPickingConfig {
         self.adaptive_threshold.validate()?;
 
         if self.pre_emphasis_coeff < 0.0 || self.pre_emphasis_coeff > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Pre-emphasis coefficient must be between0.0 and1.0",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "pre_emphasis_coeff",
+                self.pre_emphasis_coeff,
+                0.0,
+                1.0,
+                "0 turns pre-emphasis off; 0.97 is a common value",
             )));
         }
 
         if self.median_filter_length.get().is_multiple_of(2) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Median filter length must be a positive odd integer",
+                "median_filter_length",
+                format!(
+                    "got {}; the median filter length must be odd, such as {}",
+                    self.median_filter_length,
+                    self.median_filter_length.get() + 1
+                ),
             )));
         }
 
@@ -5073,11 +5195,10 @@ impl FromStr for NoiseColor {
             "pink" | "pink_noise" | "pinknoise" => Ok(Self::Pink),
             "brown" | "brown_noise" | "brownian" | "red" | "red_noise" => Ok(Self::Brown),
 
-            _ => Err(AudioSampleError::parse::<Self, _>(format!(
-                "Failed to parse {}. Got {}, must be one of {:?}",
-                std::any::type_name::<Self>(),
+            _ => Err(EnumParseError::new(
+                "NoiseColor",
                 s,
-                [
+                &[
                     "white",
                     "white_noise",
                     "whitenoise",
@@ -5087,9 +5208,10 @@ impl FromStr for NoiseColor {
                     "brown",
                     "brownian",
                     "red",
-                    "red_noise"
-                ]
-            ))),
+                    "red_noise",
+                ],
+            )
+            .into()),
         }
     }
 }
@@ -5319,9 +5441,12 @@ impl PerturbationMethod {
         match self {
             Self::GaussianNoise { target_snr_db, .. } => {
                 if !(-60.0..=60.0).contains(&target_snr_db) {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        "Target SNR should be between -60 and 60 dB",
+                    return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                        "target_snr_db",
+                        target_snr_db,
+                        -60.0,
+                        60.0,
+                        "the target SNR is in dB",
                     )));
                 }
             }
@@ -5331,14 +5456,18 @@ impl PerturbationMethod {
             } => {
                 if min_gain_db >= max_gain_db {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        "Minimum gain must be less than maximum gain",
+                        "min_gain_db",
+                        format!(
+                            "min_gain_db {min_gain_db} is not below max_gain_db {max_gain_db}; lower the minimum or raise the maximum"
+                        ),
                     )));
                 }
                 if min_gain_db < -40.0 || max_gain_db > 20.0 {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        "Gain values should be between -40 dB and +20 dB",
+                        "min_gain_db/max_gain_db",
+                        format!(
+                            "got {min_gain_db} dB to {max_gain_db} dB; both must lie between -40 dB and 20 dB"
+                        ),
                     )));
                 }
             }
@@ -5352,25 +5481,34 @@ impl PerturbationMethod {
             } => {
                 let nyquist = sample_rate / 2.0;
                 if cutoff_hz <= 0.0 || cutoff_hz >= nyquist {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        format!("Cutoff frequency must be between 0 and Nyquist ({nyquist:.1} Hz)"),
+                    return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                        "cutoff_hz",
+                        cutoff_hz,
+                        0.0,
+                        nyquist,
+                        "the cutoff must be above 0 Hz and below the Nyquist frequency (half the sample rate)",
                     )));
                 }
                 if let Some(slope) = slope_db_per_octave
                     && !(0.0..=48.0).contains(&slope)
                 {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        "Slope must be between 0 and 48 dB/octave",
+                    return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                        "slope_db_per_octave",
+                        slope,
+                        0.0,
+                        48.0,
+                        "the slope is in dB per octave",
                     )));
                 }
             }
             Self::PitchShift { semitones, .. } => {
                 if semitones.abs() > 12.0 {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
-                        "Pitch shift should be between -12 and +12 semitones",
+                    return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                        "semitones",
+                        semitones,
+                        -12.0,
+                        12.0,
+                        "the pitch shift is limited to one octave either way",
                     )));
                 }
             }

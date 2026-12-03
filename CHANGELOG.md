@@ -53,6 +53,15 @@ All notable changes to this project are documented here.
     in `replace_with_vec` and `replace_with_vec_channels` returns
     `AudioSampleError::InvalidNumberOfSamples`.
   - The panics from `+`, `-`, `*` and `/` on audio of different sizes give both sizes.
+  - Parsing `FadeCurve`, `SpectrogramScale`, `PitchDetectionMethod`, `IirFilterType`,
+    `FilterResponse`, `BesselNorm`, `EqBandType`, `KneeType`, `DynamicRangeMethod`,
+    `AdaptiveThresholdMethod` and `NoiseColor` from text returns
+    `AudioSampleError::EnumParse` (was `AudioSampleError::Parse`), like the other enums.
+  - `EnumParseError` and `NoteParseError` messages include the input, and
+    `EnumParseError` lists the accepted values in its message too.
+  - Configuration `validate` methods (VAD, EQ, side chain, compressor, limiter, gate,
+    expander, adaptive threshold, onset, perturbation) name the field and give its value.
+    Numeric bounds return `ParameterError::OutOfRange` (was `InvalidValue`).
 
 ### Fixed
 

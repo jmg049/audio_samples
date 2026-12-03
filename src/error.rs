@@ -379,7 +379,7 @@ impl AudioSampleError {
 /// character that could not be interpreted, so the `fancy` renderer can underline
 /// exactly what went wrong.
 #[derive(Error, Debug, Clone, Diagnostic)]
-#[error("invalid note name: {kind}")]
+#[error("invalid note name `{input}`: {kind}")]
 #[diagnostic(
     code(audio_samples::parse::note_name),
     help("expected scientific pitch notation like `A4`, `C#3`, `Bb2`")
@@ -422,7 +422,7 @@ impl NoteParseError {
 /// Carries the offending input, a [`SourceSpan`] underlining the unrecognised
 /// token, and a help line listing the valid alternatives.
 #[derive(Error, Debug, Clone, Diagnostic)]
-#[error("unrecognised value for {type_name}")]
+#[error("unrecognised value `{input}` for {type_name}; {help}")]
 #[diagnostic(code(audio_samples::parse::enum_value))]
 pub struct EnumParseError {
     /// The original text that failed to parse.
