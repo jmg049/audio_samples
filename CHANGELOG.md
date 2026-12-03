@@ -138,6 +138,12 @@ All notable changes to this project are documented here.
   `MultiData::as_slice_mut` and `AudioSamples::as_slice_mut`. It returned `&mut [T]` and
   panicked on such audio. Callers need to handle the `None`.
 
+- `interleave_channels` puts input `i` in output channel `i`. It filled the output rows
+  with the frame-by-frame interleaved stream, so each channel held samples from every
+  input. It also copies inputs whose samples are not contiguous in memory (it returned
+  `LayoutError::NonContiguous`), and returns `LayoutError::ChannelCountUnsupported` for
+  an input with more than one channel instead of producing wrong data.
+
 ## 3.0.0
 
 A breaking release. Code written for 2.0 needs the changes listed under

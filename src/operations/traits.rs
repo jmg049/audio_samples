@@ -6190,6 +6190,8 @@ where
     /// # Errors
     /// - [crate::AudioSampleError::Parameter] - if the input signals do
     ///   not all have the same sample count.
+    /// - [crate::AudioSampleError::Layout] - if an input has more than one
+    ///   channel. One-channel multi-channel inputs are accepted.
     ///
     /// # Examples
     /// ```

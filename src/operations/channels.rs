@@ -931,6 +931,8 @@ where
     /// # Errors
     /// - [crate::AudioSampleError::Parameter] - if the input signals do
     ///   not all have the same sample count.
+    /// - [crate::AudioSampleError::Layout] - if an input has more than one
+    ///   channel. One-channel multi-channel inputs are accepted.
     ///
     /// # Examples
     /// ```
@@ -1017,23 +1019,31 @@ where
         }
     }
 
-    let mut interleaved = Vec::with_capacity(num_channels.get() * samples_per_channel);
-
-    // Interleave loop
-    for i in 0..samples_per_channel {
-        for ch in channels {
-            let slice = ch.data().as_slice().ok_or_else(|| {
-                AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "interleave_channels".to_string(),
-                    layout_type: "non-contiguous channel data".to_string(),
-                })
-            })?;
-            interleaved.push(slice[i]);
+    // Row `idx` of the (channels, samples) output holds input `idx`.
+    let mut planar = Vec::with_capacity(num_channels.get() * samples_per_channel);
+    for (idx, ch) in channels.iter().enumerate() {
+        let view = match ch.data() {
+            AudioData::Mono(m) => m.as_view(),
+            AudioData::Multi(m) => {
+                if m.nrows().get() != 1 {
+                    return Err(AudioSampleError::Layout(
+                        LayoutError::channel_count_unsupported(
+                            format!("interleave_channels (input {idx})"),
+                            ChannelRequirement::Mono,
+                            ch.num_channels().get(),
+                        ),
+                    ));
+                }
+                m.row(0)
+            }
+        };
+        match view.as_slice() {
+            Some(slice) => planar.extend_from_slice(slice),
+            None => planar.extend(view.iter().copied()),
         }
     }
 
-    let array =
-        ndarray::Array2::from_shape_vec((num_channels.get(), samples_per_channel), interleaved)?;
+    let array = ndarray::Array2::from_shape_vec((num_channels.get(), samples_per_channel), planar)?;
     AudioSamples::new_multi_channel(array, channels[0].sample_rate())
 }
 
@@ -1134,6 +1144,42 @@ pub fn deinterleave<T: AudioSample + 'static>(
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
+
+    /// Each input becomes one channel, whether or not its samples are contiguous.
+    #[test]
+    fn interleave_channels_puts_each_input_in_its_own_channel() {
+        let rate = crate::sample_rate!(8000);
+        let left = AudioSamples::new_mono(ndarray::array![1.0f32, 2.0, 3.0], rate).unwrap();
+        let strided = Array1::from_vec(vec![10.0f32, 0.0, 20.0, 0.0, 30.0]);
+        let right = AudioSamples::new_mono(strided.slice_move(ndarray::s![..;2]), rate).unwrap();
+        let one_channel =
+            AudioSamples::new_multi_channel(ndarray::array![[7.0f32, 8.0, 9.0]], rate).unwrap();
+        let inputs = [left, right, one_channel];
+        let out = AudioSamples::interleave_channels(NonEmptySlice::new(&inputs).unwrap()).unwrap();
+        let m = out.as_multi_channel().unwrap();
+        assert_eq!(m.shape(), &[3, 3]);
+        assert_eq!(
+            m.as_view(),
+            ndarray::array![[1.0f32, 2.0, 3.0], [10.0, 20.0, 30.0], [7.0, 8.0, 9.0]]
+        );
+    }
+
+    /// An input with more than one channel is an error, not mixed into the output.
+    #[test]
+    fn interleave_channels_rejects_multi_channel_input() {
+        let rate = crate::sample_rate!(8000);
+        let stereo =
+            AudioSamples::new_multi_channel(ndarray::array![[1.0f32, 2.0], [3.0, 4.0]], rate)
+                .unwrap();
+        let mono = AudioSamples::new_mono(ndarray::array![5.0f32, 6.0], rate).unwrap();
+        let inputs = [mono, stereo];
+        let err =
+            AudioSamples::interleave_channels(NonEmptySlice::new(&inputs).unwrap()).unwrap_err();
+        assert!(matches!(
+            err,
+            AudioSampleError::Layout(LayoutError::ChannelCountUnsupported { .. })
+        ));
+    }
 
     /// Interleaved stereo averages to the same bits as separate channels.
     #[test]

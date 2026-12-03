@@ -1364,30 +1364,20 @@ mod simd_matches_scalar_tests {
                         <AudioSamples<'_, $t> as AudioChannelOps>::interleave_channels(slice)
                             .unwrap();
 
-                    // Inline scalar reference for interleaving: row ch holds the
-                    // interleaved frame-major stream, identical to the scalar
-                    // base implementation's semantics.
+                    // Row `ch` of the output holds input channel `ch`.
                     let a = via_simd.as_multi_channel().unwrap();
                     assert_eq!(a.shape(), &[nch, len]);
-                    let mut expected: Vec<$t> = Vec::with_capacity(nch * len);
-                    for i in 0..len {
-                        for c in 0..nch {
-                            expected.push(chans[c].as_slice().unwrap()[i]);
-                        }
-                    }
-                    let mut k = 0usize;
                     for ch in 0..nch {
                         for s in 0..len {
                             assert_eq!(
                                 a[(ch, s)],
-                                expected[k],
+                                chans[ch].as_slice().unwrap()[s],
                                 "interleave_channels {} nch={} at ({},{})",
                                 stringify!($t),
                                 nch,
                                 ch,
                                 s
                             );
-                            k += 1;
                         }
                     }
                 }
