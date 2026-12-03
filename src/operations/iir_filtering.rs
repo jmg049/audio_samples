@@ -610,11 +610,21 @@ impl Df1 {
     }
 }
 
-/// Sample-major direct-form-I cascade over `signal`.
-fn filter_df1(st: &mut [Df1], signal: &mut [f64]) {
+/// Largest number of sections run together in one pass of [`filter_df1`].
+const DF1_GROUP: usize = 6;
+
+/// Direct-form-I cascade of biquad-shaped `sections` over `signal`, in place,
+/// starting from and leaving the state in the sections' delay lines.
+///
+/// Sections run in groups of up to [`DF1_GROUP`], each group held in a stack
+/// array and run sample-major over the whole signal before the next group, so
+/// no heap memory is used. A section's output depends only on its own input
+/// sequence and state, so the result is the same, bit for bit, as running
+/// every sample through all sections in turn.
+fn filter_df1(sections: &mut [IirFilter], signal: &mut [f64]) {
     macro_rules! fixed {
-        ($n:literal) => {{
-            let mut q: [Df1; $n] = (&*st).try_into().expect("section count");
+        ($group:expr, $n:literal) => {{
+            let mut q: [Df1; $n] = std::array::from_fn(|i| Df1::load(&$group[i]));
             for x in signal.iter_mut() {
                 let mut v = *x;
                 for b in q.iter_mut() {
@@ -622,24 +632,19 @@ fn filter_df1(st: &mut [Df1], signal: &mut [f64]) {
                 }
                 *x = v;
             }
-            st.copy_from_slice(&q);
+            for (section, b) in $group.iter_mut().zip(&q) {
+                b.store(section);
+            }
         }};
     }
-    match st.len() {
-        1 => fixed!(1),
-        2 => fixed!(2),
-        3 => fixed!(3),
-        4 => fixed!(4),
-        5 => fixed!(5),
-        6 => fixed!(6),
-        _ => {
-            for x in signal.iter_mut() {
-                let mut v = *x;
-                for b in st.iter_mut() {
-                    v = b.process(v);
-                }
-                *x = v;
-            }
+    for group in sections.chunks_mut(DF1_GROUP) {
+        match group.len() {
+            1 => fixed!(group, 1),
+            2 => fixed!(group, 2),
+            3 => fixed!(group, 3),
+            4 => fixed!(group, 4),
+            5 => fixed!(group, 5),
+            _ => fixed!(group, 6),
         }
     }
 }
@@ -864,7 +869,8 @@ impl SosFilter {
     /// Process a mutable slice of samples through the cascade in place.
     ///
     /// Overwrites each element with the corresponding filtered output.
-    /// Equivalent to [`Self::process_samples`] but avoids allocating.
+    /// Equivalent to [`Self::process_samples`] but allocates nothing, so it
+    /// suits block-by-block streaming.
     ///
     /// Second-order sections run through a register-resident fast path whose
     /// result equals calling [`Self::process_sample`] per sample up to
@@ -896,11 +902,7 @@ impl SosFilter {
             }
             return;
         }
-        let mut st: Vec<Df1> = self.sections.iter().map(Df1::load).collect();
-        filter_df1(&mut st, input);
-        for (section, q) in self.sections.iter_mut().zip(&st) {
-            q.store(section);
-        }
+        filter_df1(&mut self.sections, input);
     }
 
     /// Reset all sections' delay lines to zero.
@@ -3169,6 +3171,61 @@ mod tests {
         sos_stream.process_block(&mut after_reset);
         for (a, b) in whole.iter().zip(after_reset.iter()) {
             assert!((a - b).abs() < 1e-12, "reset did not restore clean state");
+        }
+    }
+
+    /// Per-sample direct-form-I reference for the `SosFilter` fast path: loads
+    /// every section's state, runs each sample through all sections in order,
+    /// and stores the state back.
+    fn reference_process_in_place(filter: &mut SosFilter, signal: &mut [f64]) {
+        let mut st: Vec<Df1> = filter.sections.iter().map(Df1::load).collect();
+        for x in signal.iter_mut() {
+            let mut v = *x;
+            for b in &mut st {
+                v = b.process(v);
+            }
+            *x = v;
+        }
+        for (section, q) in filter.sections.iter_mut().zip(&st) {
+            q.store(section);
+        }
+    }
+
+    /// `process_block` matches the per-sample reference bit for bit, for every
+    /// section count from 1 to 12 and uneven block sizes, including the state
+    /// carried from one block to the next.
+    #[test]
+    fn test_sos_block_matches_reference_bitwise() {
+        let signal: Vec<f64> = (0..1100)
+            .map(|i| {
+                let t = i as f64 / FS;
+                (2.0 * PI * 300.0 * t).sin() + 0.4 * (2.0 * PI * 4000.0 * t).sin()
+            })
+            .collect();
+        let blocks = [1usize, 7, 64, 3, 200, 0, 129, 696];
+        assert_eq!(blocks.iter().sum::<usize>(), signal.len());
+
+        for order in 1..=24 {
+            let design =
+                IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(order).unwrap(), 1500.0);
+            let mut fast = SosFilter::from_design(&design, FS).unwrap();
+            let mut reference = fast.clone();
+            let mut out_fast = signal.clone();
+            let mut out_ref = signal.clone();
+            let mut start = 0;
+            for &len in &blocks {
+                fast.process_block(&mut out_fast[start..start + len]);
+                reference_process_in_place(&mut reference, &mut out_ref[start..start + len]);
+                start += len;
+                for (a, b) in fast.sections.iter().zip(&reference.sections) {
+                    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(bits(&a.x_delays), bits(&b.x_delays), "order {order}");
+                    assert_eq!(bits(&a.y_delays), bits(&b.y_delays), "order {order}");
+                }
+            }
+            for (i, (a, b)) in out_fast.iter().zip(&out_ref).enumerate() {
+                assert_eq!(a.to_bits(), b.to_bits(), "order {order}, sample {i}");
+            }
         }
     }
 

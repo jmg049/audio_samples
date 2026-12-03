@@ -31,6 +31,10 @@ All notable changes to this project are documented here.
   types are `SilkCeltCodec` and so on (`detect_opus_mode` is `detect_silk_celt_mode`). Error
   operation names read `silk_celt encode` instead of `opus encode`.
 
+- `SosFilter::process_samples_in_place` and `process_block` no longer allocate on each
+  call, so streaming block by block allocates nothing. The output is unchanged, bit for
+  bit.
+
 ### Fixed
 
 - `StreamingResampler::new` no longer panics when the two rates are equal at `Medium`,
