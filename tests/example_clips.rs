@@ -100,9 +100,9 @@ fn audio_carries_the_requested_rate_duration_and_type() {
 }
 
 #[test]
-#[should_panic(expected = "zero samples")]
-fn a_duration_of_no_samples_panics() {
-    let _ = example_clip::<f32>(ExampleClip::Chords, Duration::ZERO, sample_rate!(8000));
+fn a_duration_of_no_samples_gives_one_sample() {
+    let clip = example_clip::<f32>(ExampleClip::Chords, Duration::ZERO, sample_rate!(8000));
+    assert_eq!(clip.samples_per_channel().get(), 1);
 }
 
 #[test]
