@@ -207,3 +207,151 @@ fn mono_data_as_slice_mut_is_none_when_not_contiguous() {
     .unwrap();
     assert!(audio.as_mono_mut().unwrap().as_slice_mut().is_none());
 }
+
+/// `truncate_frames` and `resize_frames` keep the allocation for mono, planar
+/// multi-channel and interleaved multi-channel audio, and keep the samples that remain.
+mod resize_frames {
+    use std::num::NonZeroUsize;
+
+    use audio_samples::{AudioSampleError, AudioSamples, sample_rate};
+    use ndarray::{Array1, Array2, ShapeBuilder, array, s};
+
+    fn nz(n: usize) -> NonZeroUsize {
+        NonZeroUsize::new(n).unwrap()
+    }
+
+    fn ptr(a: &AudioSamples<'_, f32>) -> *const f32 {
+        match a.as_mono() {
+            Some(m) => m.as_view().as_ptr(),
+            None => a.as_multi_channel().unwrap().as_view().as_ptr(),
+        }
+    }
+
+    fn channels(a: &AudioSamples<'_, f32>) -> Vec<Vec<f32>> {
+        match a.as_mono() {
+            Some(m) => vec![m.iter().copied().collect()],
+            None => a
+                .as_multi_channel()
+                .unwrap()
+                .as_view()
+                .outer_iter()
+                .map(|r| r.to_vec())
+                .collect(),
+        }
+    }
+
+    fn layouts() -> Vec<AudioSamples<'static, f32>> {
+        let rate = sample_rate!(8000);
+        let planar = Array2::from_shape_fn((3, 8), |(c, i)| (c * 100 + i) as f32);
+        let mut interleaved = Array2::zeros((3, 8).f());
+        interleaved.assign(&planar);
+        vec![
+            AudioSamples::new_mono(Array1::from_iter((0..8u8).map(f32::from)), rate).unwrap(),
+            AudioSamples::new_multi_channel(planar, rate).unwrap(),
+            AudioSamples::new_multi_channel(interleaved, rate).unwrap(),
+        ]
+    }
+
+    #[test]
+    fn shrink_then_grow_keeps_the_allocation_and_the_samples() {
+        for mut audio in layouts() {
+            let before = channels(&audio);
+            let p = ptr(&audio);
+
+            audio.truncate_frames(nz(5)).unwrap();
+            assert_eq!(audio.samples_per_channel().get(), 5);
+            assert_eq!(ptr(&audio), p);
+            let short: Vec<Vec<f32>> = before.iter().map(|c| c[..5].to_vec()).collect();
+            assert_eq!(channels(&audio), short);
+
+            audio.resize_frames(nz(8), -1.0).unwrap();
+            assert_eq!(audio.samples_per_channel().get(), 8);
+            assert_eq!(ptr(&audio), p);
+            let grown: Vec<Vec<f32>> = short
+                .iter()
+                .map(|c| [c.as_slice(), &[-1.0; 3]].concat())
+                .collect();
+            assert_eq!(channels(&audio), grown);
+            assert_eq!(audio.num_channels().get() as usize, before.len());
+        }
+    }
+
+    /// After a resize the samples are one contiguous block in the same order as before,
+    /// so slices of the buffer still work.
+    #[test]
+    fn layout_is_kept() {
+        let mut layouts = layouts();
+        let mut interleaved = layouts.pop().unwrap();
+        let mut planar = layouts.pop().unwrap();
+        planar.truncate_frames(nz(2)).unwrap();
+        assert_eq!(
+            planar.as_slice().unwrap(),
+            &[0.0, 1.0, 100.0, 101.0, 200.0, 201.0]
+        );
+        interleaved.truncate_frames(nz(2)).unwrap();
+        let v = interleaved.as_multi_channel().unwrap().as_view();
+        assert_eq!(
+            v.as_slice_memory_order().unwrap(),
+            &[0.0, 100.0, 200.0, 1.0, 101.0, 201.0]
+        );
+    }
+
+    #[test]
+    fn truncate_past_the_end_is_an_error() {
+        for mut audio in layouts() {
+            let err = audio.truncate_frames(nz(9)).unwrap_err();
+            assert!(matches!(err, AudioSampleError::Parameter(_)), "{err}");
+            assert_eq!(audio.samples_per_channel().get(), 8);
+        }
+    }
+
+    /// Borrowed audio shrinks by narrowing its view. Mutably borrowed audio cannot grow
+    /// past its samples; immutably borrowed audio is copied to grow.
+    #[test]
+    fn borrowed_audio() {
+        use audio_samples::AudioData;
+        let rate = sample_rate!(8000);
+        let mut backing = array![1.0f32, 2.0, 3.0, 4.0];
+        {
+            let data = AudioData::from_borrowed_array1_mut(backing.view_mut()).unwrap();
+            let mut audio = AudioSamples::new(data, rate);
+            audio.truncate_frames(nz(2)).unwrap();
+            assert_eq!(audio.as_slice().unwrap(), &[1.0, 2.0]);
+            assert!(audio.resize_frames(nz(5), 0.0).is_err());
+            audio.as_slice_mut().unwrap()[0] = 7.0;
+        }
+        assert_eq!(backing[0], 7.0);
+
+        let data = AudioData::from_borrowed_array1(backing.view()).unwrap();
+        let mut audio = AudioSamples::new(data, rate);
+        audio.resize_frames(nz(5), 0.0).unwrap();
+        assert_eq!(audio.as_slice().unwrap(), &[7.0, 2.0, 3.0, 4.0, 0.0]);
+    }
+
+    /// Samples that are spaced apart in memory are copied into one block.
+    #[test]
+    fn strided_audio_is_compacted() {
+        let rate = sample_rate!(8000);
+        let mut mono = AudioSamples::new_mono(
+            Array1::from_iter((0..10u8).map(f32::from)).slice_move(s![..;2]),
+            rate,
+        )
+        .unwrap();
+        mono.resize_frames(nz(6), 9.0).unwrap();
+        assert_eq!(mono.as_slice().unwrap(), &[0.0, 2.0, 4.0, 6.0, 8.0, 9.0]);
+
+        let mut multi = AudioSamples::new_multi_channel(
+            array![[1.0f32, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]],
+            rate,
+        )
+        .unwrap();
+        multi.truncate_frames(nz(3)).unwrap();
+        let mut strided = AudioSamples::new_multi_channel(
+            array![[1.0f32, 0.0, 2.0, 0.0], [3.0, 0.0, 4.0, 0.0]].slice_move(s![.., ..;2]),
+            rate,
+        )
+        .unwrap();
+        strided.resize_frames(nz(3), 0.5).unwrap();
+        assert_eq!(strided.as_slice().unwrap(), &[1.0, 2.0, 0.5, 3.0, 4.0, 0.5]);
+    }
+}

@@ -29,6 +29,13 @@ All notable changes to this project are documented here.
   type without allocating. `reset` starts again from silence, and a chunk with another
   channel count is an error.
 
+- `AudioSamples::truncate_frames` shortens audio to its first frames, and
+  `AudioSamples::resize_frames` sets the number of frames like `Vec::resize`. Owned audio
+  keeps its allocation, so a reader can reuse one buffer for a short last chunk and grow it
+  back for the next stream without allocating. Mono, planar and interleaved audio keep their
+  layout. `truncate_frames` returns `ParameterError::OutOfRange` for more frames than the
+  audio has.
+
 ### Changed
 
 - Plotting is in its own crate, `audio_samples_plotting`. This is a breaking change.

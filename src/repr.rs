@@ -475,6 +475,31 @@ where
     Owned(Array1<T>),
 }
 
+/// The samples of `array`, which must be contiguous in memory, as a `Vec` in memory
+/// order that keeps the array's allocation. Samples before the array's first element
+/// (left by slicing) are moved out of the way.
+fn into_samples_vec<T: StandardSample>(array: ndarray::ArrayD<T>) -> Vec<T> {
+    let len = array.len();
+    let (mut samples, offset) = array.into_raw_vec_and_offset();
+    let offset = offset.unwrap_or(0);
+    if offset > 0 {
+        samples.copy_within(offset..offset + len, 0);
+    }
+    samples.truncate(len);
+    samples
+}
+
+/// The error for growing audio that mutably borrows its samples past their end.
+fn cannot_grow_borrowed(n: usize, len: usize) -> AudioSampleError {
+    AudioSampleError::Parameter(ParameterError::out_of_range(
+        "frames",
+        n,
+        1,
+        len,
+        "the audio borrows its samples, so it cannot grow past them; use owned audio to grow it",
+    ))
+}
+
 /// Storage wrapper for mono (single-channel) audio samples.
 ///
 /// `MonoData` can either **borrow** an `ndarray::ArrayView1` / `ArrayViewMut1` or **own** an
@@ -888,6 +913,31 @@ where
             MonoRepr::BorrowedMut(v) => v.as_slice(),
             MonoRepr::Owned(a) => a.as_slice(),
         }
+    }
+
+    /// Sets the length to `n` samples. See [`AudioSamples::resize_frames`].
+    fn resize(&mut self, n: usize, value: T) -> AudioSampleResult<()> {
+        let len = self.as_view().len();
+        match &mut self.0 {
+            MonoRepr::Borrowed(v) if n <= len => {
+                v.slice_collapse(s![..n]);
+                return Ok(());
+            }
+            MonoRepr::BorrowedMut(v) if n <= len => {
+                v.slice_collapse(s![..n]);
+                return Ok(());
+            }
+            MonoRepr::BorrowedMut(_) => return Err(cannot_grow_borrowed(n, len)),
+            MonoRepr::Borrowed(_) | MonoRepr::Owned(_) => {}
+        }
+        let placeholder = MonoRepr::Owned(Array1::from_vec(Vec::new()));
+        let mut samples = match std::mem::replace(&mut self.0, placeholder) {
+            MonoRepr::Owned(a) if a.is_standard_layout() => into_samples_vec(a.into_dyn()),
+            other => MonoData(other).as_view().to_vec(),
+        };
+        samples.resize(n, value);
+        self.0 = MonoRepr::Owned(Array1::from_vec(samples));
+        Ok(())
     }
 
     /// Returns the shape of the underlying `ndarray` buffer.
@@ -1693,6 +1743,61 @@ where
                 unreachable!("Self should have been converted to owned by now")
             }
         }
+    }
+
+    /// Sets the number of samples per channel to `n`. See [`AudioSamples::resize_frames`].
+    fn resize(&mut self, n: usize, value: T) -> AudioSampleResult<()> {
+        let (channels, len) = self.as_view().dim();
+        match &mut self.0 {
+            MultiRepr::Borrowed(v) if n <= len => {
+                v.slice_collapse(s![.., ..n]);
+                return Ok(());
+            }
+            MultiRepr::BorrowedMut(v) if n <= len => {
+                v.slice_collapse(s![.., ..n]);
+                return Ok(());
+            }
+            MultiRepr::BorrowedMut(_) => return Err(cannot_grow_borrowed(n, len)),
+            MultiRepr::Borrowed(_) | MultiRepr::Owned(_) => {}
+        }
+        let placeholder = MultiRepr::Owned(Array2::from_shape_vec((0, 0), Vec::new())?);
+        let resized = match std::mem::replace(&mut self.0, placeholder) {
+            // Planar: each channel is one block, so the blocks move to their new starts.
+            MultiRepr::Owned(a) if a.is_standard_layout() => {
+                let mut samples = into_samples_vec(a.into_dyn());
+                if n < len {
+                    for c in 1..channels {
+                        samples.copy_within(c * len..c * len + n, c * n);
+                    }
+                    samples.truncate(channels * n);
+                } else {
+                    samples.resize(channels * n, value);
+                    // Last channel first, so no block is overwritten before it moves.
+                    for c in (1..channels).rev() {
+                        samples.copy_within(c * len..(c + 1) * len, c * n);
+                        samples[c * n + len..(c + 1) * n].fill(value);
+                    }
+                    samples[len..n].fill(value);
+                }
+                Array2::from_shape_vec((channels, n), samples)?
+            }
+            // Interleaved: frames are stored one after another, so the end is cut or extended.
+            MultiRepr::Owned(a) if a.t().is_standard_layout() => {
+                let mut samples = into_samples_vec(a.into_dyn());
+                samples.resize(channels * n, value);
+                Array2::from_shape_vec(ndarray::ShapeBuilder::f((channels, n)), samples)?
+            }
+            other => {
+                let old = MultiData(other);
+                let keep = len.min(n);
+                let mut out = Array2::from_elem((channels, n), value);
+                out.slice_mut(s![.., ..keep])
+                    .assign(&old.as_view().slice(s![.., ..keep]));
+                out
+            }
+        };
+        self.0 = MultiRepr::Owned(resized);
+        Ok(())
     }
 
     /// Returns an iterator over 1D lanes along `axis`.
@@ -3629,6 +3734,93 @@ where
         match &mut self.data {
             AudioData::Mono(mono_data) => mono_data.to_mut().into_slice(),
             AudioData::Multi(multi_data) => multi_data.as_slice_mut(),
+        }
+    }
+
+    /// Shortens the audio to its first `frames` frames (samples per channel), without
+    /// allocating.
+    ///
+    /// Owned audio keeps its allocation, so [`resize_frames`](Self::resize_frames) can
+    /// grow it back to its old length without allocating either. A reader that fills one
+    /// buffer chunk by chunk can shorten it for a short last chunk and lengthen it again
+    /// for the next stream. Planar and interleaved multi-channel audio keep their layout,
+    /// and the samples stay one contiguous block. Owned samples that are spaced apart in
+    /// memory are first copied into one block.
+    ///
+    /// Borrowed audio is shortened by narrowing its view of the samples.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParameterError::OutOfRange`] if `frames` is more than
+    /// [`samples_per_channel`](Self::samples_per_channel). The audio is unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use audio_samples::{AudioSamples, nzu, sample_rate};
+    /// use ndarray::array;
+    ///
+    /// let mut audio =
+    ///     AudioSamples::new_multi_channel(array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]], sample_rate!(8000))?;
+    /// let before = audio.as_slice().unwrap().as_ptr();
+    /// audio.truncate_frames(nzu!(2))?;
+    /// assert_eq!(audio.as_slice().unwrap(), &[1.0, 2.0, 4.0, 5.0]);
+    /// assert_eq!(audio.as_slice().unwrap().as_ptr(), before);
+    /// assert!(audio.truncate_frames(nzu!(3)).is_err());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
+    /// ```
+    #[inline]
+    pub fn truncate_frames(&mut self, frames: NonZeroUsize) -> AudioSampleResult<()> {
+        let len = self.samples_per_channel();
+        if frames > len {
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "frames",
+                frames,
+                1,
+                len,
+                "truncate_frames only shortens audio; use resize_frames to lengthen it",
+            )));
+        }
+        self.resize_frames(frames, T::zero())
+    }
+
+    /// Sets the number of frames (samples per channel) to `frames`, like `Vec::resize`.
+    ///
+    /// Shortening drops the last frames. Lengthening keeps every frame and adds frames of
+    /// `value` at the end of each channel. Owned audio keeps its allocation while it has
+    /// room, which includes growing back to a length it had before
+    /// [`truncate_frames`](Self::truncate_frames) or a shortening `resize_frames`; past
+    /// that the samples move to a larger allocation. Planar and interleaved multi-channel
+    /// audio keep their layout, and the samples stay one contiguous block. Owned samples
+    /// that are spaced apart in memory are first copied into one block.
+    ///
+    /// Borrowed audio is shortened by narrowing its view. Immutably borrowed audio is
+    /// copied into owned storage to grow.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParameterError::OutOfRange`] if the audio mutably borrows its samples
+    /// and `frames` is more than it has. The audio is unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use audio_samples::{AudioSamples, nzu, sample_rate};
+    /// use ndarray::array;
+    ///
+    /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0, 4.0], sample_rate!(8000))?;
+    /// let before = audio.as_slice().unwrap().as_ptr();
+    /// audio.resize_frames(nzu!(2), 0.0)?;
+    /// audio.resize_frames(nzu!(4), 0.0)?;
+    /// assert_eq!(audio.as_slice().unwrap(), &[1.0, 2.0, 0.0, 0.0]);
+    /// assert_eq!(audio.as_slice().unwrap().as_ptr(), before);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
+    /// ```
+    #[inline]
+    pub fn resize_frames(&mut self, frames: NonZeroUsize, value: T) -> AudioSampleResult<()> {
+        match &mut self.data {
+            AudioData::Mono(m) => m.resize(frames.get(), value),
+            AudioData::Multi(m) => m.resize(frames.get(), value),
         }
     }
 
