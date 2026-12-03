@@ -241,3 +241,89 @@ fn spectral_rolloff_rejects_nan() {
         audio.spectral_rolloff(f64::NAN, ChannelReduction::default())
     ));
 }
+
+#[cfg(feature = "editing")]
+#[test]
+fn trim_split_and_fades_reject_nan_and_infinite_times() {
+    use audio_samples::operations::types::FadeCurve;
+    use audio_samples::{AudioEditing, AudioSamples, sample_rate};
+    let audio = AudioSamples::new_mono(ndarray::Array1::from_elem(800, 0.5f32), sample_rate!(8000))
+        .unwrap();
+    for v in BAD {
+        assert!(is_param_err(audio.trim(v, 0.05)), "trim start {v}");
+        assert!(is_param_err(audio.trim(0.0, v)), "trim end {v}");
+        assert!(is_param_err(audio.split(v)), "split {v}");
+        assert!(
+            is_param_err(audio.fade_in(v, FadeCurve::Linear)),
+            "fade_in {v}"
+        );
+        assert!(
+            is_param_err(audio.fade_out(v, FadeCurve::Linear)),
+            "fade_out {v}"
+        );
+    }
+}
+
+#[cfg(feature = "pitch-analysis")]
+#[test]
+fn harmonic_analysis_rejects_nan_fundamental() {
+    use audio_samples::{AudioPitchAnalysis, AudioSamples, nzu, sample_rate};
+    let audio = AudioSamples::new_mono(
+        ndarray::Array1::from_iter((0..4096).map(|i| (i as f64 * 0.05).sin())),
+        sample_rate!(16000),
+    )
+    .unwrap();
+    for v in BAD {
+        assert!(is_param_err(audio.harmonic_to_noise_ratio(
+            v,
+            nzu!(4),
+            None,
+            None
+        )));
+        assert!(is_param_err(audio.harmonic_analysis(
+            v,
+            nzu!(4),
+            0.1,
+            None,
+            None
+        )));
+    }
+}
+
+#[cfg(feature = "onset-detection")]
+#[test]
+fn onset_configs_reject_nan_log_compression() {
+    use audio_samples::operations::onset::{ComplexOnsetConfig, SpectralFluxConfig};
+    for v in BAD {
+        let mut c = SpectralFluxConfig::complex();
+        c.log_compression = v;
+        assert!(is_param_err(c.validate()), "spectral flux {v}");
+        let mut c = ComplexOnsetConfig::default();
+        c.log_compression = v;
+        assert!(is_param_err(c.validate()), "complex {v}");
+    }
+}
+
+#[cfg(feature = "beat-tracking")]
+#[test]
+fn track_beats_core_rejects_nan_tempo_and_rate() {
+    use audio_samples::nzu;
+    use audio_samples::operations::beat::track_beats_core;
+    use non_empty_slice::NonEmptySlice;
+    let onset = vec![0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    let onset = NonEmptySlice::new(&onset).unwrap();
+    for v in BAD {
+        assert!(
+            is_param_err(track_beats_core(onset, v, 100.0, nzu!(1), None)),
+            "tempo {v}"
+        );
+        assert!(
+            is_param_err(track_beats_core(onset, 120.0, v, nzu!(1), None)),
+            "rate {v}"
+        );
+        assert!(
+            is_param_err(track_beats_core(onset, 120.0, 100.0, nzu!(1), Some(v))),
+            "tolerance {v}"
+        );
+    }
+}

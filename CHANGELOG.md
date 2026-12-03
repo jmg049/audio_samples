@@ -139,6 +139,12 @@ All notable changes to this project are documented here.
   This covers the VAD, compressor, limiter, gate, expander, three-band EQ, adaptive
   threshold, peak picking, perturbation, HPSS and complex onset configurations, `pad`,
   `spectral_rolloff`, `detect_pitch_yin`, `detect_pitch_autocorr` and `track_pitch`.
+  The checks in `trim`, `split`, `fade_in`, `fade_out` (and their in-place forms),
+  `harmonic_to_noise_ratio`, `harmonic_analysis`, `SpectralFluxConfig::validate`,
+  `ComplexOnsetConfig::validate` and `track_beats_core` were one-sided (such as
+  `x <= 0.0`), so NaN passed them. They now reject NaN and infinite values with the same
+  error. `track_beats_core` also rejects a sample rate that is not a finite number above
+  0, and a tolerance that is not finite.
 
 - `MonoData::as_slice_mut` (reached through `as_mono_mut`) returns
   `Option<&mut [T]>`, `None` when the samples are not contiguous in memory, like

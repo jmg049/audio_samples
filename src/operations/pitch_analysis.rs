@@ -784,10 +784,12 @@ where
             ));
         }
 
-        if fundamental_freq <= 0.0 {
+        if !(fundamental_freq.is_finite() && fundamental_freq > 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "fundamental_freq",
-                format!("got {fundamental_freq} Hz; the fundamental frequency must be above 0"),
+                format!(
+                    "got {fundamental_freq} Hz; the fundamental frequency must be a finite number above 0"
+                ),
             )));
         }
         let sample_rate = self.sample_rate_hz();
@@ -901,10 +903,12 @@ where
             ));
         }
 
-        if fundamental_freq <= 0.0 {
+        if !(fundamental_freq.is_finite() && fundamental_freq > 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "fundamental_freq",
-                format!("got {fundamental_freq} Hz; the fundamental frequency must be above 0"),
+                format!(
+                    "got {fundamental_freq} Hz; the fundamental frequency must be a finite number above 0"
+                ),
             )));
         }
 

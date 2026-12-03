@@ -861,16 +861,16 @@ impl SpectralFluxConfig {
     ///
     /// # Errors
     ///
-    /// - [crate::AudioSampleError::Parameter] if `log_compression` is negative
+    /// - [crate::AudioSampleError::Parameter] if `log_compression` is negative, NaN or infinite
     /// - [crate::AudioSampleError::Parameter] if `peak_picking` configuration is invalid
     #[inline]
     pub fn validate(&self) -> AudioSampleResult<()> {
         self.peak_picking.validate()?;
-        if self.log_compression < 0.0 {
+        if !(self.log_compression.is_finite() && self.log_compression >= 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "log_compression",
                 format!(
-                    "got {}; the log compression factor must be 0 or more",
+                    "got {}; the log compression factor must be a finite number, 0 or more",
                     self.log_compression
                 ),
             )));
@@ -1147,7 +1147,7 @@ impl ComplexOnsetConfig {
     /// - [crate::AudioSampleError::Parameter] if `magnitude_weight` is not in [0.0, 1.0]
     /// - [crate::AudioSampleError::Parameter] if `phase_weight` is not in [0.0, 1.0]
     /// - [crate::AudioSampleError::Parameter] if both weights are zero
-    /// - [crate::AudioSampleError::Parameter] if `log_compression` is negative
+    /// - [crate::AudioSampleError::Parameter] if `log_compression` is negative, NaN or infinite
     /// - [crate::AudioSampleError::Parameter] if `peak_picking` configuration is invalid
     #[inline]
     pub fn validate(&self) -> AudioSampleResult<()> {
@@ -1181,11 +1181,11 @@ impl ComplexOnsetConfig {
             )));
         }
 
-        if self.log_compression < 0.0 {
+        if !(self.log_compression.is_finite() && self.log_compression >= 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "log_compression",
                 format!(
-                    "got {}; the log compression factor must be 0 or more",
+                    "got {}; the log compression factor must be a finite number, 0 or more",
                     self.log_compression
                 ),
             )));

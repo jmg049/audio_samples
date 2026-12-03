@@ -45,13 +45,13 @@ use rand::Rng;
 
 /// Validates time bounds for trim operations
 fn validate_time_bounds(start: f64, end: f64, duration: f64) -> AudioSampleResult<()> {
-    if start < 0.0 {
+    if !(start.is_finite() && start >= 0.0) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "start_seconds",
-            format!("got {start} s; the start time must be 0 or more"),
+            format!("got {start} s; the start time must be a finite number, 0 or more"),
         )));
     }
-    if end <= start {
+    if !end.is_finite() || end <= start {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "end_seconds",
             format!(
@@ -587,10 +587,12 @@ where
         &self,
         segment_duration_seconds: f64,
     ) -> AudioSampleResult<Vec<AudioSamples<'static, T>>> {
-        if segment_duration_seconds <= 0.0 {
+        if !(segment_duration_seconds.is_finite() && segment_duration_seconds > 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "segment_duration_seconds",
-                format!("got {segment_duration_seconds} s; the segment duration must be above 0"),
+                format!(
+                    "got {segment_duration_seconds} s; the segment duration must be a finite number above 0"
+                ),
             )));
         }
 
@@ -1064,10 +1066,12 @@ where
         duration_seconds: f64,
         curve: FadeCurve,
     ) -> AudioSampleResult<()> {
-        if duration_seconds <= 0.0 {
+        if !(duration_seconds.is_finite() && duration_seconds > 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "duration_seconds",
-                format!("got {duration_seconds} s; the fade duration must be above 0"),
+                format!(
+                    "got {duration_seconds} s; the fade duration must be a finite number above 0"
+                ),
             )));
         }
 
@@ -1153,10 +1157,12 @@ where
         duration_seconds: f64,
         curve: FadeCurve,
     ) -> AudioSampleResult<()> {
-        if duration_seconds <= 0.0 {
+        if !(duration_seconds.is_finite() && duration_seconds > 0.0) {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "duration_seconds",
-                format!("got {duration_seconds} s; the fade duration must be above 0"),
+                format!(
+                    "got {duration_seconds} s; the fade duration must be a finite number above 0"
+                ),
             )));
         }
 

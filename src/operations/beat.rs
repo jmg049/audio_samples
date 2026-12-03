@@ -472,10 +472,24 @@ pub fn track_beats_core(
     hop_size: NonZeroUsize,
     tolerance_seconds: Option<f64>,
 ) -> AudioSampleResult<Vec<f64>> {
-    if tempo_bpm <= 0.0 {
+    if !(tempo_bpm.is_finite() && tempo_bpm > 0.0) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "tempo_bpm",
-            format!("got {tempo_bpm}; the tempo must be above 0 BPM"),
+            format!("got {tempo_bpm}; the tempo must be a finite number above 0 BPM"),
+        )));
+    }
+    if !(sample_rate.is_finite() && sample_rate > 0.0) {
+        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            "sample_rate",
+            format!("got {sample_rate}; the sample rate must be a finite number above 0 Hz"),
+        )));
+    }
+    if let Some(t) = tolerance_seconds
+        && !t.is_finite()
+    {
+        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            "tolerance_seconds",
+            format!("got {t}; pass a finite tolerance in seconds, or None"),
         )));
     }
 
