@@ -144,6 +144,14 @@ All notable changes to this project are documented here.
   `LayoutError::NonContiguous`), and returns `LayoutError::ChannelCountUnsupported` for
   an input with more than one channel instead of producing wrong data.
 
+- `exponential_chirp` returns `AudioSampleResult<AudioSamples>`. A start or end
+  frequency that is not above 0 Hz, or is not finite, returns
+  `ParameterError::InvalidValue`. It panicked. Callers need to handle the `Result`.
+
+- `square_wave_bandlimited`, `sawtooth_wave_bandlimited` and `triangle_wave_bandlimited`
+  return silence at 0 Hz and at a non-finite frequency, and the inverted wave at a negative
+  frequency. At 0 Hz or below they never returned.
+
 ## 3.0.0
 
 A breaking release. Code written for 2.0 needs the changes listed under

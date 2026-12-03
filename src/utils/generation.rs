@@ -907,9 +907,12 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated exponential chirp.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `start_freq` or `end_freq` is not strictly positive.
+/// Returns [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if
+/// `start_freq` or `end_freq` is not above 0 Hz or is not finite. An exponential sweep
+/// multiplies the frequency by a fixed ratio, which only exists between two positive
+/// frequencies.
 ///
 /// # Examples
 ///
@@ -918,25 +921,35 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let sweep = exponential_chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
+/// let sweep = exponential_chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0)
+///     .unwrap();
 /// assert_eq!(sweep.num_channels().get(), 1);
+///
+/// assert!(exponential_chirp::<f32>(0.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0).is_err());
 /// ```
 #[inline]
-#[must_use]
 pub fn exponential_chirp<T>(
     start_freq: f64,
     end_freq: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    assert!(
-        start_freq > 0.0 && end_freq > 0.0,
-        "exponential_chirp requires start_freq > 0 and end_freq > 0"
-    );
+    for (name, freq) in [("start_freq", start_freq), ("end_freq", end_freq)] {
+        if !freq.is_finite() || freq <= 0.0 {
+            return Err(crate::AudioSampleError::Parameter(
+                crate::ParameterError::invalid_value(
+                    name,
+                    format!(
+                        "got {freq} Hz; an exponential chirp needs a finite frequency above 0 Hz"
+                    ),
+                ),
+            ));
+        }
+    }
 
     let sr_f = f64::from(sample_rate.get());
     let num_samples = sample_count(duration, sample_rate).get();
@@ -984,7 +997,7 @@ where
 
     let array = Array1::from_vec(samples);
     // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) })
 }
 
 /// `exp(x) - 1` for `|x| <= 1/16` from its Taylor series to `x^13` (the
@@ -1013,6 +1026,14 @@ fn expm1_series(x: f64) -> f64 {
     x * acc
 }
 
+/// Whether a band-limited wave at `frequency` has harmonics to sum. At 0 Hz every
+/// harmonic is 0 Hz and every term is zero, and a non-finite frequency has no harmonic
+/// below Nyquist, so in both cases the wave is silence.
+#[inline]
+fn has_harmonics(frequency: f64) -> bool {
+    frequency != 0.0 && frequency.is_finite()
+}
+
 /// Generates a band-limited (alias-free) square wave via additive synthesis.
 ///
 /// Whereas [`square_wave`] hard-clips a sine and therefore contains harmonics above the
@@ -1022,7 +1043,9 @@ fn expm1_series(x: f64) -> f64 {
 ///
 /// # Arguments
 ///
-/// - `frequency` - Fundamental frequency of the square wave in Hz.
+/// - `frequency` - Fundamental frequency of the square wave in Hz. A negative frequency
+///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
+///   frequency give silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal square wave.
@@ -1063,7 +1086,7 @@ where
     // Collect odd harmonic numbers (1, 3, 5, ...) whose frequency is below Nyquist.
     let mut harmonics: Vec<f64> = Vec::new();
     let mut h = 1.0;
-    while h * frequency < nyquist {
+    while has_harmonics(frequency) && h * frequency.abs() < nyquist {
         harmonics.push(h);
         h += 2.0;
     }
@@ -1097,7 +1120,9 @@ where
 ///
 /// # Arguments
 ///
-/// - `frequency` - Fundamental frequency of the sawtooth wave in Hz.
+/// - `frequency` - Fundamental frequency of the sawtooth wave in Hz. A negative frequency
+///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
+///   frequency give silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal sawtooth wave.
@@ -1139,7 +1164,7 @@ where
     // paired with their alternating sign (-1)^(k+1).
     let mut harmonics: Vec<(f64, f64)> = Vec::new();
     let mut k = 1.0;
-    while k * frequency < nyquist {
+    while has_harmonics(frequency) && k * frequency.abs() < nyquist {
         let sign = if (k as i64) % 2 == 1 { 1.0 } else { -1.0 };
         harmonics.push((k, sign));
         k += 1.0;
@@ -1174,7 +1199,9 @@ where
 ///
 /// # Arguments
 ///
-/// - `frequency` - Fundamental frequency of the triangle wave in Hz.
+/// - `frequency` - Fundamental frequency of the triangle wave in Hz. A negative frequency
+///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
+///   frequency give silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal triangle wave.
@@ -1218,7 +1245,7 @@ where
     let mut k: i64 = 0;
     loop {
         let n = (2 * k + 1) as f64;
-        if n * frequency >= nyquist {
+        if !has_harmonics(frequency) || n * frequency.abs() >= nyquist {
             break;
         }
         let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
@@ -1843,10 +1870,10 @@ mod tests {
                 chirp(300.0, 300.0, d, sample_rate!(8000), 0.5)
             }),
             ("exponential_chirp", |d| {
-                exponential_chirp(100.0, 3000.0, d, sample_rate!(8000), 0.5)
+                exponential_chirp(100.0, 3000.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("exponential_chirp (constant)", |d| {
-                exponential_chirp(300.0, 300.0, d, sample_rate!(8000), 0.5)
+                exponential_chirp(300.0, 300.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("square_wave_bandlimited", |d| {
                 square_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5)
@@ -1975,7 +2002,8 @@ mod tests {
                 Duration::from_millis(ms),
                 sample_rate!(48000),
                 1.0,
-            );
+            )
+            .unwrap();
             let mono = sweep.as_mono().unwrap();
             assert!(
                 mono.iter().all(|x| x.is_finite() && x.abs() <= 1.0),
@@ -2250,7 +2278,8 @@ mod tests {
             Duration::from_secs_f64(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2285,7 +2314,8 @@ mod tests {
         let f = 1000.0;
         let sr = 48000u32;
         let audio =
-            exponential_chirp::<f64>(f, f, Duration::from_secs_f64(1.0), sample_rate!(48000), 1.0);
+            exponential_chirp::<f64>(f, f, Duration::from_secs_f64(1.0), sample_rate!(48000), 1.0)
+                .unwrap();
         let mono = audio.as_mono().unwrap();
         let s: Vec<f64> = mono.iter().cloned().collect();
         let est = estimate_freq_over_window(&s, sr as f64);
@@ -2293,6 +2323,46 @@ mod tests {
             (est - f).abs() < f * 0.02,
             "degenerate exponential_chirp should be a {f} Hz tone, got {est}"
         );
+    }
+
+    #[test]
+    fn exponential_chirp_rejects_frequencies_not_above_zero() {
+        let d = Duration::from_millis(10);
+        for bad in [0.0, -100.0, f64::NAN, f64::INFINITY] {
+            for (f0, f1) in [(bad, 1000.0), (100.0, bad)] {
+                let r = exponential_chirp::<f32>(f0, f1, d, sample_rate!(8000), 1.0);
+                assert!(
+                    matches!(r, Err(crate::AudioSampleError::Parameter(_))),
+                    "{f0} Hz to {f1} Hz"
+                );
+            }
+        }
+    }
+
+    /// 0 Hz and non-finite frequencies give silence; a negative frequency gives the
+    /// positive-frequency wave inverted. Before, 0 Hz and negative frequencies never
+    /// stopped collecting harmonics.
+    #[test]
+    fn bandlimited_waves_handle_zero_negative_and_non_finite_frequencies() {
+        type Gen = fn(f64, Duration, NonZeroU32, f64) -> AudioSamples<'static, f64>;
+        let gens: [Gen; 3] = [
+            square_wave_bandlimited,
+            sawtooth_wave_bandlimited,
+            triangle_wave_bandlimited,
+        ];
+        let d = Duration::from_millis(5);
+        let sr = sample_rate!(8000);
+        for g in gens {
+            for f in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let a = g(f, d, sr, 1.0);
+                assert!(a.as_mono().unwrap().iter().all(|&x| x == 0.0), "{f} Hz");
+            }
+            let pos = g(440.0, d, sr, 1.0);
+            let neg = g(-440.0, d, sr, 1.0);
+            for (p, n) in pos.as_mono().unwrap().iter().zip(neg.as_mono().unwrap()) {
+                assert_eq!(*p, -*n);
+            }
+        }
     }
 
     #[test]

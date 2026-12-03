@@ -53,7 +53,7 @@ fn bench_simple(c: &mut Criterion) {
         g.bench_function(format!("exponential_chirp_{label}"), |b| {
             b.iter(|| {
                 let a: AudioSamples<'static, f32> =
-                    exponential_chirp(100.0, 8_000.0, dur, sr(), 0.8);
+                    exponential_chirp(100.0, 8_000.0, dur, sr(), 0.8).unwrap();
                 std::hint::black_box(a)
             })
         });
