@@ -103,8 +103,8 @@ pub type ChannelCount = NonZeroU32;
 
 use crate::traits::{CastFrom, ConvertFrom, StandardSample};
 use crate::{
-    AudioSampleError, AudioSampleResult, CastInto, ConvertTo, EnumParseError, I24, LayoutError,
-    ParameterError,
+    AudioSampleError, AudioSampleResult, CastInto, ChannelRequirement, ConvertTo, EnumParseError,
+    I24, LayoutError, ParameterError,
 };
 
 /// Borrowed-or-owned byte view returned by `AudioData::bytes`.
@@ -3062,7 +3062,7 @@ macro_rules! impl_audio_data_ops {
                     match (self, rhs) {
                         (AudioData::Mono(lhs), AudioData::Mono(rhs)) => {
                             if lhs.len() != rhs.len() {
-                                panic!($mono_err);
+                                panic!(concat!($mono_err, ": {} and {} samples"), lhs.len(), rhs.len());
                             }
                             // operate on views; convert to owned to ensure operation works
                             let arr: Array1<T> = ndarray::Zip::from(&lhs.as_view())
@@ -3075,7 +3075,11 @@ macro_rules! impl_audio_data_ops {
                         }
                         (AudioData::Multi(lhs), AudioData::Multi(rhs)) => {
                             if lhs.as_view().dim() != rhs.as_view().dim() {
-                                panic!($multi_err);
+                                panic!(
+                                    concat!($multi_err, ": {:?} and {:?} (channels, samples)"),
+                                    lhs.as_view().dim(),
+                                    rhs.as_view().dim()
+                                );
                             }
                 // safety: input array is not empty therefore output wont be
 
@@ -3126,7 +3130,7 @@ macro_rules! impl_audio_data_ops {
                     match (self, rhs) {
                         (AudioData::Mono(lhs), AudioData::Mono(rhs)) => {
                             if lhs.len() != rhs.len() {
-                                panic!($mono_err);
+                                panic!(concat!($mono_err, ": {} and {} samples"), lhs.len(), rhs.len());
                             }
                             // promote lhs to owned and apply in place against rhs view
                             let mut lhs_mut = lhs.to_mut();
@@ -3136,7 +3140,11 @@ macro_rules! impl_audio_data_ops {
                         }
                         (AudioData::Multi(lhs), AudioData::Multi(rhs)) => {
                             if lhs.as_view().dim() != rhs.as_view().dim() {
-                                panic!($multi_err);
+                                panic!(
+                                    concat!($multi_err, ": {:?} and {:?} (channels, samples)"),
+                                    lhs.as_view().dim(),
+                                    rhs.as_view().dim()
+                                );
                             }
                             let mut lhs_mut = lhs.to_mut();
                             let rhs_view = rhs.as_view();
@@ -4161,20 +4169,20 @@ where
             Bound::Unbounded => samples_per_channel.get(),
         };
 
-        if start >= samples_per_channel.get() || end > samples_per_channel.get() || start >= end {
+        if start >= end {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "sample_range",
                 format!(
-                    "Sample range {start}..{end} out of bounds for {samples_per_channel} samples"
+                    "sample range {start}..{end} is empty; the end must be greater than the start"
                 ),
             )));
         }
-
-        // no range condition
-        if start == end {
+        if end > samples_per_channel.get() {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "sample_range",
-                "Start and end of sample range cannot be equal".to_string(),
+                format!(
+                    "sample range {start}..{end} is out of bounds for audio with {samples_per_channel} samples per channel; use a range within 0..{samples_per_channel}"
+                ),
             )));
         }
         // guarantees a non-empty slice
@@ -4237,10 +4245,7 @@ where
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "channel_range",
                 format!(
-                    "Channel range {}..{} out of bounds for {} channels",
-                    start,
-                    end,
-                    num_channels.get()
+                    "channel range {start}..{end} is empty or out of bounds for audio with {num_channels} channels; use a non-empty range within 0..{num_channels}"
                 ),
             )));
         }
@@ -4345,7 +4350,7 @@ where
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "channel_range",
                 format!(
-                    "Channel range {ch_start}..{ch_end} out of bounds for {num_channels} channels"
+                    "channel range {ch_start}..{ch_end} is empty or out of bounds for audio with {num_channels} channels; use a non-empty range within 0..{num_channels}"
                 ),
             )));
         }
@@ -4357,7 +4362,7 @@ where
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "sample_range",
                 format!(
-                    "Sample range {s_start}..{s_end} out of bounds for {samples_per_channel} samples"
+                    "sample range {s_start}..{s_end} is empty or out of bounds for audio with {samples_per_channel} samples per channel; use a non-empty range within 0..{samples_per_channel}"
                 ),
             )));
         }
@@ -4496,7 +4501,8 @@ where
     /// Returns `Ok(())` on success, or an error if the new data has incompatible dimensions.
     ///
     /// # Errors
-    /// - Returns `ParameterError` if the new data has a different number of channels
+    /// - Returns `LayoutError::ChannelCountUnsupported` if the new data has a different number of channels
+    /// - Returns `LayoutError::IncompatibleFormat` if one is mono and the other multi-channel
     ///
     /// # Examples
     /// ```rust
@@ -4522,27 +4528,29 @@ where
         let new_channels = new_data.num_channels();
 
         if current_channels != new_channels {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "new_data",
-                format!(
-                    "Channel count mismatch: existing audio has {current_channels} channels, new data has {new_channels} channels"
-                ),
-            )));
+            return Err(LayoutError::channel_count_unsupported(
+                "replace_data",
+                ChannelRequirement::Exactly(current_channels.get()),
+                new_channels.get(),
+            )
+            .into());
         }
 
         // Validate mono/multi layout compatibility
         match (&self.data, &new_data) {
             (AudioData::Mono(_), AudioData::Multi(_)) => {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "new_data",
-                    "Cannot replace mono audio data with multi-channel data",
-                )));
+                return Err(LayoutError::IncompatibleFormat {
+                    operation: "replace_data".to_string(),
+                    reason: "Cannot replace mono audio data with multi-channel data; build the new data with `AudioData::new_mono`".to_string(),
+                }
+                .into());
             }
             (AudioData::Multi(_), AudioData::Mono(_)) => {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "new_data",
-                    "Cannot replace multi-channel audio data with mono data",
-                )));
+                return Err(LayoutError::IncompatibleFormat {
+                    operation: "replace_data".to_string(),
+                    reason: "Cannot replace multi-channel audio data with mono data; build the new data with `AudioData::new_multi_channel`".to_string(),
+                }
+                .into());
             }
             _ => {} // Same layout types are fine
         }
@@ -4564,7 +4572,7 @@ where
     /// Returns `Ok(())` on success, or an error if the current audio is not mono.
     ///
     /// # Errors
-    /// - Returns `ParameterError` if the current audio is not mono
+    /// - Returns `LayoutError::IncompatibleFormat` if the current audio is not mono
     ///
     /// # Examples
     /// ```rust
@@ -4587,13 +4595,14 @@ where
             return Err(AudioSampleError::empty_data("replace_with_mono"));
         }
         if !self.is_mono() {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_type",
-                format!(
-                    "Cannot replace multi-channel audio ({} channels) with mono data",
+            return Err(LayoutError::IncompatibleFormat {
+                operation: "replace_with_mono".to_string(),
+                reason: format!(
+                    "Cannot replace multi-channel audio ({} channels) with mono data; use `replace_with_multi` instead",
                     self.num_channels()
                 ),
-            )));
+            }
+            .into());
         }
 
         let new_data = AudioData::try_from(data)?.into_owned();
@@ -4612,8 +4621,8 @@ where
     /// Returns `Ok(())` on success, or an error if channel count doesn't match.
     ///
     /// # Errors
-    /// - Returns `ParameterError` if the current audio is mono
-    /// - Returns `ParameterError` if the new data has different number of channels
+    /// - Returns `LayoutError::IncompatibleFormat` if the current audio is mono
+    /// - Returns `LayoutError::ChannelCountUnsupported` if the new data has a different number of channels
     ///
     /// # Examples
     /// ```rust
@@ -4643,21 +4652,20 @@ where
         let new_channels = unsafe { ChannelCount::new_unchecked(new_channels as u32) };
 
         if self.is_mono() {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_type",
-                "Cannot replace mono audio with multi-channel data",
-            )));
+            return Err(LayoutError::IncompatibleFormat {
+                operation: "replace_with_multi".to_string(),
+                reason: "Cannot replace mono audio with multi-channel data; use `replace_with_mono` instead".to_string(),
+            }
+            .into());
         }
 
         if self.num_channels() != new_channels {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "new_data",
-                format!(
-                    "Channel count mismatch: existing audio has {} channels, new data has {} channels",
-                    self.num_channels(),
-                    new_channels.get()
-                ),
-            )));
+            return Err(LayoutError::channel_count_unsupported(
+                "replace_with_multi",
+                ChannelRequirement::Exactly(self.num_channels().get()),
+                new_channels.get(),
+            )
+            .into());
         }
 
         let new_data = AudioData::try_from(data)?.into_owned();
@@ -4679,8 +4687,8 @@ where
     /// Returns `Ok(())` on success, or an error if the sample count is incompatible.
     ///
     /// # Errors
-    /// - Returns `ParameterError` if the sample count is not divisible by current channel count
-    /// - Returns `ParameterError` if the resulting array cannot be created
+    /// - Returns `AudioSampleError::InvalidNumberOfSamples` if the sample count is not divisible by the current channel count
+    /// - Returns `LayoutError::ShapeError` if the resulting array cannot be created
     ///
     /// # Examples
     /// ```rust
@@ -4715,14 +4723,10 @@ where
         let num_channels = self.num_channels().get() as usize;
 
         if !samples.len().get().is_multiple_of(num_channels) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "samples",
-                format!(
-                    "Sample count {} is not divisible by channel count {}",
-                    samples.len(),
-                    num_channels
-                ),
-            )));
+            return Err(AudioSampleError::invalid_number_of_samples(
+                samples.len().get(),
+                self.num_channels().get(),
+            ));
         }
 
         if self.is_mono() {
@@ -4733,14 +4737,7 @@ where
             let samples_per_channel = samples.len().get() / num_channels;
             let array =
                 Array2::from_shape_vec((num_channels, samples_per_channel), samples.to_vec())
-                    .map_err(|e| {
-                    AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "samples",
-                        format!(
-                            "Failed to reshape samples into {num_channels}x{samples_per_channel} array: {e}"
-                        ),
-                    ))
-                })?;
+                    .map_err(|e| LayoutError::shape_error("replace_with_vec", e))?;
             self.replace_with_multi(array)
         }
     }
@@ -4763,9 +4760,9 @@ where
     /// Returns `Ok(())` on success, or an error if validation fails.
     ///
     /// # Errors
-    /// - Returns `ParameterError` if the sample count is not divisible by `expected_channels`
-    /// - Returns `ParameterError` if the current audio doesn't match `expected_channels`
-    /// - Returns `ParameterError` if the resulting array cannot be created
+    /// - Returns `AudioSampleError::InvalidNumberOfSamples` if the sample count is not divisible by `expected_channels`
+    /// - Returns `LayoutError::ChannelCountUnsupported` if the current audio doesn't match `expected_channels`
+    /// - Returns `LayoutError::ShapeError` if the resulting array cannot be created
     ///
     /// # Examples
     /// ```rust
@@ -4798,25 +4795,19 @@ where
             .get()
             .is_multiple_of(expected_channels.get() as usize)
         {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "samples",
-                format!(
-                    "Sample count {} is not divisible by expected channel count {}",
-                    samples.len(),
-                    expected_channels.get()
-                ),
-            )));
+            return Err(AudioSampleError::invalid_number_of_samples(
+                samples.len().get(),
+                expected_channels.get(),
+            ));
         }
         // Validate that current audio matches expected channels
         if self.num_channels() != expected_channels {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "expected_channels",
-                format!(
-                    "Current audio has {} channels, but expected {} channels",
-                    self.num_channels(),
-                    expected_channels
-                ),
-            )));
+            return Err(LayoutError::channel_count_unsupported(
+                "replace_with_vec_channels",
+                ChannelRequirement::Exactly(expected_channels.get()),
+                self.num_channels().get(),
+            )
+            .into());
         }
 
         if self.is_mono() {
@@ -5234,7 +5225,7 @@ where
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                     "channels",
                     format!(
-                        "Channel {} has {} samples, but channel 0 has {} samples",
+                        "channel {} has {} samples, but channel 0 has {} samples; pad or trim the channels to the same length",
                         idx,
                         ch.len(),
                         samples_per_channel
@@ -5257,12 +5248,7 @@ where
             .map(ConvertTo::convert_to)
             .collect_non_empty();
         let arr = Array2::from_shape_vec((num_channels, samples_per_channel), flat.to_vec())
-            .map_err(|e| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "channels",
-                    format!("Failed to create multi-channel array: {e}"),
-                ))
-            })?;
+            .map_err(|e| LayoutError::shape_error("from_channels", e))?;
 
         Ok(AudioSamples {
             data: AudioData::Multi(MultiData::from_owned(arr)?),
@@ -5305,20 +5291,18 @@ where
         // Validate all channels
         for (idx, ch) in channels.iter().enumerate() {
             if !ch.is_mono() {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "channels",
-                    format!(
-                        "Channel {} is not mono (has {} channels)",
-                        idx,
-                        ch.num_channels()
-                    ),
-                )));
+                return Err(LayoutError::channel_count_unsupported(
+                    format!("from_mono_channels (input {idx})"),
+                    ChannelRequirement::Mono,
+                    ch.num_channels().get(),
+                )
+                .into());
             }
             if ch.sample_rate() != sample_rate {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                     "channels",
                     format!(
-                        "Channel {} has sample rate {}, but channel 0 has sample rate {}",
+                        "channel {} has sample rate {} Hz, but channel 0 has {} Hz; resample the channels to one rate first",
                         idx,
                         ch.sample_rate(),
                         sample_rate
@@ -5329,7 +5313,7 @@ where
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                     "channels",
                     format!(
-                        "Channel {} has {} samples, but channel 0 has {} samples",
+                        "channel {} has {} samples, but channel 0 has {} samples; pad or trim the channels to the same length",
                         idx,
                         ch.samples_per_channel(),
                         samples_per_channel
@@ -5546,10 +5530,12 @@ where
     fn try_into(self) -> Result<Array1<T>, Self::Error> {
         match self.data {
             AudioData::Mono(mono) => Ok(mono.as_view().to_owned()),
-            AudioData::Multi(_) => Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_type",
-                "Cannot convert multi-channel AudioSamples into Array1",
-            ))),
+            AudioData::Multi(multi) => Err(LayoutError::channel_count_unsupported(
+                "convert AudioSamples into Array1",
+                ChannelRequirement::Mono,
+                multi.nrows().get() as u32,
+            )
+            .into()),
         }
     }
 }
@@ -5567,10 +5553,11 @@ where
     #[inline]
     fn try_into(self) -> Result<Array2<T>, Self::Error> {
         match self.data {
-            AudioData::Mono(_) => Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_type",
-                "Cannot convert mono AudioSamples into Array2",
-            ))),
+            AudioData::Mono(_) => Err(LayoutError::IncompatibleFormat {
+                operation: "convert AudioSamples into Array2".to_string(),
+                reason: "the audio is mono; convert it into Array1 instead, or build it with `AudioSamples::new_multi_channel`".to_string(),
+            }
+            .into()),
             AudioData::Multi(multi) => Ok(multi.as_view().to_owned()),
         }
     }
@@ -6066,23 +6053,13 @@ where
     /// Returns an error if `stereo_data` is mono or has a channel count other than 2.
     #[inline]
     pub fn new(stereo_data: AudioData<'a, T>, sample_rate: SampleRate) -> AudioSampleResult<Self> {
-        // Separated failure conditions which the following if statements check allow for more descriptive errors.
-
-        if stereo_data.is_mono() {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "channels",
-                "Expected stereo data (2 channels), got mono (1 channel).",
-            )));
-        }
-
-        if stereo_data.num_channels() != channels!(2) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "channels",
-                format!(
-                    "Expected stereo data (2 channels), got {} channels.",
-                    stereo_data.num_channels()
-                ),
-            )));
+        if stereo_data.is_mono() || stereo_data.num_channels() != channels!(2) {
+            return Err(LayoutError::channel_count_unsupported(
+                "StereoAudioSamples::new",
+                ChannelRequirement::Stereo,
+                stereo_data.num_channels().get(),
+            )
+            .into());
         }
 
         // `stereo_data` has exactly 2 channels (checked above).
@@ -6364,7 +6341,7 @@ where
 ///
 /// # Errors
 ///
-/// Returns [crate::AudioSampleError::Parameter] if the audio does not have exactly 2 channels.
+/// Returns [crate::AudioSampleError::Layout] if the audio does not have exactly 2 channels.
 impl<T> TryFrom<AudioSamples<'static, T>> for StereoAudioSamples<'static, T>
 where
     T: StandardSample,
@@ -6374,13 +6351,12 @@ where
     #[inline]
     fn try_from(audio: AudioSamples<'static, T>) -> Result<Self, Self::Error> {
         if audio.num_channels() != channels!(2) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "channels",
-                format!(
-                    "Expected exactly 2 channels for stereo audio, but found {}",
-                    audio.num_channels()
-                ),
-            )));
+            return Err(LayoutError::channel_count_unsupported(
+                "StereoAudioSamples::try_from",
+                ChannelRequirement::Stereo,
+                audio.num_channels().get(),
+            )
+            .into());
         }
 
         match audio.data {
@@ -6810,7 +6786,10 @@ mod tests {
 
         assert!(result.is_err());
         if let Err(e) = result {
-            assert!(e.to_string().contains("Channel count mismatch"));
+            assert!(matches!(
+                e,
+                AudioSampleError::Layout(LayoutError::ChannelCountUnsupported { .. })
+            ));
         }
     }
 
@@ -6905,7 +6884,10 @@ mod tests {
         let result = audio.replace_with_multi(array![[5.0f32, 6.0], [7.0, 8.0], [9.0, 10.0]]);
         assert!(result.is_err());
         if let Err(e) = result {
-            assert!(e.to_string().contains("Channel count mismatch"));
+            assert!(matches!(
+                e,
+                AudioSampleError::Layout(LayoutError::ChannelCountUnsupported { .. })
+            ));
         }
     }
 
@@ -6958,7 +6940,7 @@ mod tests {
         if let Err(e) = result {
             assert!(
                 e.to_string()
-                    .contains("Sample count 5 is not divisible by channel count 2")
+                    .contains("Invalid number of samples (5) for 2 channels")
             );
         }
     }
@@ -6993,7 +6975,7 @@ mod tests {
         if let Err(e) = result {
             assert!(
                 e.to_string()
-                    .contains("Sample count 3 is not divisible by expected channel count 2")
+                    .contains("Invalid number of samples (3) for 2 channels")
             );
         }
     }
@@ -7010,7 +6992,7 @@ mod tests {
         if let Err(e) = result {
             assert!(
                 e.to_string()
-                    .contains("Current audio has 2 channels, but expected 3 channels")
+                    .contains("requires exactly 3 channels, but the input has 2 channel(s)")
             );
         }
     }

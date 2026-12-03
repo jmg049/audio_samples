@@ -41,6 +41,19 @@ All notable changes to this project are documented here.
   call, so streaming block by block allocates nothing. The output is unchanged, bit for
   bit.
 
+- Errors use the most specific variant, and their messages give the offending value and
+  how to fix it. Code that matches on variants may need updating:
+  - `AudioSamples`: a wrong channel count in `replace_data`, `replace_with_multi`,
+    `replace_with_vec_channels`, `from_mono_channels`, `StereoAudioSamples::new` and
+    `StereoAudioSamples::try_from` returns `LayoutError::ChannelCountUnsupported`
+    (was `ParameterError::InvalidValue`). Mixing mono and multi-channel data in the
+    `replace_*` methods, and `TryInto<Array2>` on mono audio, return
+    `LayoutError::IncompatibleFormat`. `TryInto<Array1>` on multi-channel audio returns
+    `ChannelCountUnsupported`. A sample count that does not divide by the channel count
+    in `replace_with_vec` and `replace_with_vec_channels` returns
+    `AudioSampleError::InvalidNumberOfSamples`.
+  - The panics from `+`, `-`, `*` and `/` on audio of different sizes give both sizes.
+
 ### Fixed
 
 - `StreamingResampler::new` no longer panics when the two rates are equal at `Medium`,

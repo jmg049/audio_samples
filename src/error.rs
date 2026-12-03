@@ -647,6 +647,7 @@ impl std::fmt::Display for ChannelRequirement {
         match self {
             Self::Mono => write!(f, "mono (1 channel)"),
             Self::Stereo => write!(f, "stereo (2 channels)"),
+            Self::Exactly(1) => write!(f, "exactly 1 channel"),
             Self::Exactly(n) => write!(f, "exactly {n} channels"),
             Self::AtLeast(n) => write!(f, "at least {n} channels"),
         }
