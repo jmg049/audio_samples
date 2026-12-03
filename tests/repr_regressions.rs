@@ -194,3 +194,16 @@ mod strided {
         assert_eq!(audio.as_mono().unwrap()[0], 7.0);
     }
 }
+
+/// `as_mono_mut().as_slice_mut()` returns `None` for mono samples spaced apart in memory.
+#[test]
+fn mono_data_as_slice_mut_is_none_when_not_contiguous() {
+    use ndarray::{Array1, s};
+
+    let mut audio = AudioSamples::new_mono(
+        Array1::from_iter((0..10u8).map(f32::from)).slice_move(s![..;2]),
+        sample_rate!(44100),
+    )
+    .unwrap();
+    assert!(audio.as_mono_mut().unwrap().as_slice_mut().is_none());
+}

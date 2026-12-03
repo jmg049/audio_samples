@@ -133,6 +133,11 @@ All notable changes to this project are documented here.
   threshold, peak picking, perturbation, HPSS and complex onset configurations, `pad`,
   `spectral_rolloff`, `detect_pitch_yin`, `detect_pitch_autocorr` and `track_pitch`.
 
+- `MonoData::as_slice_mut` (reached through `as_mono_mut`) returns
+  `Option<&mut [T]>`, `None` when the samples are not contiguous in memory, like
+  `MultiData::as_slice_mut` and `AudioSamples::as_slice_mut`. It returned `&mut [T]` and
+  panicked on such audio. Callers need to handle the `None`.
+
 ## 3.0.0
 
 A breaking release. Code written for 2.0 needs the changes listed under

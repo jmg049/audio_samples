@@ -864,20 +864,16 @@ where
         self.to_mut().mapv_inplace(f);
     }
 
-    /// Returns a mutable slice of the underlying samples.
+    /// Returns a mutable slice if the underlying storage is contiguous, or `None` if the
+    /// samples are spaced apart or reversed in memory.
     ///
-    /// # Panics
-    /// Panics if the underlying `ndarray` storage is not contiguous.
+    /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
-    pub fn as_slice_mut(&mut self) -> &mut [T] {
+    pub fn as_slice_mut(&mut self) -> Option<&mut [T]> {
         self.promote();
         match &mut self.0 {
-            MonoRepr::BorrowedMut(a) => a
-                .as_slice_mut()
-                .expect("Structures backing audio samples should be contiguous in memory"),
-            MonoRepr::Owned(a) => a
-                .as_slice_mut()
-                .expect("Structures backing audio samples should be contiguous in memory"),
+            MonoRepr::BorrowedMut(a) => a.as_slice_mut(),
+            MonoRepr::Owned(a) => a.as_slice_mut(),
             MonoRepr::Borrowed(_) => {
                 unreachable!("Self should have been converted to owned by now")
             }
@@ -6389,6 +6385,17 @@ mod tests {
     fn stereo_of(data: Array2<f32>) -> StereoAudioSamples<'static, f32> {
         let audio = AudioSamples::new_multi_channel(data, sample_rate!(8000)).unwrap();
         StereoAudioSamples::try_from(audio).unwrap()
+    }
+
+    #[test]
+    fn mono_data_as_slice_mut_on_borrowed_strided_view_is_none() {
+        let mut backing = Array1::from_iter((0..10u8).map(f32::from));
+        let mut strided = MonoData::from_view_mut(backing.slice_mut(ndarray::s![..;2])).unwrap();
+        assert!(strided.as_slice_mut().is_none());
+
+        let mut contiguous = MonoData::from_view_mut(backing.view_mut()).unwrap();
+        contiguous.as_slice_mut().unwrap()[0] = 7.0;
+        assert_eq!(backing[0], 7.0);
     }
 
     #[test]
