@@ -595,10 +595,12 @@ where
     }
 
     if signal.num_channels().get() != 1 {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "signal",
-            "psychoacoustic analysis requires mono input; mix down or extract a channel first",
-        )));
+        return Err(crate::LayoutError::channel_count_unsupported(
+            "psychoacoustic analysis",
+            crate::ChannelRequirement::Mono,
+            signal.num_channels().get(),
+        )
+        .into());
     }
 
     let n_samples = signal.samples_per_channel().get();
@@ -608,13 +610,13 @@ where
         if ws < 4 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "window_size",
-                "window size must be at least 4",
+                format!("got {ws}; the window size must be at least 4"),
             )));
         }
         if ws % 2 != 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "window_size",
-                "window size must be even",
+                format!("got {ws}; the window size must be even, such as {}", ws + 1),
             )));
         }
         ws

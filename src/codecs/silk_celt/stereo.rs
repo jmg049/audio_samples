@@ -36,7 +36,7 @@ use spectrograms::WindowType;
 use crate::codecs::perceptual::codec::AudioCodec;
 use crate::codecs::perceptual::stereo::{mid_side_decode, mid_side_encode};
 use crate::traits::AudioTypeConversion;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample};
+use crate::{AudioSampleError, AudioSampleResult, AudioSamples, StandardSample};
 
 use super::codec::{SilkCeltCodec, SilkCeltEncodedAudio};
 use super::mode::SilkCeltConfig;
@@ -128,13 +128,12 @@ impl AudioCodec for SilkCeltStereoCodec {
         audio: &AudioSamples<T>,
     ) -> AudioSampleResult<Self::Encoded> {
         if audio.num_channels().get() != 2 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio",
-                format!(
-                    "SilkCeltStereoCodec requires exactly 2 channels, got {}",
-                    audio.num_channels()
-                ),
-            )));
+            return Err(crate::LayoutError::channel_count_unsupported(
+                "SilkCeltStereoCodec::encode",
+                crate::ChannelRequirement::Stereo,
+                audio.num_channels().get(),
+            )
+            .into());
         }
 
         let sample_rate = audio.sample_rate();

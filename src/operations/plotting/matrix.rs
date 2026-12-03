@@ -196,7 +196,10 @@ fn coords(kind: AxisKind, n: usize, p: &MatrixPlotParams) -> AudioSampleResult<V
         ),
         AxisKind::Cqt | AxisKind::CqtNote => {
             let bins = std::num::NonZeroUsize::new(p.bins_per_octave).ok_or_else(|| {
-                ParameterError::invalid_value("bins_per_octave", "must be positive".to_string())
+                ParameterError::invalid_value(
+                    "bins_per_octave",
+                    "got 0; bins_per_octave must be 1 or more",
+                )
             })?;
             cqt_frequencies(n, p.fmin.unwrap_or(32.703_195_662_574_83), bins, 0.0)
         }
@@ -320,7 +323,13 @@ pub fn plot_matrix<F: AudioFloat>(
         return invalid("data", "must not be empty");
     }
     if !(params.sample_rate.is_finite() && params.sample_rate > 0.0) {
-        return invalid("sample_rate", "must be positive and finite");
+        return invalid(
+            "sample_rate",
+            format!(
+                "got {}; the sample rate must be finite and above 0",
+                params.sample_rate
+            ),
+        );
     }
     let (rows, cols) = data.dim();
     let x = coords(params.x_axis, cols, params)?;
@@ -394,10 +403,16 @@ pub fn plot_waveform_bars<F: AudioFloat>(
         return invalid("n_bars", "needs samples and at least one bar");
     }
     if !(0.0..1.0).contains(&gap_ratio) {
-        return invalid("gap_ratio", "must lie in [0, 1)");
+        return invalid(
+            "gap_ratio",
+            format!("got {gap_ratio}; gap_ratio must be at least 0 and below 1"),
+        );
     }
     if !(sample_rate.is_finite() && sample_rate > 0.0) {
-        return invalid("sample_rate", "must be positive and finite");
+        return invalid(
+            "sample_rate",
+            format!("got {sample_rate}; the sample rate must be finite and above 0"),
+        );
     }
     let hop = (y.len() / n_bars).max(1);
     let peaks = block_peaks(y, hop);
@@ -454,12 +469,17 @@ pub fn plot_waveform_f0<F: AudioFloat>(
     }
     if hop_length == 0 || bins_per_octave == 0 {
         return invalid(
-            "hop_length",
-            "hop_length and bins_per_octave must be positive",
+            "hop_length/bins_per_octave",
+            format!(
+                "got hop_length {hop_length} and bins_per_octave {bins_per_octave}; both must be 1 or more"
+            ),
         );
     }
     if !(sample_rate.is_finite() && sample_rate > 0.0) {
-        return invalid("sample_rate", "must be positive and finite");
+        return invalid(
+            "sample_rate",
+            format!("got {sample_rate}; the sample rate must be finite and above 0"),
+        );
     }
     let peaks = block_peaks(y, hop_length);
     let largest = peaks

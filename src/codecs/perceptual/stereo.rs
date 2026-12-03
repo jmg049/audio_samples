@@ -42,7 +42,7 @@ use non_empty_slice::NonEmptyVec;
 use spectrograms::WindowType;
 
 use crate::traits::AudioTypeConversion;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample};
+use crate::{AudioSampleError, AudioSampleResult, AudioSamples, StandardSample};
 
 use super::codec::{AudioCodec, PerceptualCodec, PerceptualEncodedAudio, decode as mono_decode};
 use super::{BandLayout, PsychoacousticConfig};
@@ -277,13 +277,12 @@ impl AudioCodec for StereoPerceptualCodec {
         audio: &AudioSamples<T>,
     ) -> AudioSampleResult<Self::Encoded> {
         if audio.num_channels().get() != 2 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio",
-                format!(
-                    "StereoPerceptualCodec requires exactly 2 channels, got {}",
-                    audio.num_channels()
-                ),
-            )));
+            return Err(crate::LayoutError::channel_count_unsupported(
+                "StereoPerceptualCodec::encode",
+                crate::ChannelRequirement::Stereo,
+                audio.num_channels().get(),
+            )
+            .into());
         }
 
         let sample_rate = audio.sample_rate();

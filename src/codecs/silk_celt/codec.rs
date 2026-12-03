@@ -11,7 +11,7 @@ use spectrograms::WindowType;
 use crate::codecs::perceptual::codec::AudioCodec;
 use crate::codecs::perceptual::{BandLayout, PsychoacousticConfig};
 use crate::traits::AudioTypeConversion;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample};
+use crate::{AudioSampleError, AudioSampleResult, AudioSamples, StandardSample};
 
 use super::celt::{CeltEncodedFrame, celt_decode_frame, celt_encode_frame};
 use super::hybrid::{HybridEncodedFrame, hybrid_decode_frame, hybrid_encode_frame};
@@ -231,10 +231,12 @@ impl AudioCodec for SilkCeltCodec {
         audio: &AudioSamples<T>,
     ) -> AudioSampleResult<Self::Encoded> {
         if audio.num_channels().get() != 1 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio",
-                "SilkCeltCodec requires mono input; mix down or extract a channel first",
-            )));
+            return Err(crate::LayoutError::channel_count_unsupported(
+                "SilkCeltCodec::encode",
+                crate::ChannelRequirement::Mono,
+                audio.num_channels().get(),
+            )
+            .into());
         }
 
         let sample_rate = audio.sample_rate();

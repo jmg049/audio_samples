@@ -92,6 +92,12 @@ All notable changes to this project are documented here.
   - `StreamingResampler::process_chunk` returns `LayoutError::ChannelCountUnsupported`
     for a chunk with the wrong channel count (was `ParameterError::InvalidValue`).
   - `midi_to_note` returns `ParameterError::OutOfRange` for a note above 127.
+  - The codecs (`PerceptualCodec`, `StereoPerceptualCodec`, `SilkCeltCodec`,
+    `SilkCeltStereoCodec`) and the psychoacoustic analysis return
+    `LayoutError::ChannelCountUnsupported` for a wrong channel count, as does the
+    Lissajous plot (all were `ParameterError::InvalidValue`).
+  - Saving a spectrogram plot as an image without the `static-plots` feature names that
+    feature (it named `plotly_static`, which is not a feature of this crate).
 
 ### Fixed
 

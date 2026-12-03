@@ -202,7 +202,9 @@ impl PlotUtils for LissajousPlot {
                 return Err(crate::AudioSampleError::Parameter(
                     crate::ParameterError::InvalidValue {
                         parameter: "file_extension".to_string(),
-                        reason: format!("Unsupported file extension: {}", extension),
+                        reason: format!(
+                            "Unsupported file extension: {extension}. Supported: html, png, svg, jpeg, jpg, webp"
+                        ),
                     },
                 ));
             }
@@ -268,10 +270,12 @@ where
 {
     let n_channels = audio.num_channels().get();
     if n_channels != 2 {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "num_channels",
-            format!("Lissajous plot requires exactly 2 channels, got {n_channels}"),
-        )));
+        return Err(crate::LayoutError::channel_count_unsupported(
+            "Lissajous plot",
+            crate::ChannelRequirement::Stereo,
+            n_channels,
+        )
+        .into());
     }
 
     // Extract both channels as f64 samples. Multi-channel storage is shaped

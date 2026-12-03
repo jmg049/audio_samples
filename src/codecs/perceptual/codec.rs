@@ -380,10 +380,12 @@ impl AudioCodec for PerceptualCodec {
         }
 
         if audio.num_channels().get() != 1 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio",
-                "PerceptualCodec requires mono input; mix down or extract a channel first",
-            )));
+            return Err(crate::LayoutError::channel_count_unsupported(
+                "PerceptualCodec::encode",
+                crate::ChannelRequirement::Mono,
+                audio.num_channels().get(),
+            )
+            .into());
         }
 
         let sample_rate = audio.sample_rate();
