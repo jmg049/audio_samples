@@ -6,7 +6,7 @@ pub fn main() {
     std::process::exit(1);
 }
 #[cfg(all(feature = "iir-filtering", feature = "editing", feature = "statistics"))]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::AudioEditing;
     use std::time::Duration;
 
@@ -16,20 +16,20 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         AudioIirFiltering,
         types::{FilterResponse, IirFilterDesign},
     };
-    let sample_rate_hz = core::num::NonZeroU32::new(44_100).unwrap();
+    let sample_rate_hz = audio_samples::sample_rate!(44_100);
 
     // Two-tone signal so filtering is visible.
-    let low = sine_wave::<f64>(300.0, Duration::from_secs(1), sample_rate_hz, 0.7);
-    let high = sine_wave::<f64>(6_000.0, Duration::from_secs(1), sample_rate_hz, 0.3);
+    let low = sine_wave::<f64>(300.0, Duration::from_secs(1), sample_rate_hz, 0.7)?;
+    let high = sine_wave::<f64>(6_000.0, Duration::from_secs(1), sample_rate_hz, 0.3)?;
     let mut audio = audio_samples::AudioSamples::mix(
-        non_empty_slice::NonEmptySlice::from_slice(&[low, high]).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&[low, high]).ok_or("empty slice")?,
         None,
     )?;
     let rms_before = audio.rms();
     println!("Input: peak={:.4} rms={:.4}", audio.peak(), audio.rms());
 
     // Apply a Butterworth low-pass.
-    audio.butterworth_lowpass_in_place(core::num::NonZeroUsize::new(4).unwrap(), 1_000.0)?;
+    audio.butterworth_lowpass_in_place(audio_samples::nzu!(4), 1_000.0)?;
     println!("Low-pass: peak={:.4} rms={:.4}", audio.peak(), audio.rms());
     // The 6 kHz tone is far above the 1 kHz cutoff, so it must be attenuated.
     assert!(
@@ -40,8 +40,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     );
 
     // Frequency response of the design that was just applied.
-    let lowpass =
-        IirFilterDesign::butterworth_lowpass(core::num::NonZeroUsize::new(4).unwrap(), 1_000.0);
+    let lowpass = IirFilterDesign::butterworth_lowpass(audio_samples::nzu!(4), 1_000.0);
     let freqs: Vec<f64> = (0..10).map(|i| i as f64 * 500.0).collect();
     let (mag, _phase) = lowpass.frequency_response(&freqs, 44_100.0)?;
     println!("Response @ {:?} Hz => mag {:?}", freqs, mag);
@@ -57,7 +56,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     // Chebyshev example via full design.
     let design = IirFilterDesign::chebyshev_i(
         FilterResponse::HighPass,
-        core::num::NonZeroUsize::new(6).unwrap(),
+        audio_samples::nzu!(6),
         2000.0,
         1.0,
     );

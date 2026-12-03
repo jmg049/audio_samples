@@ -35,13 +35,18 @@ fn cmnd(x: &[f64], max_tau: usize) -> Vec<f64> {
     c
 }
 
-fn tone_440() -> AudioSamples<'static, f64> {
-    sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8)
+fn tone_440() -> Result<AudioSamples<'static, f64>> {
+    Ok(sine_wave::<f64>(
+        440.0,
+        Duration::from_millis(50),
+        sample_rate!(16000),
+        0.8,
+    )?)
 }
 
 /// r(tau) of the 440 Hz frame, with the lag the library picks.
 fn autocorrelation(figs: &mut Figures) -> Result {
-    let audio = tone_440();
+    let audio = tone_440()?;
     let x = audio.as_slice().ok_or("mono slice")?.to_vec();
     let n = x.len();
     let (min_tau, max_tau) = ((FS / 1000.0) as usize, (FS / 80.0) as usize);
@@ -85,7 +90,7 @@ fn autocorrelation(figs: &mut Figures) -> Result {
 /// CMND d'(tau) of the 440 Hz frame: threshold, first lag below it, the bottom
 /// of the dip and the interpolated period.
 fn yin(figs: &mut Figures) -> Result {
-    let audio = tone_440();
+    let audio = tone_440()?;
     let x = audio.as_slice().ok_or("mono slice")?.to_vec();
     let (min_tau, max_tau) = (16usize, 200usize);
     let c = cmnd(&x, max_tau);
@@ -235,7 +240,7 @@ fn track(figs: &mut Figures) -> Result {
         Duration::from_millis(500),
         sample_rate!(16000),
         0.8,
-    );
+    )?;
     let tr = glide.track_pitch(
         nzu!(512),
         nzu!(128),

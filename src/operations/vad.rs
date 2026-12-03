@@ -13,10 +13,11 @@
 //! use audio_samples::{AudioVoiceActivityDetection, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
 //! let config = VadConfig::energy_only();
-//! let mask = audio.voice_activity_mask(&config).unwrap();
+//! let mask = audio.voice_activity_mask(&config)?;
 //! assert!(mask.iter().any(|&v| v), "440 Hz sine should be detected as active");
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## How it works
@@ -192,11 +193,12 @@ where
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
     /// let config = VadConfig::energy_only();
-    /// let mask = audio.voice_activity_mask(&config).unwrap();
+    /// let mask = audio.voice_activity_mask(&config)?;
     /// // At least one frame of a 440 Hz sine should be classified as active.
     /// assert!(mask.iter().any(|&v| v));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn voice_activity_mask(&self, config: &VadConfig) -> AudioSampleResult<NonEmptyVec<bool>> {
@@ -330,12 +332,13 @@ where
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
-    /// let regions = audio.speech_regions(&VadConfig::energy_only()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
+    /// let regions = audio.speech_regions(&VadConfig::energy_only())?;
     /// // Every returned region must span at least one sample.
     /// for &(start, end) in &regions {
     ///     assert!(start < end);
     /// }
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn speech_regions(&self, config: &VadConfig) -> AudioSampleResult<Vec<(usize, usize)>> {
@@ -1041,7 +1044,8 @@ mod tests {
             Duration::from_secs_f64(n as f64 / sr.get() as f64),
             sr,
             0.5,
-        );
+        )
+        .unwrap();
 
         let cfg = VadConfig {
             energy_threshold_db: -35.0,

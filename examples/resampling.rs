@@ -3,8 +3,7 @@ use std::time::Duration;
 
 #[cfg(all(feature = "resampling", feature = "statistics", feature = "processing"))]
 use audio_samples::{
-    AudioProcessing, AudioSampleResult, AudioSamples, AudioStatistics,
-    operations::types::ResamplingQuality, sine_wave,
+    AudioProcessing, AudioSamples, AudioStatistics, operations::types::ResamplingQuality, sine_wave,
 };
 
 #[cfg(not(all(feature = "resampling", feature = "statistics", feature = "processing")))]
@@ -15,12 +14,12 @@ fn main() {
 
 #[cfg(all(feature = "resampling", feature = "statistics", feature = "processing"))]
 #[inline]
-pub fn main() -> AudioSampleResult<()> {
-    let src_sr = core::num::NonZeroU32::new(44_100).unwrap();
-    let dst_sr = core::num::NonZeroU32::new(16_000).unwrap();
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let src_sr = audio_samples::sample_rate!(44_100);
+    let dst_sr = audio_samples::sample_rate!(16_000);
 
     let audio: AudioSamples<'static, f64> =
-        sine_wave::<f64>(440.0, Duration::from_secs(1), src_sr, 0.8);
+        sine_wave::<f64>(440.0, Duration::from_secs(1), src_sr, 0.8)?;
     println!(
         "Input: sr={}Hz len={} peak={:.4}",
         audio.sample_rate().get(),

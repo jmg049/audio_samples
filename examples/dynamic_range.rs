@@ -5,7 +5,7 @@ pub fn main() {
 }
 
 #[cfg(all(feature = "dynamic-range", feature = "statistics"))]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::AudioStatistics;
     use audio_samples::operations::{
         AudioDynamicRange,
@@ -14,7 +14,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     use audio_samples::utils::generation::am_signal;
     use std::time::Duration;
 
-    let sample_rate_hz = core::num::NonZeroU32::new(44_100).unwrap();
+    let sample_rate_hz = audio_samples::sample_rate!(44_100);
 
     // AM signal: varying envelope makes compression/limiting visible.
     let mut audio = am_signal::<f64>(
@@ -24,14 +24,14 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         Duration::from_secs(2),
         sample_rate_hz,
         0.95,
-    );
+    )?;
     println!("Input: peak={:.4} rms={:.4}", audio.peak(), audio.rms());
 
     let config = CompressorConfig::vocal();
     let curve_input = [-40.0f64, -30.0, -20.0, -10.0, 0.0];
     let curve = audio.get_compression_curve(
         &config,
-        non_empty_slice::NonEmptySlice::from_slice(&curve_input).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&curve_input).ok_or("empty slice")?,
     )?;
     println!("Compressor curve (dB out): {:?}", curve);
 

@@ -1486,12 +1486,13 @@ where
     /// use audio_samples::{AudioSamples, AudioEditing, sample_rate};
     /// use ndarray::array;
     ///
-    /// // loud(2) - silence(4) - loud(2)  at 10 Hz
+    /// // loud(2) - silence(4)? - loud(2)  at 10 Hz
     /// let data = array![1.0f32, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(10)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(10))?;
     /// // Remove silence runs >= 0.3 s (3 samples at 10 Hz)
-    /// let trimmed = audio.trim_all_silence(-10.0, 0.3).unwrap();
+    /// let trimmed = audio.trim_all_silence(-10.0, 0.3)?;
     /// assert_eq!(trimmed.samples_per_channel().get(), 4);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn trim_all_silence(
         &self,
@@ -1977,7 +1978,7 @@ pub fn apply_random_gain_<T, R>(
 /// use std::time::Duration;
 ///
 /// // Generate a 440 Hz (A4) sine wave (at least 100ms for STFT)
-/// let mut audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+/// let mut audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
 ///
 /// // Shift up by one octave (12 semitones) with formant preservation
 /// apply_pitch_shift_(&mut audio, 12.0, true)?;
@@ -2883,7 +2884,8 @@ mod tests {
         use std::time::Duration;
 
         // Generate a 440 Hz sine wave
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5).unwrap();
         let original_len = audio.samples_per_channel().get();
 
         let mut shifted = audio.clone();
@@ -2910,7 +2912,8 @@ mod tests {
         use std::time::Duration;
 
         // Generate a 880 Hz sine wave
-        let audio = sine_wave::<f32>(880.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(880.0, Duration::from_millis(200), sample_rate!(44100), 0.5).unwrap();
         let original_len = audio.samples_per_channel().get();
 
         let mut shifted = audio.clone();
@@ -2931,7 +2934,8 @@ mod tests {
         use crate::sine_wave;
         use std::time::Duration;
 
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5).unwrap();
         let original_data: Vec<f32> = audio.as_slice().unwrap().to_vec();
 
         let mut shifted = audio.clone();
@@ -2956,9 +2960,9 @@ mod tests {
 
         // Generate two mono sine waves
         let left_data =
-            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5).unwrap();
         let right_data =
-            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5).unwrap();
 
         // Extract raw vectors
         let left_vec = NonEmptyVec::new(left_data.as_slice().unwrap().to_vec()).unwrap();
@@ -2998,7 +3002,8 @@ mod tests {
         use crate::sine_wave;
         use std::time::Duration;
 
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(150), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(150), sample_rate!(44100), 0.5).unwrap();
 
         let mut shifted = audio.clone();
         let result = super::apply_pitch_shift_(&mut shifted, 0.5, false); // Small shift
@@ -3012,7 +3017,8 @@ mod tests {
         use crate::sine_wave;
         use std::time::Duration;
 
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(150), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(150), sample_rate!(44100), 0.5).unwrap();
 
         let mut shifted = audio.clone();
         // Large shift (2 octaves up) may produce artifacts but shouldn't fail
@@ -3030,7 +3036,8 @@ mod tests {
         use crate::sine_wave;
         use std::time::Duration;
 
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(48000), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(48000), 0.5).unwrap();
         let original_sr = audio.sample_rate();
 
         let mut shifted = audio.clone();
@@ -3051,7 +3058,8 @@ mod tests {
         use std::time::Duration;
 
         // Very short audio (50ms) - edge case for STFT window size
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(50), sample_rate!(44100), 0.5).unwrap();
 
         let mut shifted = audio.clone();
         let result = super::apply_pitch_shift_(&mut shifted, 3.0, false);
@@ -3067,7 +3075,8 @@ mod tests {
         use std::time::Duration;
 
         // Generate a 440 Hz sine wave
-        let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+        let audio =
+            sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5).unwrap();
         let original_len = audio.samples_per_channel().get();
 
         let mut shifted = audio.clone();

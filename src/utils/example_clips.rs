@@ -16,7 +16,7 @@
 //! use audio_samples::utils::generation::{ExampleClip, example_clip};
 //! use std::time::Duration;
 //!
-//! let clip = example_clip::<f32>(ExampleClip::DrumLoop, Duration::from_secs(4), sample_rate!(22050));
+//! let clip = example_clip::<f32>(ExampleClip::DrumLoop, Duration::from_secs(4), sample_rate!(22050)).unwrap();
 //! assert_eq!(clip.sample_rate().get(), 22050);
 //! assert_eq!(clip.samples_per_channel().get(), 4 * 22050);
 //! assert_eq!(clip.num_channels().get(), 1);
@@ -146,6 +146,12 @@ impl ExampleClip {
 /// A mono [`AudioSamples`] buffer of `T` at `sample_rate`, with `duration * sample_rate` samples
 /// rounded down, and at least one sample.
 ///
+/// # Errors
+///
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or
+/// [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration` if
+/// the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -153,24 +159,24 @@ impl ExampleClip {
 /// use audio_samples::utils::generation::{ExampleClip, example_clip};
 /// use std::time::Duration;
 ///
-/// let speech = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000));
+/// let speech = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000)).unwrap();
 /// assert_eq!(speech.samples_per_channel().get(), 32000);
 ///
-/// let again = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000));
+/// let again = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000)).unwrap();
 /// assert_eq!(speech.as_slice(), again.as_slice());
 /// ```
-#[must_use]
 pub fn example_clip<T>(
     clip: ExampleClip,
     duration: Duration,
     sample_rate: NonZeroU32,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
     let sr = f64::from(sample_rate.get());
-    // At least one sample, like the generators, so the audio is never empty.
-    let n = ((duration.as_secs_f64() * sr) as usize).max(1);
+    // At least one sample, like the generators, so the audio is never empty. The clip is
+    // rendered in `f64` first, so the check is for `f64` samples.
+    let n = crate::utils::generation::frame_count::<f64>(duration, sample_rate, 1)?.get();
 
     let rendered = match clip {
         ExampleClip::Chords => render_chords(n, sr),
@@ -189,7 +195,7 @@ where
 
     let samples: Vec<T> = rendered.into_iter().map(ConvertTo::convert_to).collect();
     // safety: `n > 0` was checked above, so the array is non-empty
-    unsafe { AudioSamples::new_mono_unchecked(Array1::from_vec(samples), sample_rate) }
+    Ok(unsafe { AudioSamples::new_mono_unchecked(Array1::from_vec(samples), sample_rate) })
 }
 
 /// The F0 of [`ExampleClip::Speech`] and [`ExampleClip::NoisyRecording`] at a given time.
@@ -725,7 +731,7 @@ mod tests {
         let sr = NonZeroU32::new(16_000).unwrap();
         for clip in [ExampleClip::Chords, ExampleClip::Speech] {
             for duration in [Duration::ZERO, Duration::from_nanos(10)] {
-                let audio = example_clip::<f32>(clip, duration, sr);
+                let audio = example_clip::<f32>(clip, duration, sr).unwrap();
                 assert_eq!(audio.samples_per_channel().get(), 1, "{clip:?}");
                 assert!(audio.as_slice().unwrap()[0].is_finite(), "{clip:?}");
             }

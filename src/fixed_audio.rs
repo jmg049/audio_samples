@@ -215,10 +215,11 @@ impl<T: StandardSample, const N: usize> FixedSizeAudioSamples<T, N> {
     /// use std::time::Duration;
     /// use audio_samples::{FixedSizeAudioSamples, sample_rate, sine_wave};
     ///
-    /// let tone = sine_wave::<f32>(440.0, Duration::from_millis(1), sample_rate!(48000), 0.5);
+    /// let tone = sine_wave::<f32>(440.0, Duration::from_millis(1), sample_rate!(48000), 0.5)?;
     /// let mut block = FixedSizeAudioSamples::<f32, 48>::zeros(sample_rate!(48000));
-    /// block.copy_from(&tone).unwrap();
+    /// block.copy_from(&tone)?;
     /// assert_eq!(block[10], tone[10]);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     pub fn copy_from(&mut self, source: &AudioSamples<'_, T>) -> AudioSampleResult<()> {

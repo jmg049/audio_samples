@@ -11,14 +11,15 @@
 //! use std::time::Duration;
 //!
 //! // A 4th-order low-pass at 1 kHz keeps 200 Hz and removes 8 kHz.
-//! let low = sine_wave::<f32>(200.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
-//! let high = sine_wave::<f32>(8000.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+//! let low = sine_wave::<f32>(200.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
+//! let high = sine_wave::<f32>(8000.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
 //! let peak = |a: &[f32]| a[4410..].iter().fold(0.0f32, |m, x| m.max(x.abs()));
 //!
-//! let kept = low.butterworth_lowpass(nzu!(4), 1000.0).unwrap();
-//! let removed = high.butterworth_lowpass(nzu!(4), 1000.0).unwrap();
-//! assert!(peak(kept.as_slice().unwrap()) > 0.49);
-//! assert!(peak(removed.as_slice().unwrap()) < 0.001);
+//! let kept = low.butterworth_lowpass(nzu!(4), 1000.0)?;
+//! let removed = high.butterworth_lowpass(nzu!(4), 1000.0)?;
+//! assert!(peak(kept.as_slice().ok_or("audio is not contiguous")?) > 0.49);
+//! assert!(peak(removed.as_slice().ok_or("audio is not contiguous")?) < 0.001);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! The same design as a streaming filter, processing a buffer in blocks:

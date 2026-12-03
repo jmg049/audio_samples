@@ -80,26 +80,27 @@ use ndarray::array;
 use std::time::Duration;
 
 // The asymmetric mapping: -1 -> -32768, +1 -> 32767.
-let edge = AudioSamples::new_mono(array![-1.0f64, -0.5, 0.0, 0.5, 1.0], sample_rate!(16000)).unwrap();
+let edge = AudioSamples::new_mono(array![-1.0f64, -0.5, 0.0, 0.5, 1.0], sample_rate!(16000))?;
 let codes = edge.to_format::<i16>();
-assert_eq!(codes.as_slice().unwrap(), &[-32768, -16384, 0, 16384, 32767]);
+assert_eq!(codes.as_slice().ok_or("audio is not contiguous")?, &[-32768, -16384, 0, 16384, 32767]);
 
 let doc = topics::quantisation(16);
-assert_eq!(doc.quantity("Quantisation levels").unwrap().value, 65_536.0);
-assert_eq!(doc.quantity("Step size (negative half)").unwrap().value, 1.0 / 32768.0);
-assert!((doc.quantity("Step size (positive half)").unwrap().value - 1.0 / 32767.0).abs() < 1e-18);
+assert_eq!(doc.quantity("Quantisation levels").ok_or("missing quantity")?.value, 65_536.0);
+assert_eq!(doc.quantity("Step size (negative half)").ok_or("missing quantity")?.value, 1.0 / 32768.0);
+assert!((doc.quantity("Step size (positive half)").ok_or("missing quantity")?.value - 1.0 / 32767.0).abs() < 1e-18);
 
 // Full-scale 997 Hz sine at 48 kHz, 1 s, rounded to i16 and back.
 let fs = sample_rate!(48000);
-let x = sine_wave::<f64>(997.0, Duration::from_secs(1), fs, 1.0);
+let x = sine_wave::<f64>(997.0, Duration::from_secs(1), fs, 1.0)?;
 let back = x.to_format::<i16>().to_format::<f64>();
-let err: Vec<f64> = back.as_slice().unwrap().iter()
-    .zip(x.as_slice().unwrap()).map(|(q, v)| q - v).collect();
-let err = AudioSamples::new_mono(ndarray::Array1::from(err), fs).unwrap();
-let measured = snr(&x, &err).unwrap();
-let predicted = doc.quantity("SQNR (full-scale sine)").unwrap().value;
+let err: Vec<f64> = back.as_slice().ok_or("audio is not contiguous")?.iter()
+    .zip(x.as_slice().ok_or("audio is not contiguous")?).map(|(q, v)| q - v).collect();
+let err = AudioSamples::new_mono(ndarray::Array1::from(err), fs)?;
+let measured = snr(&x, &err)?;
+let predicted = doc.quantity("SQNR (full-scale sine)").ok_or("missing quantity")?.value;
 assert!((predicted - 98.09).abs() < 0.01);
 assert!((measured - predicted).abs() < 0.05); // measured: 98.10 dB
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The quiet case: a 997 Hz sine of amplitude 2.5 LSB at 16 kHz, rounded to
@@ -115,20 +116,21 @@ use std::time::Duration;
 let fs = sample_rate!(16000);
 let one_s = Duration::from_secs(1);
 let lsb = 1.0 / 32768.0;
-let x = sine_wave::<f64>(997.0, one_s, fs, 2.5 * lsb);
-let xs = x.as_slice().unwrap().to_vec();
+let x = sine_wave::<f64>(997.0, one_s, fs, 2.5 * lsb)?;
+let xs = x.as_slice().ok_or("audio is not contiguous")?.to_vec();
 
-let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(1));
-let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(2));
-let dither: Vec<f64> = u1.as_slice().unwrap().iter()
-    .zip(u2.as_slice().unwrap()).map(|(a, b)| a + b).collect();
+let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(1))?;
+let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(2))?;
+let dither: Vec<f64> = u1.as_slice().ok_or("audio is not contiguous")?.iter()
+    .zip(u2.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| a + b).collect();
 
-let to_i16_and_back = |v: Vec<f64>| -> Vec<f64> {
-    AudioSamples::new_mono(ndarray::Array1::from(v), fs).unwrap()
-        .to_format::<i16>().to_format::<f64>().as_slice().unwrap().to_vec()
+let to_i16_and_back = |v: Vec<f64>| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    let audio = AudioSamples::new_mono(ndarray::Array1::from(v), fs)?;
+    let round_trip = audio.to_format::<i16>().to_format::<f64>();
+    Ok(round_trip.as_slice().ok_or("audio is not contiguous")?.to_vec())
 };
-let plain = to_i16_and_back(xs.clone());
-let dith = to_i16_and_back(xs.iter().zip(&dither).map(|(a, d)| a + d).collect());
+let plain = to_i16_and_back(xs.clone())?;
+let dith = to_i16_and_back(xs.iter().zip(&dither).map(|(a, d)| a + d).collect())?;
 let e_plain: Vec<f64> = plain.iter().zip(&xs).map(|(y, v)| y - v).collect();
 let e_dith: Vec<f64> = dith.iter().zip(&xs).map(|(y, v)| y - v).collect();
 
@@ -139,14 +141,14 @@ assert!((power(&e_dith) / (lsb * lsb / 12.0) - 3.0).abs() < 0.1);
 assert!((power(&e_plain) / (lsb * lsb / 12.0) - 1.23).abs() < 0.01);
 
 // Distortion: the error's 3rd-harmonic bin (2991 Hz) against its mean bin power.
-let spur_db = |e: &[f64]| {
-    let a = AudioSamples::new_mono(ndarray::Array1::from(e.to_vec()), fs).unwrap();
-    let m = a.rfft(nzu!(16000)).unwrap().row(0).to_vec(); // 1 Hz bins
+let spur_db = |e: &[f64]| -> Result<f64, Box<dyn std::error::Error>> {
+    let a = AudioSamples::new_mono(ndarray::Array1::from(e.to_vec()), fs)?;
+    let m = a.rfft(nzu!(16000))?.row(0).to_vec(); // 1 Hz bins
     let mean = m.iter().map(|v| v * v).sum::<f64>() / m.len() as f64;
-    10.0 * (m[2991] * m[2991] / mean).log10()
+    Ok(10.0 * (m[2991] * m[2991] / mean).log10())
 };
-assert!(spur_db(&e_plain) > 30.0); // measured +31.9 dB: a clear harmonic
-assert!(spur_db(&e_dith) < 3.0);   // measured -4.5 dB: noise only
+assert!(spur_db(&e_plain)? > 30.0); // measured +31.9 dB: a clear harmonic
+assert!(spur_db(&e_dith)? < 3.0);   // measured -4.5 dB: noise only
 
 // Correlation between error and signal: -0.516 undithered, about 0 dithered.
 let corr = |e: &[f64]| {
@@ -155,6 +157,7 @@ let corr = |e: &[f64]| {
 };
 assert!(corr(&e_plain) < -0.5);
 assert!(corr(&e_dith).abs() < 0.03);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch02-staircase -->
@@ -183,13 +186,13 @@ fn requantise(x: f64, b: u32) -> f64 {
     if x < 0.0 { (x * half).round() / half } else { (x * (half - 1.0)).round() / (half - 1.0) }
 }
 
-let x = sine_wave::<f64>(997.0, Duration::from_secs(1), sample_rate!(48000), 1.0);
-let xs = x.as_slice().unwrap();
+let x = sine_wave::<f64>(997.0, Duration::from_secs(1), sample_rate!(48000), 1.0)?;
+let xs = x.as_slice().ok_or("audio is not contiguous")?;
 
 // Same as the crate, sample for sample (to the last bit, up to division rounding).
 let via_i16 = x.to_format::<i16>().to_format::<f64>();
 let via_u8 = x.to_format::<u8>().to_format::<f64>();
-for ((&v, &a), &b) in xs.iter().zip(via_i16.as_slice().unwrap()).zip(via_u8.as_slice().unwrap()) {
+for ((&v, &a), &b) in xs.iter().zip(via_i16.as_slice().ok_or("audio is not contiguous")?).zip(via_u8.as_slice().ok_or("audio is not contiguous")?) {
     assert!((a - requantise(v, 16)).abs() < 1e-15);
     assert!((b - requantise(v, 8)).abs() < 1e-15);
 }
@@ -213,6 +216,7 @@ assert!((eps - 3.05e-5).abs() < 1e-7);
 let noise_ratio = (1.0 + (1.0 + eps).powi(2)) / 2.0;
 assert!((noise_ratio - 1.0 - 3.05e-5).abs() < 1e-7);
 assert!(10.0 * noise_ratio.log10() < 1.4e-4); // about 0.0001 dB
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The asymmetric steps have a negligible effect: at 16 bits the positive-half step is larger
@@ -280,37 +284,38 @@ let fs = sample_rate!(48000);
 // 1. b >= (90 - 1.76) / 6.02 = 14.66, so 15 bits.
 let b = ((90.0 - 1.76) / 6.02f64).ceil() as u32;
 assert_eq!(b, 15);
-let x = sine_wave::<f64>(997.0, one_s, fs, 1.0);
-let xs = x.as_slice().unwrap();
+let x = sine_wave::<f64>(997.0, one_s, fs, 1.0)?;
+let xs = x.as_slice().ok_or("audio is not contiguous")?;
 let at = |b: u32| sqnr(xs, &xs.iter().map(|&v| requantise(v, b)).collect::<Vec<_>>());
 assert!(at(15) >= 90.0 && at(14) < 90.0);
 
 // 2. 98.09 - 20 = 78.09 dB.
-let quiet = sine_wave::<f64>(997.0, one_s, fs, 0.1);
+let quiet = sine_wave::<f64>(997.0, one_s, fs, 0.1)?;
 let back = quiet.to_format::<i16>().to_format::<f64>();
-let err: Vec<f64> = back.as_slice().unwrap().iter()
-    .zip(quiet.as_slice().unwrap()).map(|(q, v)| q - v).collect();
-let err = AudioSamples::new_mono(ndarray::Array1::from(err), fs).unwrap();
-let measured = snr(&quiet, &err).unwrap();
+let err: Vec<f64> = back.as_slice().ok_or("audio is not contiguous")?.iter()
+    .zip(quiet.as_slice().ok_or("audio is not contiguous")?).map(|(q, v)| q - v).collect();
+let err = AudioSamples::new_mono(ndarray::Array1::from(err), fs)?;
+let measured = snr(&quiet, &err)?;
 assert!((measured - 78.09).abs() < 0.1);
 // Its levels: -20 dBFS peak, -23.01 dBFS RMS (whole periods: 997 in 1 s).
-let q = quiet.as_slice().unwrap();
+let q = quiet.as_slice().ok_or("audio is not contiguous")?;
 let peak_db = 20.0 * q.iter().fold(0.0f64, |a, v| a.max(v.abs())).log10();
 let rms_db = 10.0 * (q.iter().map(|v| v * v).sum::<f64>() / q.len() as f64).log10();
 assert!((peak_db + 20.0).abs() < 0.01 && (rms_db + 23.01).abs() < 0.01);
 
 // 3. 10 log10(3) = 4.77 dB. One step at 8 bits is 1/128.
 let lsb = 1.0 / 128.0;
-let loud = sine_wave::<f64>(997.0, one_s, fs, 0.9);
-let ls = loud.as_slice().unwrap();
-let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(11));
-let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(12));
+let loud = sine_wave::<f64>(997.0, one_s, fs, 0.9)?;
+let ls = loud.as_slice().ok_or("audio is not contiguous")?;
+let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(11))?;
+let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(12))?;
 let plain: Vec<f64> = ls.iter().map(|&v| requantise(v, 8)).collect();
-let dith: Vec<f64> = ls.iter().zip(u1.as_slice().unwrap()).zip(u2.as_slice().unwrap())
+let dith: Vec<f64> = ls.iter().zip(u1.as_slice().ok_or("audio is not contiguous")?).zip(u2.as_slice().ok_or("audio is not contiguous")?)
     .map(|((&v, a), b)| requantise(v + a + b, 8)).collect();
 let penalty = sqnr(ls, &plain) - sqnr(ls, &dith);
 // Random dither over 48 000 samples: the noise power estimate is good to ~1 %.
 assert!((penalty - 10.0 * 3f64.log10()).abs() < 0.2);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

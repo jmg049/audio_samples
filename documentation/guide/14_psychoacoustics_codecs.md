@@ -208,31 +208,31 @@ SNR of the decoded signal:
 
 ```rust
 use audio_samples::codecs::{decode, encode};
-use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, sample_rate, sine_wave};
+use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, nzu, sample_rate, sine_wave};
 use spectrograms::WindowType;
-use std::num::NonZeroUsize;
 use std::time::Duration;
 
-let x = sine_wave::<f32>(1_000.0, Duration::from_millis(500), sample_rate!(44100), 0.5);
-let snr_db = |budget: u32| {
-    let n_bands = NonZeroUsize::new(24).unwrap();
-    let layout = BandLayout::bark(n_bands, 44_100.0, NonZeroUsize::new(1024).unwrap());
+let x = sine_wave::<f32>(1_000.0, Duration::from_millis(500), sample_rate!(44100), 0.5)?;
+let snr_db = |budget: u32| -> Result<f64, Box<dyn std::error::Error>> {
+    let n_bands = nzu!(24);
+    let layout = BandLayout::bark(n_bands, 44_100.0, nzu!(1024));
     let w = PsychoacousticConfig::uniform_weights(n_bands);
     let codec = PerceptualCodec::with_window_size(
         layout, PsychoacousticConfig::mpeg1(w.as_non_empty_slice()),
-        WindowType::Hanning, budget, 1, NonZeroUsize::new(2048).unwrap(),
+        WindowType::Hanning, budget, 1, nzu!(2048),
     );
-    let y = decode::<PerceptualCodec, f32>(encode(&x, codec).unwrap()).unwrap();
-    let (a, b) = (x.as_slice().unwrap(), y.as_slice().unwrap());
+    let y = decode::<PerceptualCodec, f32>(encode(&x, codec)?)?;
+    let (a, b) = (x.as_slice().ok_or("audio is not contiguous")?, y.as_slice().ok_or("audio is not contiguous")?);
     let s: f64 = a.iter().map(|&v| f64::from(v).powi(2)).sum();
     let e: f64 = a.iter().zip(b).map(|(&p, &q)| f64::from(p - q).powi(2)).sum();
-    10.0 * (s / e).log10()
+    Ok(10.0 * (s / e).log10())
 };
-let (low, high) = (snr_db(32_000), snr_db(128_000));
+let (low, high) = (snr_db(32_000)?, snr_db(128_000)?);
 // About 43 dB and 62 dB (1 dB tolerance: the figures depend on the bit allocator).
 assert!((low - 42.7).abs() < 1.0);
 assert!((high - 61.9).abs() < 1.0);
 assert!(high > low);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 SNR is *not* what the codec optimises: a perceptual codec aims to keep the

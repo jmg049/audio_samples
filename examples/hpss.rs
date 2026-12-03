@@ -11,7 +11,7 @@ fn main() {
 }
 
 #[cfg(all(feature = "decomposition", feature = "statistics", feature = "editing"))]
-fn main() -> audio_samples::AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     use non_empty_slice::NonEmptyVec;
     use std::time::Duration;
 
@@ -24,7 +24,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     println!("=========================================");
 
     // Audio parameters
-    let sample_rate = core::num::NonZeroU32::new(44100).unwrap();
+    let sample_rate = audio_samples::sample_rate!(44100);
     let duration = Duration::from_secs(3);
     let samples_per_channel = duration.as_secs_f64() * sample_rate.get() as f64;
 
@@ -38,7 +38,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     let harmonic_freq = 440.0; // A4
     let harmonic_amplitude = 0.6;
     let harmonic_signal =
-        sine_wave::<f32>(harmonic_freq, duration, sample_rate, harmonic_amplitude);
+        sine_wave::<f32>(harmonic_freq, duration, sample_rate, harmonic_amplitude)?;
 
     println!("  • Frequency: {} Hz", harmonic_freq);
     println!("  • Amplitude: {}", harmonic_amplitude);
@@ -53,11 +53,11 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     let mut impulses = Vec::new();
     let mut t = 0.5; // Start at 0.5 seconds
     while t < duration.as_secs_f64() - 0.1 {
-        let impulse_signal = impulse::<f32>(duration, sample_rate, impulse_amplitude, t);
+        let impulse_signal = impulse::<f32>(duration, sample_rate, impulse_amplitude, t)?;
         impulses.push(impulse_signal);
         t += impulse_interval;
     }
-    let impulses = NonEmptyVec::new(impulses).unwrap();
+    let impulses = NonEmptyVec::new(impulses)?;
     let percussive_signal = AudioSamples::mix(&impulses, None)?;
 
     println!("  • Interval: {} seconds", impulse_interval);
@@ -72,7 +72,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
 
     // Mix harmonic and percussive components
     println!("\nMixing components...");
-    let sources = NonEmptyVec::new(vec![harmonic_signal, percussive_signal]).unwrap();
+    let sources = NonEmptyVec::new(vec![harmonic_signal, percussive_signal])?;
     let mixed_signal = AudioSamples::mix(&sources, None)?;
 
     println!("  • Mixed RMS: {:.3}", mixed_signal.rms());
@@ -140,8 +140,8 @@ mod tests {
         let duration = Duration::from_millis(500);
 
         // Create simple test signals
-        let harmonic = sine_wave::<f32>(440.0, duration, sample_rate, 0.5);
-        let percussive = impulse::<f32>(duration, sample_rate, 0.5, 0.05);
+        let harmonic = sine_wave::<f32>(440.0, duration, sample_rate, 0.5).unwrap();
+        let percussive = impulse::<f32>(duration, sample_rate, 0.5, 0.05).unwrap();
 
         let sources = [harmonic, percussive];
         let sources = NonEmptySlice::from_slice(&sources).unwrap();

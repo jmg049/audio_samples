@@ -11,14 +11,15 @@
 //! use std::time::Duration;
 //!
 //! // A4 (440 Hz): the chroma peak is pitch class 9 (A, counting from C).
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-//! let chroma = audio.chroma_stft(&ChromaStftConfig::default()).unwrap();
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+//! let chroma = audio.chroma_stft(&ChromaStftConfig::default())?;
 //! assert_eq!(chroma.dim(), (1, 12, 22));
 //! assert_eq!(chroma[[0, 9, 10]], 1.0);
 //!
 //! // A pure A440 is in tune.
-//! let tuning = audio.estimate_tuning(&TuningConfig::default()).unwrap();
+//! let tuning = audio.estimate_tuning(&TuningConfig::default())?;
 //! assert!(tuning.abs() < 0.02);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! | Operation | On audio | On a spectrogram or values |
@@ -1852,10 +1853,11 @@ pub fn chroma_stft_from_spectrogram<F: AudioFloat>(
 /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(330.0, Duration::from_millis(250), sample_rate!(22050), 0.5);
-/// let (pitches, mags) = audio.piptrack(&PiptrackConfig::default()).unwrap();
+/// let audio = sine_wave::<f64>(330.0, Duration::from_millis(250), sample_rate!(22050), 0.5)?;
+/// let (pitches, mags) = audio.piptrack(&PiptrackConfig::default())?;
 /// assert_eq!(pitches.dim(), mags.dim());
 /// assert_eq!(pitches.dim(), (1, 1025, 11));
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 pub trait AudioTonal {
     /// The float type of the outputs and of the computation: the sample type's
@@ -1890,11 +1892,12 @@ pub trait AudioTonal {
     /// use std::time::Duration;
     ///
     /// // C4 = 261.63 Hz -> pitch class 0.
-    /// let audio = sine_wave::<f32>(261.63, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let chroma = audio.chroma_stft(&ChromaStftConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(261.63, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let chroma = audio.chroma_stft(&ChromaStftConfig::default())?;
     /// let frame = chroma.slice(ndarray::s![0, .., 10]);
-    /// let argmax = (0..12usize).max_by(|&a, &b| frame[a].total_cmp(&frame[b])).unwrap();
+    /// let argmax = (0..12usize).max_by(|&a, &b| frame[a].total_cmp(&frame[b])).ok_or("no pitch classes")?;
     /// assert_eq!(argmax, 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Precision
@@ -1927,11 +1930,12 @@ pub trait AudioTonal {
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let (pitches, _) = audio.piptrack(&PiptrackConfig::default()).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let (pitches, _) = audio.piptrack(&PiptrackConfig::default())?;
     /// // The strongest peak of a middle frame is within a few Hz of 440.
     /// let p = pitches.slice(ndarray::s![0, .., 10]).iter().copied().fold(0.0, f64::max);
     /// assert!((p - 440.0).abs() < 2.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[allow(clippy::type_complexity)] // (pitches, magnitudes)
     fn piptrack(
@@ -1966,9 +1970,10 @@ pub trait AudioTonal {
     /// use std::time::Duration;
     ///
     /// // 432 Hz "Verdi tuning" is about 32 cents flat of A440.
-    /// let audio = sine_wave::<f32>(432.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let t = audio.estimate_tuning(&TuningConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(432.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let t = audio.estimate_tuning(&TuningConfig::default())?;
     /// assert!((t + 0.32).abs() < 0.03);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn estimate_tuning(&self, config: &TuningConfig) -> AudioSampleResult<f64>;
 }

@@ -156,8 +156,31 @@ All notable changes to this project are documented here.
   `ParameterError::InvalidValue`. It panicked. Callers need to handle the `Result`.
 
 - `square_wave_bandlimited`, `sawtooth_wave_bandlimited` and `triangle_wave_bandlimited`
-  return silence at 0 Hz and at a non-finite frequency, and the inverted wave at a negative
-  frequency. At 0 Hz or below they never returned.
+  return silence at 0 Hz and the inverted wave at a negative frequency. At 0 Hz or below
+  they never returned.
+
+- Every signal generator returns `AudioSampleResult<AudioSamples>` and checks its
+  arguments once per call. Callers need to handle the `Result`. This is a breaking change.
+  The code in the API docs, the guide, the README, `examples/` and `benches/` handles it
+  with `?`, never `unwrap`.
+  The functions are `sine_wave`, `cosine_wave`, `square_wave`, `sawtooth_wave`,
+  `triangle_wave`, `square_wave_bandlimited`, `sawtooth_wave_bandlimited`,
+  `triangle_wave_bandlimited`, `chirp`, `fm_signal`, `am_signal`, `impulse`,
+  `compound_tone`, `silence`, `example_clip`, `white_noise`, `pink_noise`, `brown_noise`,
+  `exponential_bursts`, `stereo_sine_wave`, `stereo_chirp`, `stereo_silence` and
+  `multichannel_compound_tone`. The errors:
+  - `ParameterError::InvalidValue` for a NaN or infinite frequency, amplitude, modulation
+    index, step or `ToneComponent` field. These gave NaN samples.
+  - `ParameterError::OutOfRange` for an `impulse` position below 0 (it put the impulse at
+    sample 0), an `am_signal` modulation depth below 0 (-1 divided by zero), and an
+    `exponential_bursts` burst rate not above 0 or decay rate below 0.
+  - `ParameterError::OutOfRange` for a `duration` whose samples take more bytes than one
+    allocation can hold, and `ParameterError::InvalidValue` when the allocator cannot
+    reserve them. The sample count saturated, and allocating panicked or aborted.
+  `exponential_chirp` also rejects a NaN or infinite amplitude. `MonoSampleBuilder` keeps
+  its signatures: a generator method with bad arguments adds nothing, and `build` returns
+  the first such error. `example_clip` counts its samples in exact integer arithmetic,
+  like the other generators.
 
 ## 3.0.0
 

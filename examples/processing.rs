@@ -3,8 +3,7 @@ use std::time::Duration;
 
 #[cfg(feature = "processing")]
 use audio_samples::{
-    AudioProcessing, AudioSampleResult, AudioSamples, AudioStatistics, NormalizationConfig,
-    sine_wave,
+    AudioProcessing, AudioSamples, AudioStatistics, NormalizationConfig, sine_wave,
 };
 
 #[cfg(not(feature = "processing"))]
@@ -14,14 +13,14 @@ fn main() {
 
 #[cfg(feature = "processing")]
 #[inline]
-pub fn main() -> AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::{AudioEditing, sample_rate};
 
     let sample_rate_hz = sample_rate!(44100);
 
     // Start with a clean 440 Hz sine.
     let audio: AudioSamples<'static, f64> =
-        sine_wave(440.0, Duration::from_secs(1), sample_rate_hz, 0.8);
+        sine_wave(440.0, Duration::from_secs(1), sample_rate_hz, 0.8)?;
     println!("Input:  peak={:.4}  rms={:.4}", audio.peak(), audio.rms());
 
     // Demonstrate method chaining with the non-mutating variants (each borrows
@@ -58,13 +57,16 @@ pub fn main() -> AudioSampleResult<()> {
     // Windowing (Hann).
 
     let num_samples = audio.samples_per_channel().get() as usize;
-    let window = spectrograms::hanning_window(core::num::NonZeroUsize::new(num_samples).unwrap());
+    let window = spectrograms::hanning_window(
+        core::num::NonZeroUsize::new(num_samples).ok_or("audio has no samples")?,
+    );
     let audio = audio.apply_window_f64(&window)?;
     println!("Windowed: peak={:.4}  rms={:.4}", audio.peak(), audio.rms());
 
     // FIR filtering (moving average).
     let taps = vec![1.0 / 9.0; 9];
-    let audio = audio.apply_filter(non_empty_slice::NonEmptySlice::from_slice(&taps).unwrap())?;
+    let audio = audio
+        .apply_filter(non_empty_slice::NonEmptySlice::from_slice(&taps).ok_or("empty slice")?)?;
     println!(
         "Filtered (moving avg): len={}  peak={:.4}  rms={:.4}",
         audio.samples_per_channel(),
@@ -81,11 +83,11 @@ pub fn main() -> AudioSampleResult<()> {
     );
 
     // Simple IIR-ish (internal) filters based on cutoff frequency.
-    let lp = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate_hz, 0.6);
+    let lp = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate_hz, 0.6)?;
     // Add a higher tone so the low-pass effect is visible in stats.
-    let hi = sine_wave::<f64>(5_000.0, Duration::from_secs(1), sample_rate_hz, 0.2);
+    let hi = sine_wave::<f64>(5_000.0, Duration::from_secs(1), sample_rate_hz, 0.2)?;
     let mixed = AudioSamples::mix(
-        non_empty_slice::NonEmptySlice::from_slice(&[lp, hi]).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&[lp, hi]).ok_or("empty slice")?,
         None,
     )?;
 

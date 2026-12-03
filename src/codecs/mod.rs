@@ -17,24 +17,26 @@
 )]
 //!
 //! ```rust
+//! # use audio_samples::nzu;
 //! use audio_samples::codecs::{decode, encode};
 //! use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, sample_rate, sine_wave};
 //! use spectrograms::WindowType;
 //! use std::num::NonZeroUsize;
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
 //!
 //! // 24 Bark bands over 1024 MDCT bins, with the MPEG-1 masking model.
-//! let n_bands = NonZeroUsize::new(24).unwrap();
-//! let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+//! let n_bands = nzu!(24);
+//! let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 //! let weights = PsychoacousticConfig::uniform_weights(n_bands);
 //! let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 //!
 //! let codec = PerceptualCodec::new(layout, config, WindowType::Hanning, 128_000, 1);
-//! let encoded = encode(&audio, codec).unwrap();
-//! let decoded = decode::<PerceptualCodec, f32>(encoded).unwrap();
+//! let encoded = encode(&audio, codec)?;
+//! let decoded = decode::<PerceptualCodec, f32>(encoded)?;
 //! assert_eq!(decoded.samples_per_channel(), audio.samples_per_channel());
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 pub mod perceptual;

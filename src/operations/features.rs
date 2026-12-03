@@ -22,21 +22,22 @@
 //! };
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(1000.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+//! let audio = sine_wave::<f32>(1000.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 //!
 //! // One centroid per frame: (1, 1, 44). f32 audio gives f32 output.
-//! let centroid = audio.spectral_centroid_frames(&SpectralCentroidConfig::default()).unwrap();
+//! let centroid = audio.spectral_centroid_frames(&SpectralCentroidConfig::default())?;
 //! let _: &ndarray::Array3<f32> = &centroid;
 //! assert_eq!(centroid.dim(), (1, 1, 44));
 //! assert!((centroid[[0, 0, 20]] - 1000.0).abs() < 20.0);
 //!
 //! // Reuse one magnitude spectrogram for several features.
-//! let s = audio.spectrogram_matrix(&StftConfig::default(), 1.0).unwrap();
+//! let s = audio.spectrogram_matrix(&StftConfig::default(), 1.0)?;
 //! let freqs = fft_frequencies(2048, 22050.0);
 //! let rolloff = spectral_rolloff_from_spectrogram(
 //!     s.view(), &freqs, &SpectralRolloffConfig::default(),
-//! ).unwrap();
+//! )?;
 //! assert_eq!(rolloff.dim(), (1, 1, 44));
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! | Feature | On audio | On a spectrogram or array |
@@ -4004,10 +4005,11 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(2000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let c = x.spectral_centroid_frames(&SpectralCentroidConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(2000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let c = x.spectral_centroid_frames(&SpectralCentroidConfig::default())?;
     /// assert_eq!(c.dim(), (1, 1, 22));
     /// assert!((c[[0, 0, 10]] - 2000.0).abs() < 20.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectral_centroid_frames(
         &self,
@@ -4039,9 +4041,10 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(2000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let bw = x.spectral_bandwidth_frames(&SpectralBandwidthConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(2000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let bw = x.spectral_bandwidth_frames(&SpectralBandwidthConfig::default())?;
     /// assert!(bw[[0, 0, 10]] < 100.0); // a pure tone is narrow
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectral_bandwidth_frames(
         &self,
@@ -4073,9 +4076,10 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let r = x.spectral_rolloff_frames(&SpectralRolloffConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let r = x.spectral_rolloff_frames(&SpectralRolloffConfig::default())?;
     /// assert!((r[[0, 0, 10]] - 1000.0).abs() < 30.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectral_rolloff_frames(
         &self,
@@ -4107,9 +4111,10 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let f = x.spectral_flatness_frames(&SpectralFlatnessConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let f = x.spectral_flatness_frames(&SpectralFlatnessConfig::default())?;
     /// assert!(f[[0, 0, 10]] < 0.01); // tonal
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectral_flatness_frames(
         &self,
@@ -4142,9 +4147,10 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let c = x.spectral_contrast_frames(&SpectralContrastConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let c = x.spectral_contrast_frames(&SpectralContrastConfig::default())?;
     /// assert_eq!(c.dim(), (1, 7, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectral_contrast_frames(
         &self,
@@ -4175,9 +4181,10 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let p = x.poly_features(&PolyFeaturesConfig::new().with_order(2)).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let p = x.poly_features(&PolyFeaturesConfig::new().with_order(2))?;
     /// assert_eq!(p.dim(), (1, 3, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn poly_features(&self, config: &PolyFeaturesConfig) -> AudioSampleResult<Array3<Self::Float>>;
 
@@ -4211,10 +4218,11 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(22050), 1.0);
-    /// let r = x.rms_frames(&RmsConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(22050), 1.0)?;
+    /// let r = x.rms_frames(&RmsConfig::default())?;
     /// assert_eq!(r.dim(), (1, 1, 44));
     /// assert!((r[[0, 0, 20]] - 0.5f64.sqrt()).abs() < 1e-3);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn rms_frames(&self, config: &RmsConfig) -> AudioSampleResult<Array3<Self::Float>>;
 
@@ -4247,9 +4255,10 @@ pub trait AudioFeatures {
     /// use std::time::Duration;
     ///
     /// // 1 kHz at 22.05 kHz: 2 crossings per 22.05 samples.
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let z = x.zero_crossing_rate_frames(&ZeroCrossingRateConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let z = x.zero_crossing_rate_frames(&ZeroCrossingRateConfig::default())?;
     /// assert!((z[[0, 0, 20]] - 2000.0 / 22050.0).abs() < 2e-3);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn zero_crossing_rate_frames(
         &self,
@@ -4286,10 +4295,11 @@ pub trait AudioFeatures {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1001.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let r = x.reassigned_spectrogram(&ReassignedSpectrogramConfig::default()).unwrap();
+    /// let x = sine_wave::<f64>(1001.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let r = x.reassigned_spectrogram(&ReassignedSpectrogramConfig::default())?;
     /// // The bin nearest 1001 Hz (bin 93 = 1001.3 Hz) is reassigned to ~1001 Hz.
     /// assert!((r.freqs[[0, 93, 10]] - 1001.0).abs() < 1.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     ///
     /// # References

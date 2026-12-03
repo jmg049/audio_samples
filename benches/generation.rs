@@ -16,15 +16,16 @@ use std::time::Duration;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 use audio_samples::{
-    AudioSamples, ToneComponent, chirp, compound_tone, exponential_chirp, fm_signal,
-    sawtooth_wave_bandlimited, sine_wave, square_wave_bandlimited, triangle_wave_bandlimited,
+    AudioSampleResult, AudioSamples, ToneComponent, chirp, compound_tone, exponential_chirp,
+    fm_signal, sample_rate, sawtooth_wave_bandlimited, sine_wave, square_wave_bandlimited,
+    triangle_wave_bandlimited,
 };
 use non_empty_slice::NonEmptySlice;
 
 const SR: u32 = 44_100;
 
 fn sr() -> NonZeroU32 {
-    NonZeroU32::new(SR).unwrap()
+    sample_rate!(SR)
 }
 
 /// Durations exercised: 1s and 10s.
@@ -38,29 +39,32 @@ fn bench_simple(c: &mut Criterion) {
 
         g.bench_function(format!("sine_wave_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = sine_wave(440.0, dur, sr(), 0.8);
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    sine_wave(440.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
         });
 
         g.bench_function(format!("chirp_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = chirp(100.0, 8_000.0, dur, sr(), 0.8);
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    chirp(100.0, 8_000.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
         });
 
         g.bench_function(format!("exponential_chirp_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> =
-                    exponential_chirp(100.0, 8_000.0, dur, sr(), 0.8).unwrap();
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    exponential_chirp(100.0, 8_000.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
         });
 
         g.bench_function(format!("fm_signal_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = fm_signal(440.0, 110.0, 5.0, dur, sr(), 0.8);
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    fm_signal(440.0, 110.0, 5.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
         });
@@ -71,9 +75,13 @@ fn bench_simple(c: &mut Criterion) {
                 ToneComponent::new(880.0, 0.5),
                 ToneComponent::new(1320.0, 0.25),
             ];
-            let slice = NonEmptySlice::from_slice(&comps).unwrap();
+            let Some(slice) = NonEmptySlice::from_slice(&comps) else {
+                eprintln!("compound_tone bench: no tone components");
+                return;
+            };
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = compound_tone(slice, dur, sr());
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    compound_tone(slice, dur, sr());
                 std::hint::black_box(a)
             })
         });
@@ -90,14 +98,15 @@ fn bench_bandlimited(c: &mut Criterion) {
 
         g.bench_function(format!("square_bandlimited_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = square_wave_bandlimited(110.0, dur, sr(), 0.8);
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    square_wave_bandlimited(110.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
         });
 
         g.bench_function(format!("sawtooth_bandlimited_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> =
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
                     sawtooth_wave_bandlimited(110.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
@@ -105,7 +114,7 @@ fn bench_bandlimited(c: &mut Criterion) {
 
         g.bench_function(format!("triangle_bandlimited_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> =
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
                     triangle_wave_bandlimited(110.0, dur, sr(), 0.8);
                 std::hint::black_box(a)
             })
@@ -125,14 +134,16 @@ fn bench_noise(c: &mut Criterion) {
 
         g.bench_function(format!("white_noise_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = white_noise(dur, sr(), 0.5, Some(12345));
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    white_noise(dur, sr(), 0.5, Some(12345));
                 std::hint::black_box(a)
             })
         });
 
         g.bench_function(format!("pink_noise_{label}"), |b| {
             b.iter(|| {
-                let a: AudioSamples<'static, f32> = pink_noise(dur, sr(), 0.5, Some(12345));
+                let a: AudioSampleResult<AudioSamples<'static, f32>> =
+                    pink_noise(dur, sr(), 0.5, Some(12345));
                 std::hint::black_box(a)
             })
         });

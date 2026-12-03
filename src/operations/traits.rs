@@ -9,9 +9,10 @@
 //! use audio_samples::{sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(1000.0, Duration::from_millis(10), sample_rate!(48000), 0.5);
+//! let audio = sine_wave::<f32>(1000.0, Duration::from_millis(10), sample_rate!(48000), 0.5)?;
 //! assert!((audio.peak() - 0.5).abs() < 1e-6);
 //! # }
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! The [task table](crate#where-to-find-things) says which trait covers a task, and
@@ -502,9 +503,10 @@ where
     /// use std::time::Duration;
     ///
     /// // 100 ms at 44.1 kHz: bin spacing fs/N = 10 Hz, so 440 Hz lies on bin 44.
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
-    /// let centroid = audio.spectral_centroid(ChannelReduction::Error).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+    /// let centroid = audio.spectral_centroid(ChannelReduction::Error)?;
     /// assert!((centroid - 440.0).abs() < 1.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "transforms")]
     fn spectral_centroid(
@@ -600,10 +602,11 @@ where
     /// use audio_samples::operations::types::ChannelReduction;
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     /// // All the power is in the 440 Hz bin, so 85 % is reached there.
-    /// let rolloff = audio.spectral_rolloff(0.85, ChannelReduction::Error).unwrap();
+    /// let rolloff = audio.spectral_rolloff(0.85, ChannelReduction::Error)?;
     /// assert!((rolloff - 440.0).abs() < 1e-6);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "transforms")]
     fn spectral_rolloff(
@@ -871,10 +874,11 @@ where
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
     /// let config = VadConfig::energy_only();
-    /// let mask = audio.voice_activity_mask(&config).unwrap();
+    /// let mask = audio.voice_activity_mask(&config)?;
     /// assert!(mask.iter().any(|&v| v));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn voice_activity_mask(&self, config: &VadConfig) -> AudioSampleResult<NonEmptyVec<bool>>;
 
@@ -910,11 +914,12 @@ where
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5);
-    /// let regions = audio.speech_regions(&VadConfig::energy_only()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.5)?;
+    /// let regions = audio.speech_regions(&VadConfig::energy_only())?;
     /// for &(start, end) in &regions {
     ///     assert!(start < end);
     /// }
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn speech_regions(&self, config: &VadConfig) -> AudioSampleResult<Vec<(usize, usize)>>;
 }
@@ -2176,9 +2181,10 @@ where
     /// use std::time::Duration;
     ///
     /// // Use a short signal so n_fft (1024) is larger than the signal length.
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.8);
-    /// let mag = audio.rfft(nzu!(1024)).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.8)?;
+    /// let mag = audio.rfft(nzu!(1024))?;
     /// assert_eq!(mag.nrows(), 1); // one row per channel
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     ///
     /// [`fft`]: Self::fft
@@ -2222,10 +2228,11 @@ where
     /// use spectrograms::{StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let params = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let result = audio.stft(&params).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let params = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let result = audio.stft(&params)?;
     /// assert!(result.data.nrows() > 0); // frequency bins
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn stft(&self, params: &StftParams) -> AudioSampleResult<StftResult>;
 
@@ -2259,11 +2266,12 @@ where
     /// use spectrograms::{StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let params = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let stft_result = audio.stft(&params).unwrap();
-    /// let reconstructed = AudioSamples::<f64>::istft(stft_result).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let params = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let stft_result = audio.stft(&params)?;
+    /// let reconstructed = AudioSamples::<f64>::istft(stft_result)?;
     /// assert!(reconstructed.samples_per_channel().get() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn istft(stft: StftResult) -> AudioSampleResult<AudioSamples<'static, Self::Sample>>;
 
@@ -2295,11 +2303,12 @@ where
     /// use spectrograms::{Magnitude, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let spect = audio.linear_spectrogram::<Magnitude>(&params, None).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let spect = audio.linear_spectrogram::<Magnitude>(&params, None)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn linear_spectrogram<AmpScale>(
         &self,
@@ -2320,11 +2329,12 @@ where
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let spect = audio.linear_magnitude_spectrogram(&params).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let spect = audio.linear_magnitude_spectrogram(&params)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn linear_magnitude_spectrogram(
@@ -2345,11 +2355,12 @@ where
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let spect = audio.linear_power_spectrogram(&params).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let spect = audio.linear_power_spectrogram(&params)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn linear_power_spectrogram(
@@ -2373,12 +2384,13 @@ where
     /// use spectrograms::{LogParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let db = LogParams::new(-80.0).unwrap();
-    /// let spect = audio.linear_db_spectrogram(&params, &db).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let db = LogParams::new(-80.0)?;
+    /// let spect = audio.linear_db_spectrogram(&params, &db)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn linear_db_spectrogram(
@@ -2415,12 +2427,13 @@ where
     /// use spectrograms::{LogHzParams, Magnitude, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.log_frequency_spectrogram::<Magnitude>(&params, &loghz, None).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0)?;
+    /// let spect = audio.log_frequency_spectrogram::<Magnitude>(&params, &loghz, None)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn log_frequency_spectrogram<AmpScale>(
         &self,
@@ -2442,12 +2455,13 @@ where
     /// use spectrograms::{LogHzParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.loghz_power_spectrogram(&params, &loghz).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0)?;
+    /// let spect = audio.loghz_power_spectrogram(&params, &loghz)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn loghz_power_spectrogram(
@@ -2469,12 +2483,13 @@ where
     /// use spectrograms::{LogHzParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.loghz_magnitude_spectrogram(&params, &loghz).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0)?;
+    /// let spect = audio.loghz_magnitude_spectrogram(&params, &loghz)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn loghz_magnitude_spectrogram(
@@ -2499,13 +2514,14 @@ where
     /// use spectrograms::{LogHzParams, LogParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0).unwrap();
-    /// let db = LogParams::new(-80.0).unwrap();
-    /// let spect = audio.loghz_db_spectrogram(&params, &loghz, &db).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let loghz = LogHzParams::new(nzu!(64), 80.0, 8_000.0)?;
+    /// let db = LogParams::new(-80.0)?;
+    /// let spect = audio.loghz_db_spectrogram(&params, &loghz, &db)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn loghz_db_spectrogram(
@@ -2563,12 +2579,13 @@ where
     /// use spectrograms::{Magnitude, MelParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0).unwrap();
-    /// let spect = audio.mel_spectrogram::<Magnitude>(&params, &mel, None).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0)?;
+    /// let spect = audio.mel_spectrogram::<Magnitude>(&params, &mel, None)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn mel_spectrogram<AmpScale>(
         &self,
@@ -2590,12 +2607,13 @@ where
     /// use spectrograms::{MelParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0).unwrap();
-    /// let spect = audio.mel_mag_spectrogram(&params, &mel).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0)?;
+    /// let spect = audio.mel_mag_spectrogram(&params, &mel)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn mel_mag_spectrogram(
@@ -2620,13 +2638,14 @@ where
     /// use spectrograms::{LogParams, MelParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0).unwrap();
-    /// let db = LogParams::new(-80.0).unwrap();
-    /// let spect = audio.mel_db_spectrogram(&params, &mel, &db).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0)?;
+    /// let db = LogParams::new(-80.0)?;
+    /// let spect = audio.mel_db_spectrogram(&params, &mel, &db)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn mel_db_spectrogram(
@@ -2649,12 +2668,13 @@ where
     /// use spectrograms::{MelParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0).unwrap();
-    /// let spect = audio.mel_power_spectrogram(&params, &mel).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let mel = MelParams::new(nzu!(40), 0.0, 8_000.0)?;
+    /// let spect = audio.mel_power_spectrogram(&params, &mel)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn mel_power_spectrogram(
@@ -2707,11 +2727,12 @@ where
     /// use spectrograms::{MfccParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
     /// let mfcc_params = MfccParams::speech_standard();
-    /// let result = audio.mfcc(&stft, nzu!(40), &mfcc_params).unwrap();
+    /// let result = audio.mfcc(&stft, nzu!(40), &mfcc_params)?;
     /// assert!(result.data.nrows() > 0); // MFCC coefficients
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn mfcc(
         &self,
@@ -2746,11 +2767,12 @@ where
     /// use spectrograms::{ChromaParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
     /// let chroma_params = ChromaParams::music_standard();
-    /// let result = audio.chromagram(&stft, &chroma_params).unwrap();
+    /// let result = audio.chromagram(&stft, &chroma_params)?;
     /// assert_eq!(result.data.nrows(), 12); // twelve pitch classes (C through B)
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn chromagram(
         &self,
@@ -2798,10 +2820,11 @@ where
     /// use audio_samples::{AudioSamples, AudioTransforms, nzu, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let psd = audio.power_spectral_density(nzu!(1024), 0.5).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let psd = audio.power_spectral_density(nzu!(1024), 0.5)?;
     /// assert_eq!(psd.frequencies().len(), psd.density().len());
     /// assert!(!psd.frequencies().is_empty());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn power_spectral_density(
         &self,
@@ -2845,12 +2868,13 @@ where
     /// use spectrograms::{GammatoneParams, Magnitude, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.gammatone_spectrogram::<Magnitude>(&params, &gammatone, None).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0)?;
+    /// let spect = audio.gammatone_spectrogram::<Magnitude>(&params, &gammatone, None)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn gammatone_spectrogram<AmpScale>(
         &self,
@@ -2872,12 +2896,13 @@ where
     /// use spectrograms::{GammatoneParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.gammatone_magnitude_spectrogram(&params, &gammatone).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0)?;
+    /// let spect = audio.gammatone_magnitude_spectrogram(&params, &gammatone)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn gammatone_magnitude_spectrogram(
@@ -2899,12 +2924,13 @@ where
     /// use spectrograms::{GammatoneParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0).unwrap();
-    /// let spect = audio.gammatone_power_spectrogram(&params, &gammatone).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0)?;
+    /// let spect = audio.gammatone_power_spectrogram(&params, &gammatone)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn gammatone_power_spectrogram(
@@ -2929,13 +2955,14 @@ where
     /// use spectrograms::{GammatoneParams, LogParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0).unwrap();
-    /// let db = LogParams::new(-80.0).unwrap();
-    /// let spect = audio.gammatone_db_spectrogram(&params, &gammatone, &db).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let gammatone = GammatoneParams::new(nzu!(32), 80.0, 8_000.0)?;
+    /// let db = LogParams::new(-80.0)?;
+    /// let spect = audio.gammatone_db_spectrogram(&params, &gammatone, &db)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn gammatone_db_spectrogram(
@@ -2987,11 +3014,12 @@ where
     /// use spectrograms::CqtParams;
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
     /// // 12 bins per octave, 7 octaves, starting at 32.7 Hz (C1)
-    /// let cqt_params = CqtParams::new(nzu!(12), nzu!(7), 32.7).unwrap();
-    /// let result = audio.constant_q_transform(&cqt_params, nzu!(256)).unwrap();
+    /// let cqt_params = CqtParams::new(nzu!(12), nzu!(7), 32.7)?;
+    /// let result = audio.constant_q_transform(&cqt_params, nzu!(256))?;
     /// assert!(result.data.nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn constant_q_transform(
         &self,
@@ -3025,12 +3053,13 @@ where
     /// use spectrograms::{CqtParams, Magnitude, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7).unwrap();
-    /// let spect = audio.cqt_spectrogram::<Magnitude>(&params, &cqt, None).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7)?;
+    /// let spect = audio.cqt_spectrogram::<Magnitude>(&params, &cqt, None)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn cqt_spectrogram<AmpScale>(
         &self,
@@ -3052,12 +3081,13 @@ where
     /// use spectrograms::{CqtParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7).unwrap();
-    /// let spect = audio.cqt_magnitude_spectrogram(&params, &cqt).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7)?;
+    /// let spect = audio.cqt_magnitude_spectrogram(&params, &cqt)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn cqt_magnitude_spectrogram(
@@ -3079,12 +3109,13 @@ where
     /// use spectrograms::{CqtParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7).unwrap();
-    /// let spect = audio.cqt_power_spectrogram(&params, &cqt).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7)?;
+    /// let spect = audio.cqt_power_spectrogram(&params, &cqt)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn cqt_power_spectrogram(
@@ -3109,13 +3140,14 @@ where
     /// use spectrograms::{CqtParams, LogParams, SpectrogramParams, StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8);
-    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7).unwrap();
-    /// let db = LogParams::new(-80.0).unwrap();
-    /// let spect = audio.cqt_db_spectrogram(&params, &cqt, &db).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.8)?;
+    /// let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let cqt = CqtParams::new(nzu!(12), nzu!(7), 32.7)?;
+    /// let db = LogParams::new(-80.0)?;
+    /// let spect = audio.cqt_db_spectrogram(&params, &cqt, &db)?;
     /// assert!(spect.data().nrows() > 0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn cqt_db_spectrogram(
@@ -3149,10 +3181,11 @@ where
     /// use std::time::Duration;
     ///
     /// // Use a short signal so n_fft (1024) is larger than the signal length.
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.8);
-    /// let spectrum = audio.fft(nzu!(1024)).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.8)?;
+    /// let spectrum = audio.fft(nzu!(1024))?;
     /// let (mag, phase) = AudioSamples::<f64>::magphase(&spectrum, None);
     /// assert_eq!(mag.shape(), phase.shape());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     #[must_use]
@@ -3271,11 +3304,12 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
-    /// let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0).unwrap();
+    /// let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0)?;
     /// assert!(pitch.is_some());
-    /// assert!((pitch.unwrap() - hz).abs() < 1.0);
+    /// assert!((pitch.ok_or("no pitch found")? - hz).abs() < 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn detect_pitch_yin(
         &self,
@@ -3318,11 +3352,12 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 220.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
-    /// let pitch = audio.detect_pitch_autocorr(80.0, 1000.0).unwrap();
+    /// let pitch = audio.detect_pitch_autocorr(80.0, 1000.0)?;
     /// assert!(pitch.is_some());
-    /// assert!((pitch.unwrap() - hz).abs() < 15.0);
+    /// assert!((pitch.ok_or("no pitch found")? - hz).abs() < 15.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn detect_pitch_autocorr(
         &self,
@@ -3372,6 +3407,7 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::operations::types::PitchDetectionMethod;
@@ -3379,19 +3415,20 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0)?;
     ///
     /// let track = audio.track_pitch(
-    ///     NonZeroUsize::new(2048).unwrap(),
-    ///     NonZeroUsize::new(512).unwrap(),
+    ///     nzu!(2048),
+    ///     nzu!(512),
     ///     PitchDetectionMethod::Yin,
     ///     0.1,
     ///     80.0,
     ///     1000.0,
-    /// ).unwrap();
+    /// )?;
     ///
     /// assert!(!track.is_empty());
-    /// assert!((track.mean_pitch().unwrap() - hz).abs() < 1.0);
+    /// assert!((track.mean_pitch().ok_or("no voiced frames")? - hz).abs() < 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn track_pitch(
         &self,
@@ -3438,19 +3475,20 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
     /// let hnr = audio
-    ///     .harmonic_to_noise_ratio(hz, NonZeroUsize::new(5).unwrap(), None, None)
-    ///     .unwrap();
+    ///     .harmonic_to_noise_ratio(hz, nzu!(5), None, None)?;
     /// // Finite, not infinite: window leakage is partly counted as noise.
     /// assert!(hnr > 0.0 && hnr.is_finite(), "got {hnr:.1} dB");
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn harmonic_to_noise_ratio(
         &self,
@@ -3489,18 +3527,19 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sawtooth_wave};
     /// use std::time::Duration;
     ///
     /// let hz = 220.0f64;
-    /// let audio = sawtooth_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0);
+    /// let audio = sawtooth_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0)?;
     ///
     /// let harmonics = audio
-    ///     .harmonic_analysis(hz, NonZeroUsize::new(5).unwrap(), 0.1, None, None)
-    ///     .unwrap();
+    ///     .harmonic_analysis(hz, nzu!(5), 0.1, None, None)?;
     /// assert_eq!(harmonics.len(), 5);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn harmonic_analysis(
         &self,
@@ -3540,21 +3579,23 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sine_wave};
     /// use spectrograms::{StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// # let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0);
+    /// # let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0)?;
     /// let params = StftParams::new(
-    ///     NonZeroUsize::new(2048).unwrap(),
-    ///     NonZeroUsize::new(512).unwrap(),
+    ///     nzu!(2048),
+    ///     nzu!(512),
     ///     WindowType::Hanning,
     ///     true,
-    /// ).unwrap();
-    /// let key = audio.estimate_key(&params).unwrap();
+    /// )?;
+    /// let key = audio.estimate_key(&params)?;
     /// assert!((0.0..=1.0).contains(&key.confidence));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn estimate_key(&self, stft_params: &StftParams) -> AudioSampleResult<crate::Key>;
 }
@@ -3679,6 +3720,7 @@ where
     ///
     /// # Examples
     /// ```
+    /// # use audio_samples::nzu;
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use audio_samples::operations::traits::AudioIirFiltering;
     /// use audio_samples::operations::types::IirFilterDesign;
@@ -3686,12 +3728,13 @@ where
     /// use std::time::Duration;
     ///
     /// // A 100 Hz tone well inside the passband comes back with no delay.
-    /// let tone = sine_wave::<f64>(100.0, Duration::from_millis(200), sample_rate!(48000), 0.5);
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 5000.0);
-    /// let out = tone.filtfilt(&design).unwrap();
+    /// let tone = sine_wave::<f64>(100.0, Duration::from_millis(200), sample_rate!(48000), 0.5)?;
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 5000.0);
+    /// let out = tone.filtfilt(&design)?;
     /// for i in 0..tone.samples_per_channel().get() {
     ///     assert!((out[i] - tone[i]).abs() < 1e-3);
     /// }
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn filtfilt_in_place(&mut self, design: &IirFilterDesign) -> AudioSampleResult<()>;
 
@@ -5649,12 +5692,13 @@ where
     /// use audio_samples::{AudioSamples, AudioEditing, sample_rate};
     /// use ndarray::array;
     ///
-    /// // loud(2) - silence(4) - loud(2) at 10 Hz
+    /// // loud(2) - silence(4)? - loud(2) at 10 Hz
     /// let data = array![1.0f32, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(10)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(10))?;
     /// // Remove silence runs >= 0.3 s (3 samples at 10 Hz)
-    /// let trimmed = audio.trim_all_silence(-10.0, 0.3).unwrap();
+    /// let trimmed = audio.trim_all_silence(-10.0, 0.3)?;
     /// assert_eq!(trimmed.samples_per_channel().get(), 4);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn trim_all_silence(
         &self,
@@ -6326,11 +6370,12 @@ where
     /// use audio_samples::operations::traits::AudioDecomposition;
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0)?;
     /// let config = HpssConfig::musical();
-    /// let (harmonic, percussive) = audio.hpss(&config).unwrap();
+    /// let (harmonic, percussive) = audio.hpss(&config)?;
     /// assert_eq!(harmonic.sample_rate(), audio.sample_rate());
     /// assert_eq!(percussive.sample_rate(), audio.sample_rate());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[allow(clippy::type_complexity)]
     fn hpss(

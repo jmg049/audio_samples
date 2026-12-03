@@ -12,12 +12,13 @@
 //! use std::time::Duration;
 //!
 //! let hz = 440.0f64;
-//! let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+//! let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
 //!
 //! // Search 80-1000 Hz: lags 44..=551 samples, so N = 4410 > 2 · 551.
-//! let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0).unwrap().unwrap();
+//! let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0)?.ok_or("no pitch found")?;
 //! // Parabolic interpolation gives sub-sample periods: well within 1 Hz here.
 //! assert!((pitch - hz).abs() < 1.0, "detected {pitch:.2} Hz, expected {hz} Hz");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Concepts
@@ -311,11 +312,12 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
-    /// let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0).unwrap();
+    /// let pitch = audio.detect_pitch_yin(0.1, 80.0, 1000.0)?;
     /// assert!(pitch.is_some());
-    /// assert!((pitch.unwrap() - hz).abs() < 1.0);
+    /// assert!((pitch.ok_or("no pitch found")? - hz).abs() < 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn detect_pitch_yin(
@@ -410,11 +412,12 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 220.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
-    /// let pitch = audio.detect_pitch_autocorr(80.0, 1000.0).unwrap();
+    /// let pitch = audio.detect_pitch_autocorr(80.0, 1000.0)?;
     /// assert!(pitch.is_some());
-    /// assert!((pitch.unwrap() - hz).abs() < 15.0);
+    /// assert!((pitch.ok_or("no pitch found")? - hz).abs() < 15.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn detect_pitch_autocorr(
@@ -511,6 +514,7 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::operations::types::PitchDetectionMethod;
@@ -518,20 +522,21 @@ where
     /// use std::time::Duration;
     ///
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0)?;
     ///
     /// let track = audio.track_pitch(
-    ///     NonZeroUsize::new(2048).unwrap(),
-    ///     NonZeroUsize::new(512).unwrap(),
+    ///     nzu!(2048),
+    ///     nzu!(512),
     ///     PitchDetectionMethod::Yin,
     ///     0.1,
     ///     80.0,
     ///     1000.0,
-    /// ).unwrap();
+    /// )?;
     ///
     /// assert!(!track.is_empty());
-    /// let avg = track.mean_pitch().unwrap();
+    /// let avg = track.mean_pitch().ok_or("no voiced frames")?;
     /// assert!((avg - hz).abs() < 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn track_pitch(
@@ -745,6 +750,7 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sine_wave};
@@ -753,12 +759,12 @@ where
     /// // A pure sine: the result is finite, not infinite, because window
     /// // leakage around 440 Hz is partly counted as noise.
     /// let hz = 440.0f64;
-    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f32>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     ///
     /// let hnr = audio
-    ///     .harmonic_to_noise_ratio(hz, NonZeroUsize::new(5).unwrap(), None, None)
-    ///     .unwrap();
+    ///     .harmonic_to_noise_ratio(hz, nzu!(5), None, None)?;
     /// assert!(hnr > 0.0, "pure sine should have positive HNR, got {hnr:.1} dB");
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn harmonic_to_noise_ratio(
@@ -860,6 +866,7 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sawtooth_wave};
@@ -867,13 +874,13 @@ where
     ///
     /// // Sawtooth wave at 220 Hz - rich in harmonics.
     /// let hz = 220.0f64;
-    /// let audio = sawtooth_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0);
+    /// let audio = sawtooth_wave::<f32>(hz, Duration::from_millis(500), sample_rate!(44100), 1.0)?;
     ///
     /// let harmonics = audio
-    ///     .harmonic_analysis(hz, NonZeroUsize::new(5).unwrap(), 0.1, None, None)
-    ///     .unwrap();
+    ///     .harmonic_analysis(hz, nzu!(5), 0.1, None, None)?;
     /// assert_eq!(harmonics.len(), 5);
     /// assert!((harmonics[0] - 1.0).abs() < 0.1, "fundamental should be normalised to 1.0");
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn harmonic_analysis(
@@ -990,21 +997,23 @@ where
     /// # Example
     ///
     /// ```
+    /// # use audio_samples::nzu;
     /// use std::num::NonZeroUsize;
     /// use audio_samples::operations::traits::AudioPitchAnalysis;
     /// use audio_samples::{sample_rate, sine_wave};
     /// use spectrograms::{StftParams, WindowType};
     /// use std::time::Duration;
     ///
-    /// # let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0);
+    /// # let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0)?;
     /// let params = StftParams::new(
-    ///     NonZeroUsize::new(2048).unwrap(),
-    ///     NonZeroUsize::new(512).unwrap(),
+    ///     nzu!(2048),
+    ///     nzu!(512),
     ///     WindowType::Hanning,
     ///     true,
-    /// ).unwrap();
-    /// let key = audio.estimate_key(&params).unwrap();
+    /// )?;
+    /// let key = audio.estimate_key(&params)?;
     /// assert!((0.0..=1.0).contains(&key.confidence));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[inline]
     fn estimate_key(&self, stft_params: &StftParams) -> AudioSampleResult<Key> {
@@ -1203,9 +1212,9 @@ fn calculate_correlation(chroma: &[f64], profile: &[f64], tonic: usize) -> f64 {
 ///
 /// let sr = 44100.0f64;
 /// let hz = 440.0f64;
-/// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
-/// let data = audio.as_slice().unwrap();
-/// let samples = NonEmptySlice::from_slice(data).unwrap();
+/// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+/// let data = audio.as_slice().ok_or("audio is not contiguous")?;
+/// let samples = NonEmptySlice::from_slice(data).ok_or("no samples")?;
 ///
 /// let min_tau = (sr / 1000.0) as usize; // 44 samples → 1000 Hz upper bound
 /// let max_tau = (sr / 80.0) as usize;   // 551 samples → 80 Hz lower bound
@@ -1218,6 +1227,7 @@ fn calculate_correlation(chroma: &[f64], profile: &[f64], tonic: usize) -> f64 {
 ///     let detected_hz = sr / t;
 ///     assert!((detected_hz - hz).abs() < 1.0);
 /// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 #[must_use]
@@ -1320,8 +1330,8 @@ pub fn yin_pitch_detection(
 ///
 /// let sr = 44100.0f64;
 /// let hz = 220.0f64;
-/// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0);
-/// let data = audio.as_slice().unwrap();
+/// let audio = sine_wave::<f64>(hz, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+/// let data = audio.as_slice().ok_or("audio is not contiguous")?;
 ///
 /// let min_tau = (sr / 1000.0) as usize;
 /// let max_tau = (sr / 80.0) as usize;
@@ -1332,6 +1342,7 @@ pub fn yin_pitch_detection(
 ///     let detected_hz = sr / t;
 ///     assert!((detected_hz - hz).abs() < 15.0);
 /// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 #[must_use]

@@ -8,6 +8,7 @@
 //! integer indices and [`dequantize`] maps them back.
 //!
 //! ```rust
+//! # use audio_samples::nzu;
 //! use audio_samples::codecs::perceptual::analyse_signal;
 //! use audio_samples::{
 //!     BandLayout, PsychoacousticConfig, allocate_bits, dequantize, quantize, sample_rate,
@@ -17,12 +18,12 @@
 //! use std::num::NonZeroUsize;
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5);
-//! let n_bands = NonZeroUsize::new(24).unwrap();
-//! let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5)?;
+//! let n_bands = nzu!(24);
+//! let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 //! let weights = PsychoacousticConfig::uniform_weights(n_bands);
 //! let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
-//! let result = analyse_signal(&audio, WindowType::Hanning, &layout, &config).unwrap();
+//! let result = analyse_signal(&audio, WindowType::Hanning, &layout, &config)?;
 //!
 //! let allocation = allocate_bits(&result.band_metrics, 128_000, 1);
 //! let indices = quantize(
@@ -38,6 +39,7 @@
 //!     &allocation,
 //! );
 //! assert_eq!(recovered.len(), result.coefficients.len());
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 use std::num::NonZeroUsize;

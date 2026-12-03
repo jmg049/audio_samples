@@ -162,20 +162,20 @@ use audio_samples::{AudioIirFiltering, nzu, sample_rate, sine_wave};
 use std::time::Duration;
 
 let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0);
-let tone = sine_wave::<f64>(1_000.0, Duration::from_millis(500), sample_rate!(16000), 1.0);
-let once = tone.apply_iir_filter(&design).unwrap();
-let twice = tone.filtfilt(&design).unwrap();
+let tone = sine_wave::<f64>(1_000.0, Duration::from_millis(500), sample_rate!(16000), 1.0)?;
+let once = tone.apply_iir_filter(&design)?;
+let twice = tone.filtfilt(&design)?;
 let (t, o, w) = (
-    tone.as_slice().unwrap(),
-    once.as_slice().unwrap(),
-    twice.as_slice().unwrap(),
+    tone.as_slice().ok_or("audio is not contiguous")?,
+    once.as_slice().ok_or("audio is not contiguous")?,
+    twice.as_slice().ok_or("audio is not contiguous")?,
 );
 
 // Measure the middle of the signal, away from start-up and end transients.
 let mid = 2_000..6_000;
 let amp_db = |v: &[f64]| 20.0 * v[mid.clone()].iter().fold(0.0f64, |a, x| a.max(x.abs())).log10();
 let corr = |v: &[f64], lag: usize| -> f64 { mid.clone().map(|n| v[n] * t[n - lag]).sum() };
-let lag = |v: &[f64]| (0..16).max_by(|&a, &b| corr(v, a).total_cmp(&corr(v, b))).unwrap();
+let lag = |v: &[f64]| (0..16).max_by(|&a, &b| corr(v, a).total_cmp(&corr(v, b))).unwrap_or(0);
 
 // Peak-picking a sampled sine can miss the true peak by 1 - cos(pi fc/fs)
 // = 1.9 % (0.17 dB), so 0.2 dB is the tolerance.
@@ -188,10 +188,11 @@ assert_eq!(lag(w), 0); // zero phase
 // design's response. The ratio H(f + d) / H(f - d) avoids phase wrapping;
 // a 0.01 Hz step makes the difference error negligible (< 1e-6 samples).
 let (fs, d) = (16_000.0, 0.01);
-let (m, ph) = design.frequency_response(&[1_000.0 - d, 1_000.0 + d], fs).unwrap();
+let (m, ph) = design.frequency_response(&[1_000.0 - d, 1_000.0 + d], fs)?;
 let h = |i: usize| num_complex::Complex64::from_polar(m[i], ph[i]);
 let group_delay = -(h(1) / h(0)).arg() / (2.0 * std::f64::consts::PI * 2.0 * d / fs);
 assert!((group_delay - 9.66).abs() < 0.01); // samples, versus a phase delay of 8
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch06-phase -->
@@ -246,15 +247,15 @@ assert!((1.0 / (1.0 - r) - 1019.0).abs() < 1.0); // about 1019 samples = 64 ms t
 
 // Apply it to 50 Hz hum plus a 1 kHz tone (in place of speech), 2 s long.
 let dur = Duration::from_secs(2);
-let hum = sine_wave::<f64>(50.0, dur, sample_rate!(16000), 0.5);
-let tone = sine_wave::<f64>(1_000.0, dur, sample_rate!(16000), 0.5);
-let mix: Vec<f64> = hum.as_slice().unwrap().iter().zip(tone.as_slice().unwrap()).map(|(p, q)| p + q).collect();
-let mix = AudioSamples::new_mono(ndarray::Array1::from(mix), sample_rate!(16000)).unwrap();
-let out = mix.apply_eq_band(&EqBand::band_stop(f0, q)).unwrap();
+let hum = sine_wave::<f64>(50.0, dur, sample_rate!(16000), 0.5)?;
+let tone = sine_wave::<f64>(1_000.0, dur, sample_rate!(16000), 0.5)?;
+let mix: Vec<f64> = hum.as_slice().ok_or("audio is not contiguous")?.iter().zip(tone.as_slice().ok_or("audio is not contiguous")?).map(|(p, q)| p + q).collect();
+let mix = AudioSamples::new_mono(ndarray::Array1::from(mix), sample_rate!(16000))?;
+let out = mix.apply_eq_band(&EqBand::band_stop(f0, q))?;
 
 // Measure in the second half, after the notch has settled (16 time constants).
 // 16 000 samples hold whole periods of both tones, so one DFT bin each is exact.
-let tail = &out.as_slice().unwrap()[16_000..];
+let tail = &out.as_slice().ok_or("audio is not contiguous")?[16_000..];
 let amplitude = |f: f64| {
     let (re, im) = tail.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, &v)| {
         let ph = 2.0 * PI * f * n as f64 / fs;
@@ -268,6 +269,7 @@ let tone_db = 20.0 * (amplitude(1_000.0) / 0.5).log10();
 // transient, still decaying), the tone loses 0.0001 dB.
 assert!(hum_db < -150.0);
 assert!(tone_db.abs() < 1e-3);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Once settled, the notch removes the hum by more than 150 dB (160.5 dB here)
@@ -347,12 +349,12 @@ use audio_samples::{AudioIirFiltering, impulse, nzu, sample_rate};
 use std::time::Duration;
 
 let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0);
-let sos = design.sos_coefficients(16_000.0).unwrap();
-let x = impulse::<f64>(Duration::from_millis(20), sample_rate!(16000), 1.0, 0.0);
-let lib = x.apply_iir_filter(&design).unwrap();
+let sos = design.sos_coefficients(16_000.0)?;
+let x = impulse::<f64>(Duration::from_millis(20), sample_rate!(16000), 1.0, 0.0)?;
+let lib = x.apply_iir_filter(&design)?;
 
 // Direct form I: y[n] = b0 x[n] + b1 x[n-1] + b2 x[n-2] - a1 y[n-1] - a2 y[n-2].
-let mut y = x.as_slice().unwrap().to_vec();
+let mut y = x.as_slice().ok_or("audio is not contiguous")?.to_vec();
 for s in &sos {
     let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
     for v in &mut y {
@@ -363,10 +365,11 @@ for s in &sos {
 }
 // The library uses a different (transposed) form, so the rounding differs
 // slightly; 1e-12 is far below anything audible.
-let err = y.iter().zip(lib.as_slice().unwrap()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+let err = y.iter().zip(lib.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
 assert!(err < 1e-12);
 // The impulse response sums to the DC gain, 1 (it has decayed within 20 ms).
 assert!((y.iter().sum::<f64>() - 1.0).abs() < 1e-6);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Ask the library to explain
@@ -382,20 +385,21 @@ use audio_samples::operations::types::IirFilterDesign;
 use audio_samples::{nzu, sample_rate, sine_wave};
 use std::time::Duration;
 
-let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.5);
+let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.5)?;
 let doc = audio.explain(&IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0));
 println!("{doc}");
-assert_eq!(doc.quantity("Sections").unwrap().value, 2.0);
-assert!((doc.quantity("Measured gain at the cutoff").unwrap().value + 3.0103).abs() < 1e-3);
+assert_eq!(doc.quantity("Sections").ok_or("missing quantity")?.value, 2.0);
+assert!((doc.quantity("Measured gain at the cutoff").ok_or("missing quantity")?.value + 3.0103).abs() < 1e-3);
 // Largest pole radius 0.862856 (the pair nearest the cutoff).
-assert!((doc.quantity("Largest pole radius").unwrap().value - 0.862856).abs() < 1e-6);
+assert!((doc.quantity("Largest pole radius").ok_or("missing quantity")?.value - 0.862856).abs() < 1e-6);
 
 // A low cutoff relative to fs moves the poles towards z = 1. At 10 Hz with
 // order 8 the stability margin drops below 1e-3 and the explainer warns.
 let doc = audio.explain(&IirFilterDesign::butterworth_lowpass(nzu!(8), 10.0));
-let margin = doc.quantity("Stability margin").unwrap().value;
+let margin = doc.quantity("Stability margin").ok_or("missing quantity")?.value;
 assert!(margin > 0.0 && margin < 1e-3);
 assert!(doc.has_warning_containing("very sensitive to rounding"));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises
@@ -494,13 +498,14 @@ use audio_samples::{AudioIirFiltering, nzu, sample_rate, sine_wave};
 use std::time::Duration;
 
 let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0);
-let tone = sine_wave::<f64>(2_000.0, Duration::from_millis(500), sample_rate!(16000), 1.0);
-let out = tone.filtfilt(&design).unwrap();
-let peak = out.as_slice().unwrap()[2_000..6_000].iter().fold(0.0f64, |a, x| a.max(x.abs()));
+let tone = sine_wave::<f64>(2_000.0, Duration::from_millis(500), sample_rate!(16000), 1.0)?;
+let out = tone.filtfilt(&design)?;
+let peak = out.as_slice().ok_or("audio is not contiguous")?[2_000..6_000].iter().fold(0.0f64, |a, x| a.max(x.abs()));
 // 2 kHz is 8 samples per period, so the sampled peak can miss the true
 // peak by 1 - cos(pi/8) = 7.6 % (0.69 dB) unless a sample falls on it; the
 // tone starts at phase 0, so samples fall on the peaks and 0.1 dB is enough.
 assert!((20.0 * peak.log10() + 51.0).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

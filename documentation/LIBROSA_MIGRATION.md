@@ -127,18 +127,19 @@ Each example below compiles and runs as a doctest with
 use audio_samples::{AudioSamples, AudioSpectrum, StftConfig, sample_rate, sine_wave};
 use std::time::Duration;
 
-let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 
 // D = librosa.stft(y)  -> librosa shape (1025, 44); here (channels, 1025, 44)
-let d = y.stft_matrix(&StftConfig::librosa()).unwrap();
+let d = y.stft_matrix(&StftConfig::librosa())?;
 assert_eq!(d.dim(), (1, 1025, 44));
 
 // librosa.istft(D, length=len(y))
 let n = y.samples_per_channel();
 let y_hat =
     AudioSamples::<f32>::istft_matrix(&d, &StftConfig::librosa(), sample_rate!(22050), Some(n))
-        .unwrap();
+        ?;
 assert_eq!(y_hat.samples_per_channel(), n);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Mel spectrogram in dB
@@ -148,18 +149,19 @@ use audio_samples::operations::spectrum::power_to_db;
 use audio_samples::{AudioSpectrum, DbConfig, DbReference, MelSpectrogramConfig, sample_rate, sine_wave};
 use std::time::Duration;
 
-let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 
 // S = librosa.feature.melspectrogram(y=y, sr=sr)   (128 Slaney mel bands, power 2)
-let s = y.melspectrogram(&MelSpectrogramConfig::librosa()).unwrap();
+let s = y.melspectrogram(&MelSpectrogramConfig::librosa())?;
 assert_eq!(s.dim(), (1, 128, 44));
 
 // librosa.power_to_db(S, ref=np.max)   (top_db = 80, applied per channel)
 let db = DbConfig { reference: DbReference::Max, ..DbConfig::librosa_power() };
-let s_db = power_to_db(&s, &db).unwrap();
+let s_db = power_to_db(&s, &db)?;
 let max = s_db.iter().copied().fold(f32::NEG_INFINITY, f32::max);
 let min = s_db.iter().copied().fold(f32::INFINITY, f32::min);
 assert!(max.abs() < 1e-9 && min >= -80.0 - 1e-9);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### MFCC and deltas
@@ -169,17 +171,18 @@ use audio_samples::operations::spectrum::delta;
 use audio_samples::{AudioSpectrum, DeltaConfig, MfccConfig, sample_rate, sine_wave};
 use std::time::Duration;
 
-let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 
 // mfcc = librosa.feature.mfcc(y=y, sr=sr)   (20 coefficients, DCT-II ortho)
-let mfcc = y.mfcc_frames(&MfccConfig::librosa()).unwrap();
+let mfcc = y.mfcc_frames(&MfccConfig::librosa())?;
 assert_eq!(mfcc.dim(), (1, 20, 44));
 
 // librosa.feature.delta(mfcc) and librosa.feature.delta(mfcc, order=2)
-let d1 = delta(&mfcc, &DeltaConfig::librosa()).unwrap();
-let d2 = delta(&mfcc, &DeltaConfig { order: 2, ..DeltaConfig::librosa() }).unwrap();
+let d1 = delta(&mfcc, &DeltaConfig::librosa())?;
+let d2 = delta(&mfcc, &DeltaConfig { order: 2, ..DeltaConfig::librosa() })?;
 assert_eq!(d1.dim(), mfcc.dim());
 assert_eq!(d2.dim(), mfcc.dim());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Spectral features and chroma
@@ -191,21 +194,22 @@ use audio_samples::{
 };
 use std::time::Duration;
 
-let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 
 // librosa.feature.spectral_centroid / rms / zero_crossing_rate: (1, 1, 44) each
-let centroid = y.spectral_centroid_frames(&SpectralCentroidConfig::librosa()).unwrap();
-let rms = y.rms_frames(&RmsConfig::librosa()).unwrap();
-let zcr = y.zero_crossing_rate_frames(&ZeroCrossingRateConfig::librosa()).unwrap();
+let centroid = y.spectral_centroid_frames(&SpectralCentroidConfig::librosa())?;
+let rms = y.rms_frames(&RmsConfig::librosa())?;
+let zcr = y.zero_crossing_rate_frames(&ZeroCrossingRateConfig::librosa())?;
 assert_eq!(centroid.dim(), (1, 1, 44));
 assert_eq!(rms.dim(), (1, 1, 44));
 assert_eq!(zcr.dim(), (1, 1, 44));
 assert!((centroid[[0, 0, 20]] - 440.0).abs() < 20.0);
 
 // librosa.feature.chroma_stft(y=y, sr=sr): A (pitch class 9) is the maximum
-let chroma = y.chroma_stft(&ChromaStftConfig::librosa()).unwrap();
+let chroma = y.chroma_stft(&ChromaStftConfig::librosa())?;
 assert_eq!(chroma.dim(), (1, 12, 44));
 assert_eq!(chroma[[0, 9, 20]], 1.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Onsets, tempo and beats
@@ -253,24 +257,25 @@ use audio_samples::{
 };
 use std::time::Duration;
 
-let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 let n = y.samples_per_channel().get();
 
 // librosa.effects.time_stretch(y, rate=2.0): half the length
-let fast = y.time_stretch(2.0, &StftConfig::librosa()).unwrap();
+let fast = y.time_stretch(2.0, &StftConfig::librosa())?;
 assert_eq!(fast.samples_per_channel().get(), n / 2);
 
 // librosa.effects.pitch_shift(y, sr=sr, n_steps=2): same length
-let up = y.pitch_shift(2.0, &PitchShiftConfig::librosa()).unwrap();
+let up = y.pitch_shift(2.0, &PitchShiftConfig::librosa())?;
 assert_eq!(up.samples_per_channel().get(), n);
 
 // y_trimmed, (start, end) = librosa.effects.trim(y)  (top_db = 60)
-let (trimmed, (start, end)) = y.trim_db(&SilenceConfig::librosa()).unwrap();
+let (trimmed, (start, end)) = y.trim_db(&SilenceConfig::librosa())?;
 assert_eq!(trimmed.samples_per_channel().get(), end - start);
 
 // librosa.resample(y, orig_sr=22050, target_sr=16000)
-let y16 = y.resample(sample_rate!(16000), ResamplingQuality::High).unwrap();
+let y16 = y.resample(sample_rate!(16000), ResamplingQuality::High)?;
 assert_eq!(y16.samples_per_channel().get(), 16000);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Pitch tracking
@@ -279,17 +284,18 @@ assert_eq!(y16.samples_per_channel().get(), 16000);
 use audio_samples::{AudioPitchTracking, PyinConfig, YinConfig, sample_rate, sine_wave};
 use std::time::Duration;
 
-let y = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+let y = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 
 // librosa.yin(y, fmin=65.4, fmax=2093.0, sr=sr): (channels, n_frames)
-let f0 = y.yin(&YinConfig::new(65.4, 2093.0)).unwrap();
+let f0 = y.yin(&YinConfig::new(65.4, 2093.0))?;
 assert!((f0[[0, 11]] - 220.0).abs() < 1.0);
 
 // f0, voiced_flag, voiced_prob = librosa.pyin(y, fmin=65.4, fmax=2093.0, sr=sr)
-let r = y.pyin(&PyinConfig::new(65.4, 2093.0)).unwrap();
+let r = y.pyin(&PyinConfig::new(65.4, 2093.0))?;
 assert!(r.voiced_flag[[0, 11]]);
 assert!((r.f0[[0, 11]] - 220.0).abs() < 2.0);
 assert_eq!(r.voiced_prob.dim(), r.f0.dim());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Equivalence tables

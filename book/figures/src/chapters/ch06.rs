@@ -221,7 +221,7 @@ fn pole_zero(figs: &mut Figures) -> Result {
     let r_max = poles.iter().map(|p| p.norm()).fold(0.0, f64::max);
     check("stable: all poles inside the unit circle", r_max < 1.0);
     // The explainer's number, through a signal as in the chapter.
-    let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.5);
+    let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.5)?;
     let doc = audio.explain(&design);
     let lib_r = doc
         .quantity("Largest pole radius")
@@ -313,8 +313,8 @@ fn notch(figs: &mut Figures) -> Result {
 
     // Hum plus tone through apply_eq_band, measured after settling.
     let dur = Duration::from_secs(2);
-    let hum = sine_wave::<f64>(50.0, dur, sample_rate!(16000), 0.5);
-    let tone = sine_wave::<f64>(1_000.0, dur, sample_rate!(16000), 0.5);
+    let hum = sine_wave::<f64>(50.0, dur, sample_rate!(16000), 0.5)?;
+    let tone = sine_wave::<f64>(1_000.0, dur, sample_rate!(16000), 0.5)?;
     let mix: Vec<f64> = hum
         .as_slice()
         .ok_or("mono slice")?

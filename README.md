@@ -69,7 +69,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     )?;
 
     // Or generate one: a 440 Hz sine, 1 second, amplitude 0.5.
-    let _tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.5);
+    let _tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.5)?;
     Ok(())
 }
 ```
@@ -94,7 +94,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     let dur = Duration::from_secs(1);
 
     // 100 Hz and 5 kHz, mixed.
-    let signal = sine_wave::<f32>(100.0, dur, sr, 0.5) + sine_wave::<f32>(5_000.0, dur, sr, 0.5);
+    let signal = sine_wave::<f32>(100.0, dur, sr, 0.5)? + sine_wave::<f32>(5_000.0, dur, sr, 0.5)?;
 
     // High-pass above 1 kHz, then peak-normalize. Each step returns a new value.
     let cleaned = signal
@@ -125,9 +125,12 @@ Conversions are audio-aware: integer PCM is scaled to and from the float
 use audio_samples::{AudioTypeConversion, sample_rate, sine_wave};
 use std::time::Duration;
 
-let pcm = sine_wave::<i16>(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.8); // i16 PCM
-let as_float = pcm.as_f32();   // scaled into [-1.0, 1.0]
-let _back = as_float.as_i16(); // and back to i16
+fn main() -> audio_samples::AudioSampleResult<()> {
+    let pcm = sine_wave::<i16>(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.8)?; // i16 PCM
+    let as_float = pcm.as_f32();   // scaled into [-1.0, 1.0]
+    let _back = as_float.as_i16(); // and back to i16
+    Ok(())
+}
 ```
 
 ### Spectral analysis
@@ -140,7 +143,7 @@ use spectrograms::{StftParams, WindowType};
 use std::time::Duration;
 
 fn main() -> audio_samples::AudioSampleResult<()> {
-    let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44_100), 0.8);
+    let audio = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44_100), 0.8)?;
 
     // Short-time Fourier transform.
     let params = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;

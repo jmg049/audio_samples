@@ -29,7 +29,7 @@ fn chirp_spectrograms(figs: &mut Figures) -> Result {
         Duration::from_secs(2),
         sample_rate!(16000),
         0.5,
-    );
+    )?;
     let stft = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
     let sp = SpectrogramParams::new(stft, 16_000.0)?;
     let floor = LogParams::new(-80.0)?;
@@ -98,8 +98,8 @@ fn chirp_spectrograms(figs: &mut Figures) -> Result {
 /// The chapter's two test signals: two tones 50 Hz apart, and a click.
 fn signals() -> Result<(AudioSamples<'static, f64>, AudioSamples<'static, f64>)> {
     let half_s = Duration::from_millis(500);
-    let a = sine_wave::<f64>(1000.0, half_s, sample_rate!(16000), 0.5);
-    let b = sine_wave::<f64>(1050.0, half_s, sample_rate!(16000), 0.5);
+    let a = sine_wave::<f64>(1000.0, half_s, sample_rate!(16000), 0.5)?;
+    let b = sine_wave::<f64>(1050.0, half_s, sample_rate!(16000), 0.5)?;
     let tones: Vec<f64> = a
         .as_slice()
         .ok_or("mono slice")?
@@ -108,7 +108,7 @@ fn signals() -> Result<(AudioSamples<'static, f64>, AudioSamples<'static, f64>)>
         .map(|(p, q)| p + q)
         .collect();
     let tones = AudioSamples::new_mono(ndarray::Array1::from(tones), sample_rate!(16000))?;
-    let click = impulse::<f64>(half_s, sample_rate!(16000), 1.0, 0.25);
+    let click = impulse::<f64>(half_s, sample_rate!(16000), 1.0, 0.25)?;
     Ok((tones, click))
 }
 

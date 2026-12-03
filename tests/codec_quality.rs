@@ -60,6 +60,7 @@ fn signal_sine(freq_hz: f64) -> audio_samples::AudioSamples<'static, f32> {
         sample_rate!(44100),
         0.5,
     )
+    .unwrap()
 }
 
 fn signal_white_noise() -> audio_samples::AudioSamples<'static, f32> {
@@ -69,11 +70,14 @@ fn signal_white_noise() -> audio_samples::AudioSamples<'static, f32> {
         0.5,
         Some(42),
     )
+    .unwrap()
 }
 
 fn signal_transient(n_bursts: usize) -> audio_samples::AudioSamples<'static, f32> {
-    let burst = sine_wave::<f32>(880.0, Duration::from_millis(50), sample_rate!(44100), 1.0);
-    let gap = audio_samples::silence::<f32>(Duration::from_millis(50), sample_rate!(44100));
+    let burst =
+        sine_wave::<f32>(880.0, Duration::from_millis(50), sample_rate!(44100), 1.0).unwrap();
+    let gap =
+        audio_samples::silence::<f32>(Duration::from_millis(50), sample_rate!(44100)).unwrap();
 
     let burst_s = burst.as_slice().expect("contiguous").to_vec();
     let gap_s = gap.as_slice().expect("contiguous").to_vec();
@@ -234,19 +238,22 @@ fn signal_multi_tone() -> audio_samples::AudioSamples<'static, f32> {
         Duration::from_millis(SIGNAL_DURATION_MS),
         sample_rate!(44100),
         1.0,
-    );
+    )
+    .unwrap();
     let b = sine_wave::<f32>(
         440.0,
         Duration::from_millis(SIGNAL_DURATION_MS),
         sample_rate!(44100),
         1.0,
-    );
+    )
+    .unwrap();
     let c = sine_wave::<f32>(
         880.0,
         Duration::from_millis(SIGNAL_DURATION_MS),
         sample_rate!(44100),
         1.0,
-    );
+    )
+    .unwrap();
 
     let av = a.as_slice().expect("contiguous");
     let bv = b.as_slice().expect("contiguous");

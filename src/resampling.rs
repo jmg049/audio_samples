@@ -10,10 +10,11 @@
 //! use audio_samples::{resample, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5);
-//! let speech_rate = resample(&audio, sample_rate!(16000), ResamplingQuality::High).unwrap();
+//! let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5)?;
+//! let speech_rate = resample(&audio, sample_rate!(16000), ResamplingQuality::High)?;
 //! assert_eq!(speech_rate.sample_rate().get(), 16000);
 //! assert_eq!(speech_rate.samples_per_channel().get(), 16000);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## Quality

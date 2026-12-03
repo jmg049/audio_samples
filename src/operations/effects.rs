@@ -21,25 +21,26 @@
 //! };
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 //! let n = audio.samples_per_channel().get();
 //!
 //! // Twice as fast: half the length.
-//! let fast = audio.time_stretch(2.0, &StftConfig::default()).unwrap();
+//! let fast = audio.time_stretch(2.0, &StftConfig::default())?;
 //! assert_eq!(fast.samples_per_channel().get(), n / 2);
 //!
 //! // Two semitones up: same length, higher pitch.
-//! let up = audio.pitch_shift(2.0, &PitchShiftConfig::default()).unwrap();
+//! let up = audio.pitch_shift(2.0, &PitchShiftConfig::default())?;
 //! assert_eq!(up.samples_per_channel().get(), n);
 //!
 //! // Split at 60 dB below the peak: one non-silent interval.
-//! let intervals = audio.split_db(&SilenceConfig::librosa()).unwrap();
+//! let intervals = audio.split_db(&SilenceConfig::librosa())?;
 //! assert_eq!(intervals.len(), 1);
 //!
 //! // 16-bit audio is processed in f32 and returned as i16.
-//! let pcm = sine_wave::<i16>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-//! let fast: AudioSamples<'static, i16> = pcm.time_stretch(2.0, &StftConfig::default()).unwrap();
+//! let pcm = sine_wave::<i16>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+//! let fast: AudioSamples<'static, i16> = pcm.time_stretch(2.0, &StftConfig::default())?;
 //! assert_eq!(fast.samples_per_channel().get(), n / 2);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! | Operation | Items |
@@ -1256,16 +1257,16 @@ where
 /// use ndarray::Axis;
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 /// let (kept, range) = trim_db_with(
 ///     &audio,
 ///     &SilenceConfig::librosa(),
 ///     |_rms| Ok(1.0),
-///     |db| Ok(db.mean_axis(Axis(0)).unwrap()),
-/// )
-/// .unwrap();
+///     |db| Ok(db.sum_axis(Axis(0)) / db.nrows() as f64),
+/// )?;
 /// assert_eq!(range.0, 0);
 /// assert_eq!(kept.samples_per_channel().get(), range.1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[allow(clippy::type_complexity)]
 pub fn trim_db_with<T, R, A>(
@@ -1316,15 +1317,15 @@ where
 /// use ndarray::Axis;
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 /// let intervals = split_db_with(
 ///     &audio,
 ///     &SilenceConfig::librosa(),
 ///     |_rms| Ok(1.0),
-///     |db| Ok(db.mean_axis(Axis(0)).unwrap()),
-/// )
-/// .unwrap();
+///     |db| Ok(db.sum_axis(Axis(0)) / db.nrows() as f64),
+/// )?;
 /// assert_eq!(intervals, vec![(0, 22050)]);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 pub fn split_db_with<T, R, A>(
     audio: &AudioSamples<'_, T>,
@@ -1954,11 +1955,12 @@ pub fn hpss_magnitude<F: AudioFloat>(
 /// use audio_samples::{sample_rate, sine_wave};
 /// use std::time::Duration;
 ///
-/// let x = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-/// let d = x.stft_matrix(&StftConfig::default()).unwrap();
-/// let (h, p) = hpss_spectrogram(d.view(), &HpssMaskConfig::default()).unwrap();
+/// let x = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+/// let d = x.stft_matrix(&StftConfig::default())?;
+/// let (h, p) = hpss_spectrogram(d.view(), &HpssMaskConfig::default())?;
 /// let energy = |a: &ndarray::Array3<num_complex::Complex<f64>>| a.iter().map(|z| z.norm_sqr()).sum::<f64>();
 /// assert!(energy(&h) > 100.0 * energy(&p)); // a steady tone is harmonic
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[allow(clippy::type_complexity)]
 pub fn hpss_spectrogram<F: AudioFloat>(
@@ -3484,9 +3486,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let slow = x.time_stretch(0.8, &StftConfig::default()).unwrap();
+    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let slow = x.time_stretch(0.8, &StftConfig::default())?;
     /// assert_eq!(slow.samples_per_channel().get(), 27562); // round(22050 / 0.8) (ties to even)
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn time_stretch(
         &self,
@@ -3510,9 +3513,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let mut x = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// x.time_stretch_in_place(2.0, &StftConfig::default()).unwrap();
+    /// let mut x = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// x.time_stretch_in_place(2.0, &StftConfig::default())?;
     /// assert_eq!(x.samples_per_channel().get(), 11025);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn time_stretch_in_place(&mut self, rate: f64, stft: &StftConfig) -> AudioSampleResult<()>;
 
@@ -3559,9 +3563,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let y = x.pitch_shift(-3.0, &PitchShiftConfig::default()).unwrap();
+    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let y = x.pitch_shift(-3.0, &PitchShiftConfig::default())?;
     /// assert_eq!(y.samples_per_channel(), x.samples_per_channel());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn pitch_shift(
         &self,
@@ -3584,9 +3589,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// x.pitch_shift_in_place(12.0, &PitchShiftConfig::default()).unwrap();
+    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// x.pitch_shift_in_place(12.0, &PitchShiftConfig::default())?;
     /// assert_eq!(x.samples_per_channel().get(), 11025);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn pitch_shift_in_place(
         &mut self,
@@ -3679,10 +3685,11 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(22050), 0.5);
-    /// let y = x.preemphasis(0.97).unwrap().deemphasis(0.97).unwrap();
-    /// let (a, b) = (x.as_mono().unwrap(), y.as_mono().unwrap());
+    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(10), sample_rate!(22050), 0.5)?;
+    /// let y = x.preemphasis(0.97)?.deemphasis(0.97)?;
+    /// let (a, b) = (x.as_mono().ok_or("expected mono audio")?, y.as_mono().ok_or("expected mono audio")?);
     /// assert!(a.iter().zip(b.iter()).all(|(p, q)| (p - q).abs() < 1e-12));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn deemphasis(&self, coef: f64) -> AudioSampleResult<AudioSamples<'static, Self::Sample>>;
 
@@ -3918,9 +3925,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let h = x.harmonic(&HarmonicPercussiveConfig::default()).unwrap();
+    /// let x = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let h = x.harmonic(&HarmonicPercussiveConfig::default())?;
     /// assert_eq!(h.samples_per_channel(), x.samples_per_channel());
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn harmonic(
         &self,
@@ -3942,9 +3950,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(22050), 0.5);
-    /// x.harmonic_in_place(&HarmonicPercussiveConfig::default()).unwrap();
+    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(22050), 0.5)?;
+    /// x.harmonic_in_place(&HarmonicPercussiveConfig::default())?;
     /// assert_eq!(x.samples_per_channel().get(), 4410);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn harmonic_in_place(&mut self, config: &HarmonicPercussiveConfig) -> AudioSampleResult<()>;
 
@@ -3999,9 +4008,10 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(22050), 0.5);
-    /// x.percussive_in_place(&HarmonicPercussiveConfig::default()).unwrap();
+    /// let mut x = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(22050), 0.5)?;
+    /// x.percussive_in_place(&HarmonicPercussiveConfig::default())?;
     /// assert_eq!(x.samples_per_channel().get(), 4410);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn percussive_in_place(&mut self, config: &HarmonicPercussiveConfig) -> AudioSampleResult<()>;
 
@@ -4031,10 +4041,11 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5);
-    /// let (h, p) = x.harmonic_percussive(&HarmonicPercussiveConfig::default()).unwrap();
-    /// let (x, h, p) = (x.as_mono().unwrap(), h.as_mono().unwrap(), p.as_mono().unwrap());
+    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5)?;
+    /// let (h, p) = x.harmonic_percussive(&HarmonicPercussiveConfig::default())?;
+    /// let (x, h, p) = (x.as_mono().ok_or("expected mono audio")?, h.as_mono().ok_or("expected mono audio")?, p.as_mono().ok_or("expected mono audio")?);
     /// assert!((0..x.len().get()).all(|i| (h[i] + p[i] - x[i]).abs() < 1e-9));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[allow(clippy::type_complexity)]
     fn harmonic_percussive(
@@ -4071,12 +4082,13 @@ pub trait AudioEffects {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(22050), 0.5);
-    /// let a = x.lpc(nzu!(2)).unwrap();
+    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(22050), 0.5)?;
+    /// let a = x.lpc(nzu!(2))?;
     /// // A pure sine is an AR(2) process: a_1 = -2 cos(w), a_2 = 1.
     /// let w = 2.0 * std::f64::consts::PI * 440.0 / 22050.0;
     /// assert!((a[[0, 1]] + 2.0 * w.cos()).abs() < 1e-3);
     /// assert!((a[[0, 2]] - 1.0).abs() < 1e-3);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn lpc(&self, order: NonZeroUsize) -> AudioSampleResult<Array2<Self::Float>>;
 
@@ -4111,18 +4123,19 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5);
-    /// let mag = x.spectrogram_matrix(&StftConfig::default(), 1.0).unwrap();
+    /// let x = sine_wave::<f64>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5)?;
+    /// let mag = x.spectrogram_matrix(&StftConfig::default(), 1.0)?;
     /// let cfg = GriffinLimConfig::new().with_n_iter(4).with_init(GriffinLimInit::Random(Some(1)));
-    /// let y = AudioSamples::<f64>::griffinlim_audio(&mag, &cfg, sample_rate!(22050)).unwrap();
+    /// let y = AudioSamples::<f64>::griffinlim_audio(&mag, &cfg, sample_rate!(22050))?;
     /// assert_eq!(y.sample_rate(), sample_rate!(22050));
     ///
     /// // 16-bit audio: an f32 magnitude in, i16 audio out.
-    /// let pcm = sine_wave::<i16>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5);
-    /// let mag = pcm.spectrogram_matrix(&StftConfig::default(), 1.0).unwrap();
+    /// let pcm = sine_wave::<i16>(440.0, Duration::from_millis(300), sample_rate!(22050), 0.5)?;
+    /// let mag = pcm.spectrogram_matrix(&StftConfig::default(), 1.0)?;
     /// let y: AudioSamples<'static, i16> =
-    ///     AudioSamples::<i16>::griffinlim_audio(&mag, &cfg, sample_rate!(22050)).unwrap();
+    ///     AudioSamples::<i16>::griffinlim_audio(&mag, &cfg, sample_rate!(22050))?;
     /// assert_eq!(y.num_channels().get(), 1);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn griffinlim_audio(
         magnitude: &Array3<Self::Float>,

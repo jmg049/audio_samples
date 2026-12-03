@@ -35,14 +35,14 @@ fn vad(figs: &mut Figures) -> Result {
         NonEmptySlice::from_slice(&partials).ok_or("partials")?,
         Duration::from_millis(400),
         sr,
-    );
+    )?;
     let speech = MonoSampleBuilder::<f64>::new(sr)
         .silence(Duration::from_millis(300))
         .add_sample(vowel)
         .white_noise(Duration::from_millis(200), 0.1, Some(1))
         .silence(Duration::from_millis(300))
         .build()?;
-    let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2));
+    let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
     let x: Vec<f64> = speech
         .as_slice()
         .ok_or("mono")?

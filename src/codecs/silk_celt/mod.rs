@@ -23,13 +23,14 @@
 //! use spectrograms::WindowType;
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(48000), 0.5);
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(48000), 0.5)?;
 //!
 //! // Music mode, 128 kbit/s.
 //! let codec = SilkCeltCodec::new(SilkCeltConfig::with_mode(SilkCeltMode::Celt, 128_000), WindowType::Hanning);
-//! let encoded = encode(&audio, codec).unwrap();
-//! let decoded = decode::<SilkCeltCodec, f32>(encoded).unwrap();
+//! let encoded = encode(&audio, codec)?;
+//! let decoded = decode::<SilkCeltCodec, f32>(encoded)?;
 //! assert_eq!(decoded.samples_per_channel(), audio.samples_per_channel());
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## How it works

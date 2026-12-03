@@ -163,11 +163,12 @@ impl ExplainContext {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(16000), 0.5);
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(16000), 0.5)?;
     /// let ctx = ExplainContext::for_audio(&audio);
     /// assert_eq!(ctx.sample_rate_hz, Some(16_000.0));
     /// assert_eq!(ctx.n_samples, Some(1600));
     /// assert_eq!(ctx.n_channels, Some(1));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[must_use]
     pub fn for_audio<T: StandardSample>(audio: &AudioSamples<'_, T>) -> Self {
@@ -312,10 +313,11 @@ pub trait Explain {
 /// use audio_samples::{nzu, sample_rate, sine_wave};
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sample_rate!(48000), 0.5);
+/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sample_rate!(48000), 0.5)?;
 /// let doc = audio.explain(&IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0));
-/// let gain = doc.quantity("Measured gain at the cutoff").unwrap().value;
+/// let gain = doc.quantity("Measured gain at the cutoff").ok_or("missing quantity")?.value;
 /// assert!((gain + 3.0103).abs() < 1e-3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub trait ExplainFor {
     /// Explains `item` using the facts of `self` as context.
@@ -353,7 +355,8 @@ mod tests {
 
     #[test]
     fn context_for_audio_reads_signal_facts() {
-        let audio = sine_wave::<f64>(100.0, Duration::from_millis(10), sample_rate!(8000), 0.1);
+        let audio =
+            sine_wave::<f64>(100.0, Duration::from_millis(10), sample_rate!(8000), 0.1).unwrap();
         let ctx = ExplainContext::for_audio(&audio);
         assert_eq!(ctx.sample_rate_hz, Some(8000.0));
         assert_eq!(ctx.n_samples, Some(80));

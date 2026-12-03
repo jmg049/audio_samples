@@ -5,7 +5,7 @@ fn main() {
 }
 
 #[cfg(feature = "transforms")]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::time::Duration;
 
     use audio_samples::{
@@ -17,7 +17,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
 
     // A 440 Hz tone with a short duration keeps transforms fast.
     let audio: AudioSamples<'static, f64> =
-        sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate_hz, 0.8);
+        sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate_hz, 0.8)?;
 
     println!("=== Basic Transforms ===");
 

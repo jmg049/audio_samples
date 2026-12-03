@@ -18,15 +18,14 @@ use audio_samples::operations::types::{EqBand, IirFilterDesign, VadConfig};
 use audio_samples::{CompressorConfig, LimiterConfig, nzu, sample_rate, sine_wave};
 use spectrograms::{MelParams, MfccParams, StftParams, WindowType};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = std::env::args().nth(1).unwrap_or_default();
 
     // A 16 kHz speech-like test signal: half a second of a 120 Hz tone.
-    let audio = sine_wave::<f32>(120.0, Duration::from_millis(500), sample_rate!(16000), 0.5);
+    let audio = sine_wave::<f32>(120.0, Duration::from_millis(500), sample_rate!(16000), 0.5)?;
 
     // An STFT that is too short for a low male voice: the explanation warns.
-    let stft = StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true)
-        .expect("valid STFT parameters");
+    let stft = StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true)?;
     let ctx = ExplainContext::for_audio(&audio).with_f0_range(80.0, 300.0);
 
     let mut docs: Vec<ExplainDoc> = vec![
@@ -49,9 +48,7 @@ fn main() {
             topics::cepstrum(1024, 16_000.0),
             topics::resampling(48_000.0, 16_000.0),
             topics::fir(&[0.25, 0.5, 0.25], 16_000.0),
-            MelParams::new(nzu!(40), 0.0, 8_000.0)
-                .expect("valid mel parameters")
-                .explain_with(&ctx),
+            MelParams::new(nzu!(40), 0.0, 8_000.0)?.explain_with(&ctx),
             MfccParams::new(nzu!(13)).explain_with(&ctx),
             audio.explain(&EqBand::peak(1_000.0, 6.0, 1.0)),
             audio.explain(&LimiterConfig::mastering()),
@@ -68,4 +65,5 @@ fn main() {
         }
         println!();
     }
+    Ok(())
 }

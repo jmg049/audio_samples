@@ -30,11 +30,11 @@ impl Quiet {
         let fs = sample_rate!(16000);
         let one_s = Duration::from_secs(1);
         let lsb = 1.0 / 32768.0;
-        let x = sine_wave::<f64>(997.0, one_s, fs, 2.5 * lsb);
+        let x = sine_wave::<f64>(997.0, one_s, fs, 2.5 * lsb)?;
         let xs = x.as_slice().ok_or("mono slice")?.to_vec();
 
-        let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(1));
-        let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(2));
+        let u1 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(1))?;
+        let u2 = white_noise::<f64>(one_s, fs, lsb / 2.0, Some(2))?;
         let dither: Vec<f64> = u1
             .as_slice()
             .ok_or("mono slice")?

@@ -10,17 +10,18 @@
 //! use audio_samples::{AudioParametricEq, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(1000.0, Duration::from_millis(100), sample_rate!(44100), 0.25);
+//! let audio = sine_wave::<f32>(1000.0, Duration::from_millis(100), sample_rate!(44100), 0.25)?;
 //!
 //! let mut eq = ParametricEq::new();
 //! eq.add_band(EqBand::peak(1000.0, 6.0, 2.0)); // +6 dB at 1 kHz, Q 2
 //! eq.add_band(EqBand::low_shelf(100.0, -2.0, 0.707)); // -2 dB below 100 Hz
-//! let shaped = audio.apply_parametric_eq(&eq).unwrap();
+//! let shaped = audio.apply_parametric_eq(&eq)?;
 //! assert_eq!(shaped.samples_per_channel(), audio.samples_per_channel());
 //!
 //! // The peak band's gain at its centre frequency is exactly +6 dB.
-//! let (mag, _phase) = audio.eq_frequency_response(&eq, &[1000.0]).unwrap();
+//! let (mag, _phase) = audio.eq_frequency_response(&eq, &[1000.0])?;
 //! assert!((20.0 * mag[0].log10() - 6.0).abs() < 0.1);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## How it works

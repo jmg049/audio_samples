@@ -9,12 +9,13 @@
 //! use std::time::Duration;
 //!
 //! // A loud tone through the vocal preset: -18 dBFS threshold, 3:1, +3 dB makeup.
-//! let loud = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(44100), 0.9);
-//! let squashed = loud.apply_compressor(&CompressorConfig::vocal()).unwrap();
+//! let loud = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(44100), 0.9)?;
+//! let squashed = loud.apply_compressor(&CompressorConfig::vocal())?;
 //!
 //! let peak = |a: &[f32]| a.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-//! let tail = &squashed.as_slice().unwrap()[11_025..]; // after the attack settles
+//! let tail = &squashed.as_slice().ok_or("audio is not contiguous")?[11_025..]; // after the attack settles
 //! assert!(peak(tail) < 0.6);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## How it works

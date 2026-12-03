@@ -18,7 +18,7 @@ use audio_samples::{
 };
 
 fn sine_f32(freq: f64, ms: u64, amp: f64) -> AudioSamples<'static, f32> {
-    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp)
+    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp).unwrap()
 }
 
 fn rms(audio: &AudioSamples<'_, f32>) -> f64 {

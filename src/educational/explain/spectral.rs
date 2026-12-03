@@ -929,7 +929,8 @@ mod tests {
             (1024, 1024, 1024, false),
             (1537, 512, 300, true),
         ] {
-            let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5);
+            let audio =
+                sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5).unwrap();
             let data: Vec<f64> = audio.as_slice().unwrap()[..len].to_vec();
             let audio = AudioSamples::<f64>::from_mono_vec(
                 non_empty_slice::NonEmptyVec::new(data).unwrap(),
@@ -1020,7 +1021,8 @@ mod tests {
     fn istft_reconstruction_claim_holds() {
         // The doc claims exact reconstruction (away from the ends) whenever NOLA
         // holds, even though Hann at 50 % overlap is not exactly COLA.
-        let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(16000), 0.5);
+        let audio =
+            sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(16000), 0.5).unwrap();
         let p = StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true).unwrap();
         assert!(!p.explain().has_warning(WarningLevel::Problem));
         let rec = AudioSamples::<f64>::istft(audio.stft(&p).unwrap()).unwrap();
@@ -1145,7 +1147,8 @@ mod tests {
 
     #[test]
     fn mfcc_output_rows_match_explanation() {
-        let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(16000), 0.5);
+        let audio =
+            sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(16000), 0.5).unwrap();
         let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
         let p = MfccParams::new(nzu!(13)).with_c0(false);
         let rows = audio.mfcc(&stft, nzu!(40), &p).unwrap().data.nrows();

@@ -57,7 +57,7 @@ fn tier_responses(figs: &mut Figures) -> Result {
         if fa == 0.0 || fa == 8_000.0 {
             continue; // a tone at DC or Nyquist has no well-defined one-bin level
         }
-        let x = sine_wave::<f64>(f, dur, sample_rate!(48000), 0.5);
+        let x = sine_wave::<f64>(f, dur, sample_rate!(48000), 0.5)?;
         for (i, (q, _, _)) in TIERS.iter().enumerate() {
             let y = resample(&x, sample_rate!(16000), *q)?;
             let y = y.as_slice().ok_or("mono slice")?;
@@ -103,8 +103,8 @@ fn tier_responses(figs: &mut Figures) -> Result {
 /// Spectra of the 1 kHz + 10 kHz mix after naive decimation and after each tier.
 fn alias_spectra(figs: &mut Figures) -> Result {
     let dur = Duration::from_millis(250);
-    let a = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5);
-    let b = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5);
+    let a = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5)?;
+    let b = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5)?;
     let x: Vec<f64> = a
         .as_slice()
         .ok_or("mono slice")?
@@ -227,7 +227,7 @@ fn upsampling_images(figs: &mut Figures) -> Result {
     };
     let level = |y: &[f64], f: f64| to_db(amplitude(y, f, fs) / 0.5);
     let up = |f: f64, q: ResamplingQuality| -> Result<Vec<f64>> {
-        let x = sine_wave::<f64>(f, Duration::from_millis(250), sample_rate!(16000), 0.5);
+        let x = sine_wave::<f64>(f, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
         let y = resample(&x, sample_rate!(48000), q)?;
         Ok(y.as_slice().ok_or("mono slice")?[3_600..8_400].to_vec())
     };

@@ -36,14 +36,15 @@
 //! use std::time::Duration;
 //!
 //! // 1 s at 44.1 kHz: the 1 kHz tone falls exactly on bin 1000 (fs/N = 1 Hz).
-//! let audio = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(44100), 0.5);
+//! let audio = sine_wave::<f64>(1000.0, Duration::from_secs(1), sample_rate!(44100), 0.5)?;
 //!
-//! let centroid = audio.spectral_centroid(ChannelReduction::Error).unwrap();
-//! let rolloff  = audio.spectral_rolloff(0.85, ChannelReduction::Error).unwrap();
+//! let centroid = audio.spectral_centroid(ChannelReduction::Error)?;
+//! let rolloff  = audio.spectral_rolloff(0.85, ChannelReduction::Error)?;
 //!
 //! assert!((centroid - 1000.0).abs() < 1.0);
 //! assert!((rolloff - 1000.0).abs() < 1.0);
 //! # }
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## Conventions
@@ -1189,9 +1190,10 @@ where
     /// use std::time::Duration;
     ///
     /// // 100 ms at 44.1 kHz: bin spacing fs/N = 10 Hz, so 440 Hz lies on bin 44.
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
-    /// let centroid = audio.spectral_centroid(ChannelReduction::Error).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+    /// let centroid = audio.spectral_centroid(ChannelReduction::Error)?;
     /// assert!((centroid - 440.0).abs() < 1.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "transforms")]
     #[inline]
@@ -1278,10 +1280,11 @@ where
     /// use audio_samples::operations::types::ChannelReduction;
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
     /// // All the power is in the 440 Hz bin, so 85 % is reached there.
-    /// let rolloff = audio.spectral_rolloff(0.85, ChannelReduction::Error).unwrap();
+    /// let rolloff = audio.spectral_rolloff(0.85, ChannelReduction::Error)?;
     /// assert!((rolloff - 440.0).abs() < 1e-6);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "transforms")]
     #[inline]
@@ -2114,7 +2117,7 @@ mod tests {
         let duration = Duration::from_secs_f32(1.0); // 1 second
         let freq = 1000.0; // 1kHz sine wave
 
-        let audio = crate::sine_wave::<f64>(freq, duration, sample_rate, 0.5);
+        let audio = crate::sine_wave::<f64>(freq, duration, sample_rate, 0.5).unwrap();
 
         // Generate 1kHz sine wave
         let centroid = audio
@@ -2138,7 +2141,7 @@ mod tests {
         let sample_rate = sample_rate!(8000); // Use lower sample rate for faster test
         let duration = Duration::from_secs_f32(1.0);
         // Generate white noise
-        let audio = crate::white_noise::<f64>(duration, sample_rate, 0.5, None);
+        let audio = crate::white_noise::<f64>(duration, sample_rate, 0.5, None).unwrap();
 
         let rolloff = audio
             .spectral_rolloff(0.85, ChannelReduction::Error)
@@ -2195,7 +2198,7 @@ mod tests {
         // Stereo signal: channel 0 is a 1 kHz tone, channel 1 is silence.
         let sample_rate = sample_rate!(44100);
         let duration = Duration::from_secs_f32(0.25);
-        let tone = crate::sine_wave::<f64>(1000.0, duration, sample_rate, 0.5);
+        let tone = crate::sine_wave::<f64>(1000.0, duration, sample_rate, 0.5).unwrap();
         let tone_ch = tone.as_mono().expect("mono tone");
         let n = tone_ch.len().get();
         let tone_vec: Vec<f64> = (0..n).map(|i| tone[i]).collect();
@@ -2255,7 +2258,7 @@ mod tests {
     fn test_cached_fft_planner_repeatable() {
         let sample_rate = sample_rate!(44100);
         let duration = Duration::from_secs_f32(0.1);
-        let tone = crate::sine_wave::<f64>(1000.0, duration, sample_rate, 0.5);
+        let tone = crate::sine_wave::<f64>(1000.0, duration, sample_rate, 0.5).unwrap();
 
         // spectral_centroid uses the cached planner (power_spectrum path).
         let c1 = tone.spectral_centroid(ChannelReduction::First).unwrap();
@@ -2289,14 +2292,14 @@ mod tests {
         let sr = sample_rate!(16000);
         let dur = Duration::from_secs_f32(1.0);
 
-        let noise = crate::white_noise::<f64>(dur, sr, 0.5, None);
+        let noise = crate::white_noise::<f64>(dur, sr, 0.5, None).unwrap();
         let flat_noise = noise.spectral_flatness(ChannelReduction::Error).unwrap();
         assert!(
             flat_noise > 0.5,
             "white-noise flatness {flat_noise} should be > 0.5"
         );
 
-        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5);
+        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5).unwrap();
         let flat_tone = tone.spectral_flatness(ChannelReduction::Error).unwrap();
         assert!(
             flat_tone < 0.1,
@@ -2353,7 +2356,7 @@ mod tests {
         let dur = Duration::from_secs_f32(1.0);
 
         // Low-frequency tone: magnitude concentrated near 0 Hz -> negative slope.
-        let low = crate::sine_wave::<f64>(200.0, dur, sr, 0.5);
+        let low = crate::sine_wave::<f64>(200.0, dur, sr, 0.5).unwrap();
         let slope_low = low.spectral_slope(ChannelReduction::Error).unwrap();
         assert!(
             slope_low < 0.0,
@@ -2362,7 +2365,7 @@ mod tests {
 
         // White noise: roughly flat magnitude -> slope near zero. Use a generous
         // bound since noise realisations vary.
-        let noise = crate::white_noise::<f64>(dur, sr, 0.5, None);
+        let noise = crate::white_noise::<f64>(dur, sr, 0.5, None).unwrap();
         let slope_white = noise.spectral_slope(ChannelReduction::Error).unwrap();
         assert!(
             slope_white.abs() < slope_low.abs(),
@@ -2378,7 +2381,7 @@ mod tests {
         let sr = sample_rate!(16000);
         let dur = Duration::from_secs_f32(1.0);
 
-        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5);
+        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5).unwrap();
         let contrast = tone
             .spectral_contrast(nzu!(4), ChannelReduction::Error)
             .unwrap();
@@ -2401,7 +2404,7 @@ mod tests {
     fn test_new_features_channel_reduction() {
         let sr = sample_rate!(44100);
         let dur = Duration::from_secs_f32(0.25);
-        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5);
+        let tone = crate::sine_wave::<f64>(1000.0, dur, sr, 0.5).unwrap();
         let tone_ch = tone.as_mono().expect("mono tone");
         let n = tone_ch.len().get();
         let tone_vec: Vec<f64> = (0..n).map(|i| tone[i]).collect();

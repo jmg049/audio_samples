@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use audio_samples::educational::ExplainFor;
 use audio_samples::operations::types::{FilterResponse, IirFilterDesign};
-use audio_samples::{AudioIirFiltering, AudioSampleResult, impulse, nzu, sample_rate, sine_wave};
+use audio_samples::{AudioIirFiltering, impulse, nzu, sample_rate, sine_wave};
 use num_complex::Complex64;
 
 const FS: f64 = 16_000.0;
@@ -107,7 +107,7 @@ fn run_sos_by_hand(sos: &[[f64; 6]], x: &[f64]) -> Vec<f64> {
     y
 }
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 06: IIR filters ==\n");
 
     // ---------------------------------------------------------------- 1
@@ -180,11 +180,11 @@ fn main() -> AudioSampleResult<()> {
 
     // ---------------------------------------------------------------- 3
     println!("3. The difference equation, by hand");
-    let imp = impulse::<f64>(Duration::from_millis(20), sample_rate!(16000), 1.0, 0.0);
+    let imp = impulse::<f64>(Duration::from_millis(20), sample_rate!(16000), 1.0, 0.0)?;
     let lib_out = imp.apply_iir_filter(&design)?;
-    let x = imp.as_slice().expect("mono, contiguous").to_vec();
+    let x = imp.as_slice().ok_or("audio is not contiguous")?.to_vec();
     let mine = run_sos_by_hand(&sos, &x);
-    let lib = lib_out.as_slice().expect("mono, contiguous");
+    let lib = lib_out.as_slice().ok_or("audio is not contiguous")?;
     let max_err = mine
         .iter()
         .zip(lib)
@@ -215,7 +215,10 @@ fn main() -> AudioSampleResult<()> {
         last = r;
     }
     let doc = imp.explain(&IirFilterDesign::butterworth_lowpass(nzu!(8), 10.0));
-    let margin = doc.quantity("Stability margin").unwrap().value;
+    let margin = doc
+        .quantity("Stability margin")
+        .ok_or("missing quantity")?
+        .value;
     println!("   order 8 at 10 Hz: stability margin 1 - max|p| = {margin:.2e}");
     assert!(margin > 0.0 && margin < 1e-3);
     assert!(doc.has_warning_containing("very sensitive to rounding"));
@@ -227,7 +230,7 @@ fn main() -> AudioSampleResult<()> {
     let grid: Vec<f64> = (0..=1000).map(|i| FC * i as f64 / 1000.0).collect();
     let (mb, _) = design.frequency_response(&grid, FS)?;
     let (mc, _) = cheb.frequency_response(&grid, FS)?;
-    let (b_max, b_min) = (db(mb[0]), db(*mb.last().unwrap()));
+    let (b_max, b_min) = (db(mb[0]), db(*mb.last().ok_or("empty frequency response")?));
     let c_max = mc.iter().map(|&m| db(m)).fold(f64::MIN, f64::max);
     let c_min = mc.iter().map(|&m| db(m)).fold(f64::MAX, f64::min);
     println!(
@@ -249,12 +252,12 @@ fn main() -> AudioSampleResult<()> {
 
     // ---------------------------------------------------------------- 6
     println!("6. Zero-phase filtering with filtfilt");
-    let tone = sine_wave::<f64>(FC, Duration::from_millis(500), sample_rate!(16000), 1.0);
+    let tone = sine_wave::<f64>(FC, Duration::from_millis(500), sample_rate!(16000), 1.0)?;
     let once = tone.apply_iir_filter(&design)?;
     let twice = tone.filtfilt(&design)?;
-    let t = tone.as_slice().unwrap();
-    let o = once.as_slice().unwrap();
-    let w = twice.as_slice().unwrap();
+    let t = tone.as_slice().ok_or("audio is not contiguous")?;
+    let o = once.as_slice().ok_or("audio is not contiguous")?;
+    let w = twice.as_slice().ok_or("audio is not contiguous")?;
     // Measure amplitude and lag in the middle 250 ms (away from edge transients).
     let mid = 2_000..6_000;
     let amp = |v: &[f64]| v[mid.clone()].iter().fold(0.0f64, |a, x| a.max(x.abs()));
@@ -262,7 +265,7 @@ fn main() -> AudioSampleResult<()> {
     let best_lag = |v: &[f64]| {
         (0..16)
             .max_by(|&a, &b| corr(v, a).total_cmp(&corr(v, b)))
-            .unwrap()
+            .unwrap_or(0)
     };
     println!(
         "   1 kHz tone: sosfilt gain {:.3} dB, lag {} samples; filtfilt gain {:.3} dB, lag {} samples",
@@ -281,7 +284,10 @@ fn main() -> AudioSampleResult<()> {
     println!("\n== Explain: what the library says about this design ==\n");
     let doc = tone.explain(&design);
     println!("{doc}");
-    let g = doc.quantity("Measured gain at the cutoff").unwrap().value;
+    let g = doc
+        .quantity("Measured gain at the cutoff")
+        .ok_or("missing quantity")?
+        .value;
     assert!((g + 3.0103).abs() < 1e-3);
     println!("All checks passed.");
     Ok(())

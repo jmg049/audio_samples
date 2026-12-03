@@ -65,15 +65,15 @@ use spectrograms::{MelParams, MfccParams, SpectrogramParams, StftParams, WindowT
 use std::time::Duration;
 
 let fs = 16_000.0;
-let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
+let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
 
 // 32 ms frames every 10 ms, the usual speech setting.
-let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true).unwrap();
-let mel = MelParams::new(nzu!(40), 0.0, fs / 2.0).unwrap();
+let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?;
+let mel = MelParams::new(nzu!(40), 0.0, fs / 2.0)?;
 let mel_power = audio
-    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs).unwrap(), &mel)
-    .unwrap();
-let mfcc = audio.mfcc(&stft, nzu!(40), &MfccParams::speech_standard()).unwrap();
+    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &mel)
+    ?;
+let mfcc = audio.mfcc(&stft, nzu!(40), &MfccParams::speech_standard())?;
 
 // 4000 samples, hop 160, centred frames: 1 + 4000/160 = 26 frames.
 assert_eq!(mel_power.data().dim(), (40, 26));
@@ -82,11 +82,12 @@ assert_eq!(mfcc.data.dim(), (13, 26)); // 13 coefficients, c0 included, lifter 2
 // Slaney scale is linear, so band i (0-based) is centred at (i + 1) * 73.57 Hz.
 let frame = 13;
 let row = |b: usize| mel_power.data()[[b, frame]];
-let loudest = (0..40).max_by(|&a, &b| row(a).total_cmp(&row(b))).unwrap();
+let loudest = (0..40).max_by(|&a, &b| row(a).total_cmp(&row(b))).ok_or("empty range")?;
 let centre = (loudest + 1) as f64 * (200.0 / 3.0) * (15.0 + 27.0 * 8f64.ln() / 6.4f64.ln()) / 41.0;
 println!("loudest mel band: {loudest}, centred at {centre:.1} Hz");
 assert_eq!(loudest, 5);
 assert!((centre - 441.4).abs() < 0.05);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## How it works
@@ -176,11 +177,11 @@ use spectrograms::{MelParams, SpectrogramParams, StftParams, WindowType};
 use std::time::Duration;
 
 let fs = 16_000.0;
-let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
-let sp = SpectrogramParams::new(StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true).unwrap(), fs).unwrap();
+let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
+let sp = SpectrogramParams::new(StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?, fs)?;
 let m = 40;
-let lin = audio.linear_power_spectrogram(&sp).unwrap();
-let mel = audio.mel_power_spectrogram(&sp, &MelParams::new(nzu!(40), 0.0, fs / 2.0).unwrap()).unwrap();
+let lin = audio.linear_power_spectrogram(&sp)?;
+let mel = audio.mel_power_spectrogram(&sp, &MelParams::new(nzu!(40), 0.0, fs / 2.0)?)?;
 let (lin, mel) = (lin.data(), mel.data());
 
 let slaney = |f: f64| if f < 1000.0 { 3.0 * f / 200.0 } else { 15.0 + 27.0 * (f / 1000.0).ln() / 6.4f64.ln() };
@@ -203,6 +204,7 @@ for t in 0..mel.ncols() {
 }
 // Same products summed in a different order: rounding-level agreement.
 assert!(worst < 1e-10, "{worst}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch10-filterbank -->
@@ -219,15 +221,15 @@ use std::f64::consts::PI;
 use std::time::Duration;
 
 let fs = 16_000.0;
-let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
-let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true).unwrap();
+let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
+let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?;
 let m = 40;
 let mel = audio
-    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs).unwrap(), &MelParams::new(nzu!(40), 0.0, fs / 2.0).unwrap())
-    .unwrap();
+    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &MelParams::new(nzu!(40), 0.0, fs / 2.0)?)
+    ?;
 let params = MfccParams::speech_standard(); // 13 coefficients, c0 kept, lifter 22
-let lib = audio.mfcc(&stft, nzu!(40), &params).unwrap();
-let lib_plain = audio.mfcc(&stft, nzu!(40), &params.with_lifter(0)).unwrap();
+let lib = audio.mfcc(&stft, nzu!(40), &params)?;
+let lib_plain = audio.mfcc(&stft, nzu!(40), &params.with_lifter(0))?;
 
 let dct = |l: &[f64], k: usize| -> f64 {
     l.iter().enumerate().map(|(i, li)| li * (PI * k as f64 * (i as f64 + 0.5) / m as f64).cos()).sum()
@@ -249,6 +251,7 @@ for t in 0..mel.data().ncols() {
 let largest = lib.data.iter().fold(0.0f64, |a, v| a.max(v.abs()));
 assert!((largest - 2298.06).abs() < 0.01);
 assert!(worst < 1e-8, "{worst}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 So with 40 bands and the lifter off, this crate's $c_0$ is $\sqrt{40} = 6.32$
@@ -271,32 +274,33 @@ use audio_samples::{AudioTransforms, nzu, sample_rate, white_noise};
 use spectrograms::{MelParams, MfccParams, SpectrogramParams, StftParams, WindowType};
 use std::time::Duration;
 
-let mel = MelParams::new(nzu!(128), 0.0, 8000.0).unwrap();
+let mel = MelParams::new(nzu!(128), 0.0, 8000.0)?;
 let doc = mel.explain_with(&ExplainContext::new().with_sample_rate(16_000.0).with_n_fft(256));
 println!("{doc}");
-let empty = doc.quantity("Empty filters").unwrap().value as usize;
+let empty = doc.quantity("Empty filters").ok_or("missing quantity")?.value as usize;
 assert_eq!(empty, 13);
 assert!(doc.has_warning_containing("contain no FFT bin"));
-assert!((doc.quantity("Narrowest band width").unwrap().value - 46.77).abs() < 0.01);
+assert!((doc.quantity("Narrowest band width").ok_or("missing quantity")?.value - 46.77).abs() < 0.01);
 
 // The computed spectrogram of white noise has exactly that many all-zero bands.
-let noise = white_noise::<f64>(Duration::from_millis(250), sample_rate!(16000), 0.5, Some(7));
-let sp = SpectrogramParams::new(StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true).unwrap(), 16_000.0).unwrap();
-let s = noise.mel_power_spectrogram(&sp, &mel).unwrap();
+let noise = white_noise::<f64>(Duration::from_millis(250), sample_rate!(16000), 0.5, Some(7))?;
+let sp = SpectrogramParams::new(StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true)?, 16_000.0)?;
+let s = noise.mel_power_spectrogram(&sp, &mel)?;
 let zero_rows = s.data().rows().into_iter().filter(|r| r.iter().all(|&v| v == 0.0)).count();
 assert_eq!(zero_rows, empty);
 
 // MFCC: the lifter weights 1 + 11 sin(pi k / 22) peak at k = 11.
 let mdoc = MfccParams::speech_standard().explain_with(&ExplainContext::new().with_n_mels(40));
-assert_eq!(mdoc.quantity("Largest lifter weight").unwrap().value, 12.0);
+assert_eq!(mdoc.quantity("Largest lifter weight").ok_or("missing quantity")?.value, 12.0);
 // A lifter shorter than the number of coefficients gives negative weights.
 let bad = MfccParams::speech_standard().with_lifter(10).explain_with(&ExplainContext::new().with_n_mels(40));
 assert!(bad.has_warning(WarningLevel::Caution));
 
 // Cepstrum: the longest quefrency of a 1024-point frame is 512 samples, so f0 > 31.25 Hz.
 let cdoc = topics::cepstrum(1024, 16_000.0);
-assert_eq!(cdoc.quantity("Lowest detectable f0").unwrap().value, 31.25);
+assert_eq!(cdoc.quantity("Lowest detectable f0").ok_or("missing quantity")?.value, 31.25);
 assert!(cdoc.has_warning_containing("no stand-alone cepstrum"));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

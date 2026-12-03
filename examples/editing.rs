@@ -5,16 +5,16 @@ fn main() {
 
 #[cfg(feature = "editing")]
 #[inline]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::operations::types::{FadeCurve, PadSide};
     use audio_samples::{AudioEditing, AudioSamples, AudioStatistics, sine_wave};
     use std::time::Duration;
 
-    let sample_rate_hz = core::num::NonZeroU32::new(44_100).unwrap();
+    let sample_rate_hz = audio_samples::sample_rate!(44_100);
 
     // Base signal: 1 second sine.
     let audio: AudioSamples<'static, f64> =
-        sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate_hz, 0.8);
+        sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate_hz, 0.8)?;
     println!(
         "Original:  dur={:.3}s  peak={:.4}",
         audio.duration_seconds(),
@@ -41,7 +41,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     let segments = audio.split(0.25f64)?;
     println!("Split into {} segments", segments.len());
     let reconstructed =
-        AudioSamples::concatenate_owned(non_empty_slice::NonEmptyVec::new(segments).unwrap())?;
+        AudioSamples::concatenate_owned(non_empty_slice::NonEmptyVec::new(segments)?)?;
     println!("Concatenated: dur={:.3}s", reconstructed.duration_seconds());
 
     // Repeat.
@@ -52,7 +52,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     let reversed = audio.reverse();
     println!(
         "Reverse: first_sample={:.4}",
-        reversed.as_mono().unwrap()[0]
+        reversed.as_mono().ok_or("expected mono audio")?[0]
     );
 
     // Pad to an exact duration.
@@ -60,12 +60,12 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     println!("Pad to 2s: dur={:.3}s", to_2s.duration_seconds());
 
     // Mix (static method on the trait).
-    let detuned = sine_wave::<f64>(445.0, Duration::from_secs(1), sample_rate_hz, 0.8);
+    let detuned = sine_wave::<f64>(445.0, Duration::from_secs(1), sample_rate_hz, 0.8)?;
     let sources = [audio, detuned];
     let weights = [0.7f64, 0.3f64];
     let mixed = AudioSamples::mix(
-        non_empty_slice::NonEmptySlice::from_slice(&sources).unwrap(),
-        Some(non_empty_slice::NonEmptySlice::from_slice(&weights).unwrap()),
+        non_empty_slice::NonEmptySlice::from_slice(&sources).ok_or("empty slice")?,
+        Some(non_empty_slice::NonEmptySlice::from_slice(&weights).ok_or("empty slice")?),
     )?;
     println!("Mixed: peak={:.4}  rms={:.4}", mixed.peak(), mixed.rms());
 

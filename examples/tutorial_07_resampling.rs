@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use audio_samples::educational::topics;
 use audio_samples::operations::types::ResamplingQuality;
-use audio_samples::{AudioSampleResult, AudioSamples, resample, sample_rate, sine_wave};
+use audio_samples::{AudioSamples, resample, sample_rate, sine_wave};
 
 /// Amplitude of the component at `f` Hz, from one DFT bin over `x`.
 /// Exact (no leakage) when `x` holds a whole number of periods of every
@@ -103,29 +103,36 @@ fn my_decimate(x: &[f64], q: usize, h: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 07: Resampling ==\n");
     let (fs_in, fs_out) = (48_000.0, 16_000.0);
     let dur = Duration::from_millis(250);
 
     // Test signal: a 1 kHz tone (kept) plus a 10 kHz tone (must be removed).
-    let keep = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5);
-    let drop = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5);
+    let keep = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5)?;
+    let drop = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5)?;
     let x: Vec<f64> = samples(&keep)
         .iter()
         .zip(samples(&drop))
         .map(|(a, b)| a + b)
         .collect();
     let input = AudioSamples::from_mono_vec(
-        non_empty_slice::NonEmptyVec::new(x.clone()).unwrap(),
+        non_empty_slice::NonEmptyVec::new(x.clone())?,
         sample_rate!(48000),
     );
 
     let doc = topics::resampling(fs_in, fs_out);
     println!("{doc}");
-    assert!((doc.quantity("Ratio").unwrap().value - 1.0 / 3.0).abs() < 1e-12);
+    assert!((doc.quantity("Ratio").ok_or("missing quantity")?.value - 1.0 / 3.0).abs() < 1e-12);
     // Medium's pass band ends at 0.90 x 8 kHz.
-    assert!((doc.quantity("Sinc pass-band edge").unwrap().value - 7_200.0).abs() < 1e-9);
+    assert!(
+        (doc.quantity("Sinc pass-band edge")
+            .ok_or("missing quantity")?
+            .value
+            - 7_200.0)
+            .abs()
+            < 1e-9
+    );
     assert!(doc.has_warning_containing("Downsampling"));
 
     // ---------------------------------------------------------------- 1, 2
@@ -176,10 +183,8 @@ fn main() -> AudioSampleResult<()> {
     println!("3. Time alignment");
     let mut imp = vec![0.0; 12_000];
     imp[3_000] = 1.0;
-    let imp = AudioSamples::from_mono_vec(
-        non_empty_slice::NonEmptyVec::new(imp).unwrap(),
-        sample_rate!(48000),
-    );
+    let imp =
+        AudioSamples::from_mono_vec(non_empty_slice::NonEmptyVec::new(imp)?, sample_rate!(48000));
     for q in [
         ResamplingQuality::Fast,
         ResamplingQuality::Medium,
@@ -188,7 +193,7 @@ fn main() -> AudioSampleResult<()> {
         let y = samples(&resample(&imp, sample_rate!(16000), q)?);
         let peak = (0..y.len())
             .max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs()))
-            .unwrap();
+            .ok_or("nothing to choose from")?;
         println!("     {q:>6}: impulse at input 3000 -> output peak at {peak} (3000 / 3 = 1000)");
         assert_eq!(peak, 1_000);
     }
@@ -243,7 +248,7 @@ fn main() -> AudioSampleResult<()> {
 
     // ---------------------------------------------------------------- 5
     println!("5. Upsampling 16 kHz -> 48 kHz: a 6 kHz tone (images at 16k +- 6k = 10k, 22k)");
-    let lo = sine_wave::<f64>(6_000.0, dur, sample_rate!(16000), 0.5);
+    let lo = sine_wave::<f64>(6_000.0, dur, sample_rate!(16000), 0.5)?;
     let mid48 = 3_600..8_400; // 100 ms: whole periods of 6 kHz and 10 kHz at 48 kHz
     // Linear interpolation by 3 = zero-stuffing then the triangular FIR
     // [1, 2, 3, 2, 1] / 3, whose gain is (3 + 4 cos w + 2 cos 2w) / 3.

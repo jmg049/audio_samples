@@ -61,7 +61,7 @@ fn db(x: f64) -> f64 {
     20.0 * x.log10()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== Tutorial 01: sampling and aliasing ===\n");
 
     // ------------------------------------------------------------------
@@ -78,7 +78,10 @@ fn main() {
     for (f, fs, expected) in cases {
         let by_hand = fold(f, fs);
         let doc = topics::aliasing(f, fs);
-        let lib = doc.quantity("Alias frequency").expect("quantity").value;
+        let lib = doc
+            .quantity("Alias frequency")
+            .ok_or("missing quantity")?
+            .value;
         println!(
             "   {f:>7} Hz sampled at {fs:>6} Hz appears at {by_hand:>6} Hz (library: {lib} Hz)"
         );
@@ -94,15 +97,14 @@ fn main() {
     println!("\n2. An 11 kHz tone at 48 kHz, reduced to 16 kHz");
     let fs_lo = 16_000.0;
     let f_tone = 11_000.0;
-    let hi = sine_wave::<f64>(f_tone, Duration::from_millis(250), sample_rate!(48000), 0.5);
-    let hi_s = hi.as_slice().expect("contiguous");
+    let hi = sine_wave::<f64>(f_tone, Duration::from_millis(250), sample_rate!(48000), 0.5)?;
+    let hi_s = hi.as_slice().ok_or("audio is not contiguous")?;
     assert_eq!(hi_s.len(), 12_000);
 
     // (a) Naive decimation in plain Rust: keep every third sample.
     let naive: Vec<f64> = hi_s.iter().step_by(3).copied().collect();
     assert_eq!(naive.len(), 4_000);
-    let naive_audio = AudioSamples::new_mono(ndarray::Array1::from(naive), sample_rate!(16000))
-        .expect("non-empty");
+    let naive_audio = AudioSamples::new_mono(ndarray::Array1::from(naive), sample_rate!(16000))?;
 
     // 4000 samples at 16 kHz: a 4000-point DFT has 4 Hz bins, so 5 kHz is bin 1250.
     let n_fft = 4_000;
@@ -133,9 +135,9 @@ fn main() {
         ResamplingQuality::Medium,
         ResamplingQuality::High,
     ] {
-        let y = resample(&hi, sample_rate!(16000), q).expect("resample");
+        let y = resample(&hi, sample_rate!(16000), q)?;
         assert_eq!(y.samples_per_channel().get(), 4_000);
-        let ys = y.as_slice().expect("contiguous");
+        let ys = y.as_slice().ok_or("audio is not contiguous")?;
         let steady_db = db(tone_amplitude(&ys[1_200..2_800], 5_000.0, fs_lo) / 0.5);
         println!(
             "   {q:>6} tier, steady state (middle 100 ms): 5 kHz residue at {steady_db:.1} dB"
@@ -145,7 +147,7 @@ fn main() {
 
     // Over the whole 250 ms, the abrupt start and end of the tone are broadband
     // clicks that the filter passes; they, not aliasing, dominate the spectrum.
-    let high = resample(&hi, sample_rate!(16000), ResamplingQuality::High).expect("resample");
+    let high = resample(&hi, sample_rate!(16000), ResamplingQuality::High)?;
     let spec_high = magnitude_spectrum(&high, n_fft);
     let bin_5k_db = db(spec_naive[peak_bin] / spec_high[1_250]);
     let top_bin = argmax(&spec_high);
@@ -161,7 +163,7 @@ fn main() {
     assert_eq!(top_hz, 7_652.0);
     assert!(top_hz > 0.913 * 8_000.0 && top_hz < 8_000.0);
     assert!((largest_db - 74.5).abs() < 0.1);
-    let high_s = high.as_slice().expect("contiguous");
+    let high_s = high.as_slice().ok_or("audio is not contiguous")?;
     let max_abs = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let (edge, middle) = (max_abs(&high_s[..50]), max_abs(&high_s[1_200..2_800]));
     println!(
@@ -180,8 +182,8 @@ fn main() {
     let f0 = 700.0;
     let fs = 16_000.0;
     let one_s = Duration::from_secs(1);
-    let naive_sq = square_wave::<f64>(f0, one_s, sample_rate!(16000), 1.0);
-    let bl_sq = square_wave_bandlimited::<f64>(f0, one_s, sample_rate!(16000), 1.0);
+    let naive_sq = square_wave::<f64>(f0, one_s, sample_rate!(16000), 1.0)?;
+    let bl_sq = square_wave_bandlimited::<f64>(f0, one_s, sample_rate!(16000), 1.0)?;
     let n = 16_000;
     // 700 whole periods fit in the block, so every harmonic and every alias
     // falls exactly on an integer-Hz bin: no window is needed.
@@ -227,11 +229,22 @@ fn main() {
     // ------------------------------------------------------------------
     println!("\n4. topics::sampling(16 kHz) and topics::aliasing(11 kHz, 16 kHz)\n");
     let s = topics::sampling(16_000.0);
-    assert_eq!(s.quantity("Nyquist frequency").expect("q").value, 8_000.0);
-    assert_eq!(s.quantity("Sampling period").expect("q").value, 0.0625);
+    assert_eq!(
+        s.quantity("Nyquist frequency")
+            .ok_or("missing quantity")?
+            .value,
+        8_000.0
+    );
+    assert_eq!(
+        s.quantity("Sampling period")
+            .ok_or("missing quantity")?
+            .value,
+        0.0625
+    );
     println!("{s}");
     let a = topics::aliasing(11_000.0, 16_000.0);
     assert!(a.has_warning_containing("will alias to 5000 Hz"));
     println!("{a}");
     println!("All assertions passed.");
+    Ok(())
 }

@@ -5,7 +5,7 @@ pub fn main() {
 }
 
 #[cfg(feature = "parametric-eq")]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::time::Duration;
 
     use audio_samples::{AudioStatistics, ToneComponent, compound_tone};
@@ -14,7 +14,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         AudioParametricEq,
         types::{EqBand, ParametricEq},
     };
-    let sample_rate_hz = core::num::NonZeroU32::new(44_100).unwrap();
+    let sample_rate_hz = audio_samples::sample_rate!(44_100);
 
     // A harmonic tone (rich spectrum) makes EQ effects visible.
     let components = [
@@ -24,8 +24,9 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         ToneComponent::new(1760.0, 0.15),
     ];
     let components_slice: &[_] = &components;
-    let non_empty = non_empty_slice::NonEmptySlice::from_slice(components_slice).unwrap();
-    let mut audio = compound_tone::<f64>(non_empty, Duration::from_secs(1), sample_rate_hz);
+    let non_empty =
+        non_empty_slice::NonEmptySlice::from_slice(components_slice).ok_or("empty slice")?;
+    let mut audio = compound_tone::<f64>(non_empty, Duration::from_secs(1), sample_rate_hz)?;
     println!("Input: peak={:.4} rms={:.4}", audio.peak(), audio.rms());
 
     // Build an EQ: low shelf cut, mid peak boost, high shelf boost.

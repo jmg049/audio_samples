@@ -120,10 +120,10 @@ fn phase(x: &[f64], f: f64, fs: f64) -> f64 {
 }
 
 let dur = Duration::from_millis(250);
-let a = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5);
-let b = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5);
-let x: Vec<f64> = a.as_slice().unwrap().iter().zip(b.as_slice().unwrap()).map(|(p, q)| p + q).collect();
-let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone()).unwrap(), sample_rate!(48000));
+let a = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5)?;
+let b = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5)?;
+let x: Vec<f64> = a.as_slice().ok_or("audio is not contiguous")?.iter().zip(b.as_slice().ok_or("audio is not contiguous")?).map(|(p, q)| p + q).collect();
+let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone())?, sample_rate!(48000));
 
 let mid = 1_200..2_800; // middle 100 ms of the 16 kHz output
 let db = |v: f64| 20.0 * v.log10();
@@ -136,9 +136,9 @@ assert!(db(amplitude(&naive[mid.clone()], 6_000.0, 16_000.0) / 0.5).abs() < 1e-9
 
 let mut results = Vec::new();
 for q in [ResamplingQuality::Fast, ResamplingQuality::Medium, ResamplingQuality::High] {
-    let y = resample(&input, sample_rate!(16000), q).unwrap();
+    let y = resample(&input, sample_rate!(16000), q)?;
     assert_eq!(y.samples_per_channel().get(), 4_000); // ceil(12000 / 3)
-    let y = y.as_slice().unwrap();
+    let y = y.as_slice().ok_or("audio is not contiguous")?;
     let pass_db = db(amplitude(&y[mid.clone()], 1_000.0, 16_000.0) / 0.5);
     let alias_db = db(amplitude(&y[mid.clone()], 6_000.0, 16_000.0) / 0.5);
     // Shift in output frames: phase difference / (2 pi f / fs).
@@ -153,6 +153,7 @@ assert!(results.iter().all(|(p, _, _)| p.abs() < 1e-3));
 assert!(results.iter().all(|&(_, a, _)| a < -180.0));
 // ... and adds no delay: the shift is zero to rounding error.
 assert!(results.iter().all(|(_, _, s)| s.abs() < 1e-9));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch07-alias-suppression -->
@@ -207,8 +208,8 @@ use audio_samples::{sample_rate, sine_wave};
 use std::f64::consts::PI;
 use std::time::Duration;
 
-let x = sine_wave::<f64>(10_000.0, Duration::from_millis(100), sample_rate!(48000), 0.5);
-let x = x.as_slice().unwrap();
+let x = sine_wave::<f64>(10_000.0, Duration::from_millis(100), sample_rate!(48000), 0.5)?;
+let x = x.as_slice().ok_or("audio is not contiguous")?;
 let y: Vec<f64> = x.iter().step_by(3).copied().collect(); // 1600 samples at 16 kHz
 assert_eq!(y.len(), 1_600);
 for (m, &v) in y.iter().enumerate() {
@@ -216,6 +217,7 @@ for (m, &v) in y.iter().enumerate() {
     // Tolerance: sin of arguments up to ~6e3 rad carries ~1e-12 of rounding.
     assert!((v - six_khz).abs() < 1e-9);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **A windowed-sinc decimator, written out.** Low-pass with a 193-tap
@@ -298,9 +300,9 @@ let g = |f: f64| {
     let w = 2.0 * PI * f / fs;
     20.0 * ((3.0 + 4.0 * w.cos() + 2.0 * (2.0 * w).cos()) / 9.0).abs().log10()
 };
-let x = sine_wave::<f64>(6_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
-let y = resample(&x, sample_rate!(48000), ResamplingQuality::Fast).unwrap();
-let y = &y.as_slice().unwrap()[3_600..8_400]; // 100 ms: whole periods of 6 and 10 kHz
+let x = sine_wave::<f64>(6_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
+let y = resample(&x, sample_rate!(48000), ResamplingQuality::Fast)?;
+let y = &y.as_slice().ok_or("audio is not contiguous")?[3_600..8_400]; // 100 ms: whole periods of 6 and 10 kHz
 let level = |f: f64| {
     let (re, im) = y.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, &v)| {
         let ph = 2.0 * PI * f * n as f64 / fs;
@@ -312,6 +314,7 @@ let level = |f: f64| {
 assert!((level(6_000.0) - g(6_000.0)).abs() < 1e-6);
 assert!((level(10_000.0) - g(10_000.0)).abs() < 1e-6);
 assert!((g(6_000.0) + 3.77).abs() < 0.01 && (g(10_000.0) + 11.8).abs() < 0.05);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The sinc tiers pass the 6 kHz tone unchanged (to 0.0001 dB) and remove the
@@ -324,10 +327,10 @@ use audio_samples::{resample, sample_rate, sine_wave};
 use std::f64::consts::PI;
 use std::time::Duration;
 
-let x = sine_wave::<f64>(6_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
+let x = sine_wave::<f64>(6_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
 for q in [ResamplingQuality::Medium, ResamplingQuality::High] {
-    let y = resample(&x, sample_rate!(48000), q).unwrap();
-    let y = &y.as_slice().unwrap()[3_600..8_400];
+    let y = resample(&x, sample_rate!(48000), q)?;
+    let y = &y.as_slice().ok_or("audio is not contiguous")?[3_600..8_400];
     let level = |f: f64| {
         let (re, im) = y.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, &v)| {
             let ph = 2.0 * PI * f * n as f64 / 48_000.0;
@@ -338,6 +341,7 @@ for q in [ResamplingQuality::Medium, ResamplingQuality::High] {
     assert!(level(6_000.0).abs() < 1e-4);
     assert!(level(10_000.0) < -180.0);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch07-upsampling-images -->
@@ -396,9 +400,9 @@ let amp = |y: &[f64]| {
     });
     2.0 * (re * re + im * im).sqrt() / y.len() as f64
 };
-assert_eq!(topics::aliasing(13_000.0, 16_000.0).quantity("Alias frequency").unwrap().value, 3_000.0);
-let x = sine_wave::<f64>(13_000.0, Duration::from_millis(100), sample_rate!(48000), 0.5);
-let naive: Vec<f64> = x.as_slice().unwrap().iter().step_by(3).copied().collect();
+assert_eq!(topics::aliasing(13_000.0, 16_000.0).quantity("Alias frequency").ok_or("missing quantity")?.value, 3_000.0);
+let x = sine_wave::<f64>(13_000.0, Duration::from_millis(100), sample_rate!(48000), 0.5)?;
+let naive: Vec<f64> = x.as_slice().ok_or("audio is not contiguous")?.iter().step_by(3).copied().collect();
 assert_eq!(naive.len(), 1_600); // 300 whole periods of 3 kHz
 assert!((amp(&naive) - 0.5).abs() < 1e-9);
 
@@ -407,12 +411,13 @@ for (q, mid_db) in [
     (ResamplingQuality::Medium, -220.0),
     (ResamplingQuality::High, -220.0),
 ] {
-    let y = resample(&x, sample_rate!(16000), q).unwrap();
-    let y = y.as_slice().unwrap();
+    let y = resample(&x, sample_rate!(16000), q)?;
+    let y = y.as_slice().ok_or("audio is not contiguous")?;
     let db = |a: f64| 20.0 * (a / 0.5).log10();
     assert!(db(amp(&y[400..1_200])) < mid_db); // middle 50 ms: 150 periods
     assert!((db(amp(y)) + 74.0).abs() < 0.5); // whole signal: the edge clicks
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 2. $\omega = 2\pi \cdot 2000/48000 = \pi/12$, so
@@ -428,15 +433,16 @@ let w = PI / 12.0;
 let predicted = 20.0 * ((3.0 + 4.0 * w.cos() + 2.0 * (2.0 * w).cos()) / 9.0).log10();
 assert!((predicted + 0.40).abs() < 0.005);
 
-let x = sine_wave::<f64>(2_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
-let y = resample(&x, sample_rate!(48000), ResamplingQuality::Fast).unwrap();
-let y = &y.as_slice().unwrap()[3_600..8_400];
+let x = sine_wave::<f64>(2_000.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
+let y = resample(&x, sample_rate!(48000), ResamplingQuality::Fast)?;
+let y = &y.as_slice().ok_or("audio is not contiguous")?[3_600..8_400];
 let (re, im) = y.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, &v)| {
     let ph = 2.0 * PI * 2_000.0 * n as f64 / 48_000.0;
     (re + v * ph.cos(), im - v * ph.sin())
 });
 let measured = 20.0 * (2.0 * (re * re + im * im).sqrt() / y.len() as f64 / 0.5).log10();
 assert!((measured - predicted).abs() < 0.01);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 3. It is. Output sample $m$ is evaluated at the exact input position
@@ -452,9 +458,9 @@ use audio_samples::{resample, sample_rate, sine_wave};
 use std::f64::consts::PI;
 use std::time::Duration;
 
-let x = sine_wave::<f64>(1_000.0, Duration::from_millis(250), sample_rate!(44100), 0.5);
-let y = resample(&x, sample_rate!(16000), ResamplingQuality::High).unwrap();
-let y = y.as_slice().unwrap();
+let x = sine_wave::<f64>(1_000.0, Duration::from_millis(250), sample_rate!(44100), 0.5)?;
+let y = resample(&x, sample_rate!(16000), ResamplingQuality::High)?;
+let y = y.as_slice().ok_or("audio is not contiguous")?;
 assert_eq!(y.len(), 4_000); // ceil(11025 * 160 / 441)
 let err = (800..2_400)
     .map(|n| (y[n] - 0.5 * (2.0 * PI * 1_000.0 * n as f64 / 16_000.0).sin()).abs())
@@ -463,6 +469,7 @@ assert!(err < 1e-7);
 let slope = 0.5 * 2.0 * PI / 16.0; // largest error per frame of shift
 assert!((slope - 0.196).abs() < 0.001);
 assert!(1e-7 / slope < 5.1e-7);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

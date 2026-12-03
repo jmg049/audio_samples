@@ -95,25 +95,25 @@ use audio_samples::{AudioProcessing, AudioTransforms, nzu, sample_rate, sine_wav
 use spectrograms::{WindowType, make_window};
 use std::time::Duration;
 
-let spectrum = |f: f64, wt: WindowType| -> Vec<f64> {
+let spectrum = |f: f64, wt: WindowType| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
     let w = make_window::<f64>(wt, nzu!(512));
-    sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0) // 512 samples
-        .apply_window_f64(&w).unwrap()
-        .rfft(nzu!(512)).unwrap().row(0).to_vec()
+    let tone = sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0)?; // 512 samples
+    Ok(tone.apply_window_f64(&w)?.rfft(nzu!(512))?.row(0).to_vec())
 };
 let db = |r: f64| 20.0 * r.log10();
 let peak = |s: &[f64]| s.iter().copied().fold(0.0, f64::max);
 
 // Rectangular (no window): the peak drops by 3.86 dB off-bin, and 19.5 bins
 // away the leakage is 34 dB down.
-let (on, off) = (spectrum(1000.0, WindowType::Rectangular), spectrum(1015.625, WindowType::Rectangular));
+let (on, off) = (spectrum(1000.0, WindowType::Rectangular)?, spectrum(1015.625, WindowType::Rectangular)?);
 assert!((db(peak(&on) / peak(&off)) - 3.86).abs() < 0.01);
 assert!((db(off[52] / peak(&off)) + 34.0).abs() < 0.1);
 
 // Hann: the peak drops by 1.42 dB, and 19.5 bins away the leakage is 86 dB down.
-let (on, off) = (spectrum(1000.0, WindowType::Hanning), spectrum(1015.625, WindowType::Hanning));
+let (on, off) = (spectrum(1000.0, WindowType::Hanning)?, spectrum(1015.625, WindowType::Hanning)?);
 assert!((db(peak(&on) / peak(&off)) - 1.42).abs() < 0.01);
 assert!((db(off[52] / peak(&off)) + 86.0).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 (The rectangular drop of 3.86 dB is slightly less than the window's 3.92 dB
@@ -130,22 +130,25 @@ use spectrograms::{WindowType, make_window};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-let peaks_near_1khz = |dur: Duration, n_fft: usize| -> usize {
-    let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0);
-    let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0);
-    let v: Vec<f64> = a.as_slice().unwrap().iter().zip(b.as_slice().unwrap()).map(|(p, q)| p + q).collect();
-    let w = make_window::<f64>(WindowType::Hanning, NonZeroUsize::new(v.len()).unwrap());
-    let m = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000)).unwrap()
-        .apply_window_f64(&w).unwrap()
-        .rfft(NonZeroUsize::new(n_fft).unwrap()).unwrap().row(0).to_vec();
+let peaks_near_1khz = |dur: Duration, n_fft: usize| -> Result<usize, Box<dyn std::error::Error>> {
+    let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0)?;
+    let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0)?;
+    let a = a.as_slice().ok_or("audio is not contiguous")?;
+    let b = b.as_slice().ok_or("audio is not contiguous")?;
+    let v: Vec<f64> = a.iter().zip(b).map(|(p, q)| p + q).collect();
+    let w = make_window::<f64>(WindowType::Hanning, NonZeroUsize::new(v.len()).ok_or("empty signal")?);
+    let m = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000))?
+        .apply_window_f64(&w)?
+        .rfft(NonZeroUsize::new(n_fft).ok_or("n_fft is 0")?)?.row(0).to_vec();
     let bin = 16_000.0 / n_fft as f64;
     let (lo, hi) = ((900.0 / bin) as usize, (1120.0 / bin) as usize);
     let top = m[lo..hi].iter().copied().fold(0.0, f64::max);
-    (lo..hi).filter(|&i| m[i] > m[i - 1] && m[i] >= m[i + 1] && m[i] > 0.5 * top).count()
+    Ok((lo..hi).filter(|&i| m[i] > m[i - 1] && m[i] >= m[i + 1] && m[i] > 0.5 * top).count())
 };
-assert_eq!(peaks_near_1khz(Duration::from_millis(32), 512), 1);   // 512 samples
-assert_eq!(peaks_near_1khz(Duration::from_millis(32), 8192), 1);  // zero-padded: still 1
-assert_eq!(peaks_near_1khz(Duration::from_millis(256), 8192), 2); // 4096 samples: resolved
+assert_eq!(peaks_near_1khz(Duration::from_millis(32), 512)?, 1);   // 512 samples
+assert_eq!(peaks_near_1khz(Duration::from_millis(32), 8192)?, 1);  // zero-padded: still 1
+assert_eq!(peaks_near_1khz(Duration::from_millis(256), 8192)?, 2); // 4096 samples: resolved
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch03-zero-padding -->
@@ -261,24 +264,26 @@ use spectrograms::{WindowType, make_window};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-let nz = |n: usize| NonZeroUsize::new(n).unwrap();
-let hann_mag = |v: Vec<f64>, fs: u32, n_fft: usize| -> Vec<f64> {
-    let w = make_window::<f64>(WindowType::Hanning, nz(v.len()));
-    AudioSamples::new_mono(ndarray::Array1::from(v), std::num::NonZeroU32::new(fs).unwrap()).unwrap()
-        .apply_window_f64(&w).unwrap().rfft(nz(n_fft)).unwrap().row(0).to_vec()
+let hann_mag = |v: Vec<f64>, fs: u32, n_fft: usize| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    let len = NonZeroUsize::new(v.len()).ok_or("empty signal")?;
+    let n_fft = NonZeroUsize::new(n_fft).ok_or("n_fft is 0")?;
+    let fs = std::num::NonZeroU32::new(fs).ok_or("sample rate is 0")?;
+    let w = make_window::<f64>(WindowType::Hanning, len);
+    Ok(AudioSamples::new_mono(ndarray::Array1::from(v), fs)?
+        .apply_window_f64(&w)?.rfft(n_fft)?.row(0).to_vec())
 };
-let argmax = |m: &[f64]| (0..m.len()).max_by(|&a, &b| m[a].total_cmp(&m[b])).unwrap();
+let argmax = |m: &[f64]| (0..m.len()).max_by(|&a, &b| m[a].total_cmp(&m[b])).unwrap_or(0);
 
 // 1. k = round(440 * 4096 / 44100) = round(40.87) = 41, at 41 * 44100 / 4096 = 441.43 Hz.
 let k = (440.0f64 * 4096.0 / 44_100.0).round() as usize;
 assert_eq!(k, 41);
 assert!((k as f64 * 44_100.0 / 4096.0 - 441.43).abs() < 0.01);
 let tone: Vec<f64> = (0..4096).map(|n| (2.0 * std::f64::consts::PI * 440.0 * n as f64 / 44_100.0).sin()).collect();
-assert_eq!(argmax(&hann_mag(tone, 44_100, 4096)), 41);
+assert_eq!(argmax(&hann_mag(tone, 44_100, 4096)?), 41);
 
 // 2. A * sum(w) / 2 = 0.5 * 511.5 / 2 = 127.875 (sum of a symmetric Hann is (N-1)/2).
-let x = sine_wave::<f64>(1000.0, Duration::from_millis(64), sample_rate!(16000), 0.5); // bin 64
-let m = hann_mag(x.as_slice().unwrap().to_vec(), 16_000, 1024);
+let x = sine_wave::<f64>(1000.0, Duration::from_millis(64), sample_rate!(16000), 0.5)?; // bin 64
+let m = hann_mag(x.as_slice().ok_or("audio is not contiguous")?.to_vec(), 16_000, 1024)?;
 // The tone's negative-frequency image leaks a little into bin 64: allow 1e-3.
 assert!((m[64] - 127.875).abs() < 1e-3);
 
@@ -286,19 +291,20 @@ assert!((m[64] - 127.875).abs() < 1e-3);
 //    the next power of two is 4096.
 let n_min = 2.0 * 16_000.0 / 10.0;
 assert_eq!(n_min, 3200.0);
-let count = |n: usize| -> usize {
+let count = |n: usize| -> Result<usize, Box<dyn std::error::Error>> {
     let v: Vec<f64> = (0..n).map(|i| {
         let t = i as f64 / 16_000.0;
         (2.0 * std::f64::consts::PI * 1000.0 * t).sin() + (2.0 * std::f64::consts::PI * 1010.0 * t).sin()
     }).collect();
-    let m = hann_mag(v, 16_000, n);
+    let m = hann_mag(v, 16_000, n)?;
     let bin = 16_000.0 / n as f64;
     let (lo, hi) = ((950.0 / bin) as usize, (1060.0 / bin) as usize);
     let top = m[lo..hi].iter().copied().fold(0.0, f64::max);
-    (lo..hi).filter(|&i| m[i] > m[i - 1] && m[i] >= m[i + 1] && m[i] > 0.5 * top).count()
+    Ok((lo..hi).filter(|&i| m[i] > m[i - 1] && m[i] >= m[i + 1] && m[i] > 0.5 * top).count())
 };
-assert_eq!(count(4096), 2);
-assert_eq!(count(1024), 1);
+assert_eq!(count(4096)?, 2);
+assert_eq!(count(1024)?, 1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

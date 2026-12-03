@@ -392,7 +392,7 @@ fn codec(figs: &mut Figures) -> Result {
         Duration::from_millis(500),
         sample_rate!(44100),
         0.5,
-    );
+    )?;
     let snr_db = |budget: u32| -> Result<f64> {
         let n_bands = NonZeroUsize::new(24).ok_or("24")?;
         let layout = BandLayout::bark(n_bands, 44_100.0, NonZeroUsize::new(1024).ok_or("1024")?);

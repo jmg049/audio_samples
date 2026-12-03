@@ -9,14 +9,15 @@
 //! use audio_samples::{sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-//! let power = audio.iirt(&IirtConfig::new()).unwrap();
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+//! let power = audio.iirt(&IirtConfig::new())?;
 //! assert_eq!(power.dim().1, 85);
 //! // MIDI 69 (A4) is band 45.
 //! let band = (0..85)
-//!     .max_by(|&a, &b| power[[0, a, 5]].partial_cmp(&power[[0, b, 5]]).unwrap())
-//!     .unwrap();
+//!     .max_by(|&a, &b| power[[0, a, 5]].total_cmp(&power[[0, b, 5]]))
+//!     .ok_or("no bands")?;
 //! assert_eq!(band, 45);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`mr_frequencies`]: the centre frequency and sample rate of each semitone from

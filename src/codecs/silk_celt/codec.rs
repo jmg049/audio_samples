@@ -110,7 +110,7 @@ pub struct SilkCeltEncodedAudio {
 ///
 /// ```rust
 /// # use audio_samples::{sample_rate, sine_wave};
-/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(48000), 0.5);
+/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(48000), 0.5)?;
 /// use audio_samples::codecs::{encode, decode};
 /// use audio_samples::codecs::silk_celt::{SilkCeltCodec, SilkCeltConfig, SilkCeltMode};
 /// use spectrograms::WindowType;

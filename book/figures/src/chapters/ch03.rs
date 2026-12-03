@@ -24,7 +24,7 @@ fn nz(n: usize) -> Result<NonZeroUsize> {
 fn spectrum(f: f64, wt: WindowType) -> Result<Vec<f64>> {
     let w = make_window::<f64>(wt, nzu!(512));
     Ok(
-        sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0)
+        sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0)?
             .apply_window_f64(&w)?
             .rfft(nzu!(512))?
             .row(0)
@@ -226,8 +226,8 @@ fn windows(figs: &mut Figures) -> Result {
 fn zero_padding(figs: &mut Figures) -> Result {
     // The chapter's analysis, returning the spectrum as well as the peak count.
     let analyse = |dur: Duration, n_fft: usize| -> Result<(usize, Vec<(f64, f64)>)> {
-        let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0);
-        let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0);
+        let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0)?;
+        let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0)?;
         let v: Vec<f64> = a
             .as_slice()
             .ok_or("mono slice")?

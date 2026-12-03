@@ -36,7 +36,7 @@
 //! use std::time::Duration;
 //!
 //! let audio: AudioSamples<'static, f32> =
-//!     sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.8);
+//!     sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.8)?;
 //!
 //! let (result, explanations) = audio
 //!     .explaining(ExplainMode::Both)
@@ -48,6 +48,7 @@
 //!
 //! let html = educational::render_explanation_document(&explanations, "Processing walkthrough");
 //! assert!(html.contains("<html"));
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 use explainable::{ExplainDisplay, Explainable, Explanation, RenderVisual};

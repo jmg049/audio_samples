@@ -27,6 +27,7 @@ use super::{BandLayout, PerceptualAnalysisResult, PsychoacousticConfig};
 /// Bring the trait into scope and call the method on any mono [`AudioSamples`]:
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// # #[cfg(feature = "psychoacoustic")] {
 /// use audio_samples::{
 ///     AudioPerceptualAnalysis, BandLayout, PsychoacousticConfig,
@@ -37,14 +38,14 @@ use super::{BandLayout, PerceptualAnalysisResult, PsychoacousticConfig};
 /// use std::num::NonZeroUsize;
 /// use std::time::Duration;
 ///
-/// let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5);
+/// let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5)?;
 ///
-/// let n_bins = NonZeroUsize::new(1024).unwrap();
-/// let layout = BandLayout::bark(NonZeroUsize::new(24).unwrap(), 44100.0, n_bins);
+/// let n_bins = nzu!(1024);
+/// let layout = BandLayout::bark(nzu!(24), 44100.0, n_bins);
 ///
 /// // Build a minimal config (24 uniform weights, standard masking parameters).
 /// let weights: Vec<f32> = vec![1.0; 24];
-/// let weights_slice = NonEmptySlice::from_slice(&weights).unwrap();
+/// let weights_slice = NonEmptySlice::from_slice(&weights).ok_or("no band weights")?;
 /// let config = PsychoacousticConfig::new(
 ///     -60.0,  // noise_floor dB
 ///     14.5,   // masking_gain dB (tonal; constant simplification of Johnston's 14.5 + z)
@@ -55,9 +56,10 @@ use super::{BandLayout, PerceptualAnalysisResult, PsychoacousticConfig};
 ///     1e-10,  // epsilon
 /// );
 ///
-/// let result = signal.analyse_psychoacoustic(WindowType::Hanning, &layout, &config).unwrap();
+/// let result = signal.analyse_psychoacoustic(WindowType::Hanning, &layout, &config)?;
 /// assert_eq!(result.band_metrics.len().get(), 24);
 /// # }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// [`BandMetrics`]: super::BandMetrics

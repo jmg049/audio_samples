@@ -17,7 +17,7 @@ use audio_samples::{
 };
 
 fn sine_f32(freq: f64, ms: u64, amp: f64) -> AudioSamples<'static, f32> {
-    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp)
+    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp).unwrap()
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn extract_channel_is_mono() {
 #[test]
 fn extract_channel_preserves_sample_rate() {
     let sr = sample_rate!(22050);
-    let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sr, 0.5);
+    let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sr, 0.5).unwrap();
     let stereo = audio.duplicate_to_channels(2).unwrap();
     let ch = stereo.extract_channel(0).unwrap();
     assert_eq!(ch.sample_rate(), sr, "extract_channel changed sample rate");
@@ -110,7 +110,7 @@ fn to_stereo_then_to_mono_preserves_first_sample() {
 #[test]
 fn to_stereo_preserves_sample_rate() {
     let sr = sample_rate!(48000);
-    let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sr, 0.5);
+    let audio = sine_wave::<f32>(440.0, Duration::from_millis(50), sr, 0.5).unwrap();
     let stereo = audio.to_stereo(StereoConversionMethod::Duplicate).unwrap();
     assert_eq!(stereo.sample_rate(), sr);
 }

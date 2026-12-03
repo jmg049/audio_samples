@@ -279,7 +279,8 @@ fn am_signal_is_standard_am() {
             Duration::from_secs(1),
             sample_rate!(8000),
             a,
-        );
+        )
+        .unwrap();
         let v = to_vec(&x);
         let carrier = tone_amplitude(&v, fs, 1000.0);
         let lower = tone_amplitude(&v, fs, 900.0);

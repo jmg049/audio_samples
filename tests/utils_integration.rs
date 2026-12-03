@@ -27,7 +27,7 @@ use audio_samples::{AudioSampleError, AudioSamples, sample_rate};
 use ndarray::Array1;
 
 fn sine_f64(freq: f64, ms: u64, amp: f64) -> AudioSamples<'static, f64> {
-    sine_wave::<f64>(freq, Duration::from_millis(ms), sample_rate!(44100), amp)
+    sine_wave::<f64>(freq, Duration::from_millis(ms), sample_rate!(44100), amp).unwrap()
 }
 
 fn mono_f64(data: Vec<f64>) -> AudioSamples<'static, f64> {

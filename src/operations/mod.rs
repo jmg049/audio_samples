@@ -16,11 +16,12 @@
 //! use audio_samples::{sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(8000), 0.25);
-//! let louder = audio.normalize(NormalizationConfig::peak(1.0)).unwrap();
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(8000), 0.25)?;
+//! let louder = audio.normalize(NormalizationConfig::peak(1.0))?;
 //! assert!((louder.peak() - 1.0).abs() < 1e-6);
 //! assert!((audio.peak() - 0.25).abs() < 1e-6); // the original is unchanged
 //! # }
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## Choosing between overlapping APIs

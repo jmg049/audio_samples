@@ -139,13 +139,14 @@ use std::time::Duration;
 
 // let audio: AudioSamples<'static, f32> = audio_samples_io::read("file.wav")?;
 let audio: AudioSamples<'static, f32> =
-    sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5);
+    sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5)?;
 
 // y, sr = librosa.load("file.wav")
-let mono = audio.to_mono(MonoConversionMethod::Average).unwrap();
-let y = mono.resample(sample_rate!(22050), ResamplingQuality::High).unwrap();
+let mono = audio.to_mono(MonoConversionMethod::Average)?;
+let y = mono.resample(sample_rate!(22050), ResamplingQuality::High)?;
 assert_eq!(y.sample_rate().get(), 22050);
 assert_eq!(y.samples_per_channel().get(), 22050);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `examples/rust_pipeline.rs` in the

@@ -90,7 +90,7 @@ fn my_yin(x: &[f64], min_tau: usize, max_tau: usize, threshold: f64) -> (Option<
     (Some(tau as f64 + shift), cmnd)
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 09: pitch by autocorrelation and YIN ==\n");
 
     // ------------------------------------------------------------ 1. Resolution
@@ -104,15 +104,13 @@ fn main() {
         (880.0, 8.89, 1.2354),
     ];
     for (f0, ac_err, yin_err) in quoted {
-        let x = sine_wave::<f64>(f0, Duration::from_millis(50), sample_rate!(16000), 0.8);
+        let x = sine_wave::<f64>(f0, Duration::from_millis(50), sample_rate!(16000), 0.8)?;
         let ac = x
-            .detect_pitch_autocorr(80.0, 1000.0)
-            .expect("valid range")
-            .expect("voiced");
+            .detect_pitch_autocorr(80.0, 1000.0)?
+            .ok_or("no pitch found")?;
         let yin = x
-            .detect_pitch_yin(0.1, 80.0, 1000.0)
-            .expect("valid range")
-            .expect("voiced");
+            .detect_pitch_yin(0.1, 80.0, 1000.0)?
+            .ok_or("no pitch found")?;
         let tau = FS / f0;
         let step = FS / tau.floor() - FS / tau.ceil();
         println!(
@@ -130,9 +128,13 @@ fn main() {
         assert!(((ac - f0) - ac_err).abs() < 0.005);
         assert!(((yin - f0) - yin_err).abs() < 5e-5);
     }
-    let x440 = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8);
-    let ac440 = x440.detect_pitch_autocorr(80.0, 1000.0).unwrap().unwrap();
-    let yin440 = x440.detect_pitch_yin(0.1, 80.0, 1000.0).unwrap().unwrap();
+    let x440 = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8)?;
+    let ac440 = x440
+        .detect_pitch_autocorr(80.0, 1000.0)?
+        .ok_or("no pitch found")?;
+    let yin440 = x440
+        .detect_pitch_yin(0.1, 80.0, 1000.0)?
+        .ok_or("no pitch found")?;
     assert!((ac440 - 16_000.0 / 36.0).abs() < 1e-9); // 444.44 Hz, lag 36
     assert!((yin440 - 440.0986).abs() < 5e-5);
     println!("   440 Hz: autocorr picks lag 36 -> {ac440:.2} Hz; YIN gives {yin440:.4} Hz");
@@ -140,8 +142,14 @@ fn main() {
     // ------------------------------------------------------------ 2. YIN
     let min_tau = (FS / 1000.0) as usize;
     let max_tau = (FS / 80.0) as usize;
-    let (tau, cmnd) = my_yin(x440.as_slice().expect("mono"), min_tau, max_tau, 0.1);
-    let mine = FS / tau.expect("voiced");
+    let (tau, cmnd) = my_yin(
+        x440.as_slice().ok_or("audio is not contiguous")?,
+        min_tau,
+        max_tau,
+        0.1,
+    );
+    let tau = tau.ok_or("YIN found no period")?;
+    let mine = FS / tau;
     println!("\n2. YIN written out (lags {min_tau}..{max_tau}, theta = 0.1)");
     println!(
         "   d'(34..=38) = [{}]",
@@ -151,15 +159,17 @@ fn main() {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let first = (min_tau..=max_tau).find(|&t| cmnd[t] < 0.1).expect("dip");
+    let first = (min_tau..=max_tau)
+        .find(|&t| cmnd[t] < 0.1)
+        .ok_or("no lag below theta")?;
     println!(
         "   first lag below theta: {first}; bottom of the dip: 36; interpolated period {:.4} samples",
-        tau.unwrap()
+        tau
     );
     assert_eq!(first, 34);
     assert!((cmnd[34] - 0.0756).abs() < 1e-4 && (cmnd[36] - 0.0019).abs() < 1e-4);
-    assert_eq!(tau.unwrap().round(), 36.0);
-    assert!((tau.unwrap() - 36.3555).abs() < 1e-4); // true period 36.3636
+    assert_eq!(tau.round(), 36.0);
+    assert!((tau - 36.3555).abs() < 1e-4); // true period 36.3636
     println!("   ours {mine:.6} Hz, detect_pitch_yin {yin440:.6} Hz");
     // Same arithmetic in the same order: identical up to rounding.
     assert!((mine - yin440).abs() < 1e-9);
@@ -172,16 +182,14 @@ fn main() {
         n,
     );
     let a = mono(missing);
-    let spectrum = a.rfft(NonZeroUsize::new(n).expect("n > 0")).expect("fft");
+    let spectrum = a.rfft(NonZeroUsize::new(n).ok_or("n is 0")?)?;
     let (at200, at400) = (spectrum[[0, 20]], spectrum[[0, 40]]);
     let yin_missing = a
-        .detect_pitch_yin(0.1, 80.0, 500.0)
-        .unwrap()
-        .expect("voiced");
+        .detect_pitch_yin(0.1, 80.0, 500.0)?
+        .ok_or("no pitch found")?;
     let ac_missing = a
-        .detect_pitch_autocorr(80.0, 500.0)
-        .unwrap()
-        .expect("voiced");
+        .detect_pitch_autocorr(80.0, 500.0)?
+        .ok_or("no pitch found")?;
     println!("\n3. Missing fundamental: harmonics 2..6 of 200 Hz, equal amplitudes");
     println!("   |X| at 200 Hz = {at200:.1e}, at 400 Hz = {at400:.0}: no energy at f0");
     println!(
@@ -199,17 +207,14 @@ fn main() {
     let (_, c) = my_yin(&weak, 32, 200, 0.1);
     let b = mono(weak);
     let yin_01 = b
-        .detect_pitch_yin(0.1, 80.0, 500.0)
-        .unwrap()
-        .expect("voiced");
+        .detect_pitch_yin(0.1, 80.0, 500.0)?
+        .ok_or("no pitch found")?;
     let yin_001 = b
-        .detect_pitch_yin(0.01, 80.0, 500.0)
-        .unwrap()
-        .expect("voiced");
+        .detect_pitch_yin(0.01, 80.0, 500.0)?
+        .ok_or("no pitch found")?;
     let ac_weak = b
-        .detect_pitch_autocorr(80.0, 500.0)
-        .unwrap()
-        .expect("voiced");
+        .detect_pitch_autocorr(80.0, 500.0)?
+        .ok_or("no pitch found")?;
     println!(
         "   Weak odd harmonics (h = 1, 3, 5 at 0.1; h = 2, 4, 6 at 1.0), true period 80 samples:"
     );
@@ -235,10 +240,10 @@ fn main() {
         Duration::from_secs(1),
         sample_rate!(16000),
         0.8,
-    );
+    )?;
     let need = topics::yin(0.1, 80.0, 400.0, FS, None)
         .quantity("Minimum frame length")
-        .expect("quantity")
+        .ok_or("missing quantity")?
         .value as usize;
     assert_eq!(need, 402);
     println!(
@@ -246,16 +251,14 @@ fn main() {
         need - 1
     );
     for (win, hop) in [(1024usize, 256usize), (512, 128), (256, 64)] {
-        let track = glide
-            .track_pitch(
-                NonZeroUsize::new(win).expect("win"),
-                NonZeroUsize::new(hop).expect("hop"),
-                PitchDetectionMethod::Yin,
-                0.1,
-                80.0,
-                400.0,
-            )
-            .expect("valid parameters");
+        let track = glide.track_pitch(
+            NonZeroUsize::new(win).ok_or("win is 0")?,
+            NonZeroUsize::new(hop).ok_or("hop is 0")?,
+            PitchDetectionMethod::Yin,
+            0.1,
+            80.0,
+            400.0,
+        )?;
         let mut max_err: f64 = 0.0;
         let mut full = 0;
         let mut full_voiced = 0;
@@ -296,7 +299,10 @@ fn main() {
 
     // ------------------------------------------------------------ 5. Explain
     let doc = topics::autocorrelation_pitch(80.0, 1000.0, FS);
-    let step_hi = doc.quantity("Pitch step at f_max").expect("quantity").value;
+    let step_hi = doc
+        .quantity("Pitch step at f_max")
+        .ok_or("missing quantity")?
+        .value;
     println!(
         "\n5. topics::autocorrelation_pitch(80, 1000, {FS}): pitch step at 1 kHz = {step_hi:.1} Hz"
     );
@@ -304,4 +310,5 @@ fn main() {
     assert!(doc.has_warning_containing("octave errors"));
     println!("\n{doc}");
     println!("{}", topics::yin(0.1, 80.0, 400.0, FS, Some(256)));
+    Ok(())
 }

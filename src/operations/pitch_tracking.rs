@@ -9,17 +9,18 @@
 //! use audio_samples::{AudioPitchTracking, PyinConfig, YinConfig, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+//! let audio = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 //!
 //! // YIN over 65.4 Hz to 2093 Hz: one estimate per frame, as f32 for f32 audio.
-//! let f0: ndarray::Array2<f32> = audio.yin(&YinConfig::new(65.4, 2093.0)).unwrap();
+//! let f0: ndarray::Array2<f32> = audio.yin(&YinConfig::new(65.4, 2093.0))?;
 //! assert_eq!(f0.dim(), (1, 22));
 //! assert!((f0[[0, 11]] - 220.0).abs() < 1.0);
 //!
 //! // pYIN: f0, voiced flags and voicing probabilities.
-//! let r = audio.pyin(&PyinConfig::new(65.4, 2093.0)).unwrap();
+//! let r = audio.pyin(&PyinConfig::new(65.4, 2093.0))?;
 //! assert!(r.voiced_flag[[0, 11]]);
 //! assert!((r.f0[[0, 11]] - 220.0).abs() < 2.0);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! | Item | Computes |
@@ -618,10 +619,11 @@ impl PyinConfig {
 /// use audio_samples::{sample_rate, sine_wave};
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(330.0, Duration::from_millis(300), sample_rate!(22050), 0.5);
-/// let r = audio.pyin(&PyinConfig::new(65.4, 2093.0)).unwrap();
+/// let audio = sine_wave::<f64>(330.0, Duration::from_millis(300), sample_rate!(22050), 0.5)?;
+/// let r = audio.pyin(&PyinConfig::new(65.4, 2093.0))?;
 /// assert_eq!(r.f0.dim(), r.voiced_flag.dim());
 /// assert_eq!(r.f0.dim(), r.voiced_prob.dim());
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PyinResult<F = f64> {

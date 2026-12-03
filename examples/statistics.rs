@@ -5,7 +5,7 @@ fn main() {
 }
 
 #[cfg(feature = "statistics")]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::time::Duration;
 
     use audio_samples::{AudioStatistics, ToneComponent};
@@ -15,10 +15,10 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         ToneComponent::new(1320.0, 0.25), // 3rd harmonic
     ];
     let audio = audio_samples::compound_tone::<f32>(
-        non_empty_slice::NonEmptySlice::from_slice(&components).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&components).ok_or("empty slice")?,
         Duration::from_secs(2),
-        core::num::NonZeroU32::new(44100).unwrap(),
-    );
+        audio_samples::sample_rate!(44100),
+    )?;
 
     let (num_channels, samples_per_channel, duration_seconds, sample_rate) = audio.info();
     println!("Compound Tone wave info:");
@@ -62,10 +62,10 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         ToneComponent::new(2640.0, 0.25), // 3rd harmonic
     ];
     let other_audio = audio_samples::compound_tone::<f32>(
-        non_empty_slice::NonEmptySlice::from_slice(&components).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&components).ok_or("empty slice")?,
         Duration::from_secs(2),
-        core::num::NonZeroU32::new(44100).unwrap(),
-    );
+        audio_samples::sample_rate!(44100),
+    )?;
     let (num_channels, samples_per_channel, duration_seconds, sample_rate) = other_audio.info();
     println!("\nCompound Tone wave info:");
     println!("|-Number of channels: {}", num_channels);
@@ -73,7 +73,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     println!("|-Duration (seconds): {:.2}", duration_seconds);
     println!("|-Sample rate: {} Hz", sample_rate);
 
-    let xcorr = audio.cross_correlation(&other_audio, core::num::NonZeroUsize::new(1).unwrap())?;
+    let xcorr = audio.cross_correlation(&other_audio, audio_samples::nzu!(1))?;
     println!("\nCross-correlation with 880 Hz tone: {:?}", xcorr);
 
     // --- Self-verification -------------------------------------------------

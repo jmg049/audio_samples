@@ -25,12 +25,13 @@ use super::{
 /// caller decides the input and output representations independently:
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// # use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, sample_rate, sine_wave};
 /// # use spectrograms::WindowType;
 /// # use std::num::NonZeroUsize;
-/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5);
-/// # let n_bands = NonZeroUsize::new(24).unwrap();
-/// # let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5)?;
+/// # let n_bands = nzu!(24);
+/// # let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 /// # let weights = PsychoacousticConfig::uniform_weights(n_bands);
 /// # let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 /// # let window = WindowType::Hanning;
@@ -138,15 +139,16 @@ pub struct PerceptualEncodedAudio {
 /// ## Intended Usage
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// # use audio_samples::{sample_rate, sine_wave};
-/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5);
+/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5)?;
 /// use audio_samples::codecs::{decode, encode};
 /// use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig};
 /// use spectrograms::WindowType;
 /// use std::num::NonZeroUsize;
 ///
-/// let n_bands = NonZeroUsize::new(24).unwrap();
-/// let n_bins  = NonZeroUsize::new(1024).unwrap();
+/// let n_bands = nzu!(24);
+/// let n_bins  = nzu!(1024);
 /// let layout  = BandLayout::bark(n_bands, 44100.0, n_bins);
 /// let weights = PsychoacousticConfig::uniform_weights(n_bands);
 /// let config  = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
@@ -157,10 +159,10 @@ pub struct PerceptualEncodedAudio {
 /// let recovered = decode::<PerceptualCodec, f32>(encoded)?;
 ///
 /// // With window switching: short window for transients.
-/// let short_win = NonZeroUsize::new(256).unwrap();
+/// let short_win = nzu!(256);
 /// let codec = PerceptualCodec::with_window_switching(
 ///     layout, config, WindowType::Hanning, 128_000, 1,
-///     NonZeroUsize::new(2048).unwrap(), short_win, 8.0,
+///     nzu!(2048), short_win, 8.0,
 /// );
 /// assert_eq!(recovered.samples_per_channel(), audio.samples_per_channel());
 /// # Ok::<(), audio_samples::AudioSampleError>(())
@@ -591,12 +593,13 @@ impl AudioCodec for PerceptualCodec {
 /// # Examples
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// # use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, sample_rate, sine_wave};
 /// # use spectrograms::WindowType;
 /// # use std::num::NonZeroUsize;
-/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5);
-/// # let n_bands = NonZeroUsize::new(24).unwrap();
-/// # let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5)?;
+/// # let n_bands = nzu!(24);
+/// # let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 /// # let weights = PsychoacousticConfig::uniform_weights(n_bands);
 /// # let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 /// # let window = WindowType::Hanning;
@@ -623,12 +626,13 @@ pub fn encode<C: AudioCodec, T: StandardSample>(
 /// # Examples
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// # use audio_samples::{BandLayout, PerceptualCodec, PsychoacousticConfig, sample_rate, sine_wave};
 /// # use spectrograms::WindowType;
 /// # use std::num::NonZeroUsize;
-/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5);
-/// # let n_bands = NonZeroUsize::new(24).unwrap();
-/// # let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+/// # let audio = sine_wave::<f32>(440.0, std::time::Duration::from_millis(100), sample_rate!(44100), 0.5)?;
+/// # let n_bands = nzu!(24);
+/// # let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 /// # let weights = PsychoacousticConfig::uniform_weights(n_bands);
 /// # let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 /// # let window = WindowType::Hanning;

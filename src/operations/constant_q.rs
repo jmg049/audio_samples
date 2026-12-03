@@ -14,21 +14,22 @@
 //! use audio_samples::{AudioConstantQ, ChromaCqtConfig, CqtConfig, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+//! let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 //!
 //! // Default CQT: 84 bins from C1, 22 frames of 512 samples.
-//! let c = audio.cqt(&CqtConfig::default()).unwrap();
+//! let c = audio.cqt(&CqtConfig::default())?;
 //! assert_eq!(c.dim(), (1, 84, 22));
 //! // The strongest bin is A4 (MIDI 69, bin 69 - 24 = 45 above C1).
 //! let mags: Vec<f64> = (0..84).map(|k| c[[0, k, 10]].norm()).collect();
-//! let peak = mags.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
+//! let peak = mags.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).ok_or("no bins")?.0;
 //! assert_eq!(peak, 45);
 //!
 //! // Chroma at A440 tuning: pitch class A (index 9).
-//! let chroma = audio.chroma_cqt(&ChromaCqtConfig::default().with_tuning(Some(0.0))).unwrap();
+//! let chroma = audio.chroma_cqt(&ChromaCqtConfig::default().with_tuning(Some(0.0)))?;
 //! assert_eq!(chroma.dim(), (1, 12, 22));
 //! assert!((chroma[[0, 9, 10]] - 1.0).abs() < 1e-12);
 //! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! | Operation | Items |
@@ -1694,12 +1695,13 @@ fn vqt_rows_in<F: AudioFloat>(
 /// use std::num::NonZeroUsize;
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+/// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 /// let ratios = [1.0, 9.0 / 8.0, 5.0 / 4.0, 4.0 / 3.0, 3.0 / 2.0, 5.0 / 3.0, 15.0 / 8.0];
 /// let cqt = CqtConfig::new().with_fmin(Some(110.0)).with_n_bins(NonZeroUsize::new(21));
 /// let config = VqtConfig::new().with_cqt(cqt);
-/// let v = vqt_with_intervals(&audio, &config, &ratios).unwrap();
+/// let v = vqt_with_intervals(&audio, &config, &ratios)?;
 /// assert_eq!(v.dim().1, 21);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 pub fn vqt_with_intervals<T: StandardSample>(
     audio: &AudioSamples<'_, T>,
@@ -2933,12 +2935,12 @@ fn griffinlim_cqt_from<T: StandardSample>(
 /// use audio_samples::{sample_rate, sine_wave};
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+/// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 /// let cfg = CqtConfig::default();
-/// let mag = audio.cqt(&cfg).unwrap().mapv(|z| z.norm());
-/// let y = griffinlim_cqt_random::<f64>(&mag, &cfg, sample_rate!(22050), 4, 0.99, Some(nzu!(11025)), Some(0))
-///     .unwrap();
+/// let mag = audio.cqt(&cfg)?.mapv(|z| z.norm());
+/// let y = griffinlim_cqt_random::<f64>(&mag, &cfg, sample_rate!(22050), 4, 0.99, Some(nzu!(11025)), Some(0))?;
 /// assert_eq!(y.samples_per_channel().get(), 11025);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "random-generation")]
 pub fn griffinlim_cqt_random<T: StandardSample>(
@@ -3031,12 +3033,13 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(261.63, Duration::from_secs(1), sample_rate!(22050), 1.0);
-    /// let c = audio.cqt(&CqtConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(261.63, Duration::from_secs(1), sample_rate!(22050), 1.0)?;
+    /// let c = audio.cqt(&CqtConfig::default())?;
     /// assert_eq!(c.dim(), (1, 84, 44));
     /// // Middle C is bin 36; a unit sinusoid gives about sqrt(L) / 2 with scale = true.
     /// let m = c[[0, 36, 22]].norm();
     /// assert!(m > 10.0 && m < 20.0);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     ///
     /// # References
@@ -3075,9 +3078,10 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(110.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let v = audio.vqt(&VqtConfig::default()).unwrap();
+    /// let audio = sine_wave::<f64>(110.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let v = audio.vqt(&VqtConfig::default())?;
     /// assert_eq!(v.dim(), (1, 84, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     ///
     /// # References
@@ -3116,10 +3120,11 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(1760.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f64>(1760.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
     /// let cfg = CqtConfig::default().with_fmin(Some(880.0)).with_n_bins(Some(nzu!(24)));
-    /// let p = audio.pseudo_cqt(&cfg).unwrap();
+    /// let p = audio.pseudo_cqt(&cfg)?;
     /// assert_eq!(p.dim(), (1, 24, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn pseudo_cqt(&self, config: &CqtConfig) -> AudioSampleResult<Array3<Self::Float>>;
 
@@ -3150,9 +3155,10 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let h = audio.hybrid_cqt(&CqtConfig::default()).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let h = audio.hybrid_cqt(&CqtConfig::default())?;
     /// assert_eq!(h.dim(), (1, 84, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn hybrid_cqt(&self, config: &CqtConfig) -> AudioSampleResult<Array3<Self::Float>>;
 
@@ -3194,11 +3200,12 @@ pub trait AudioConstantQ {
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
     /// let cfg = CqtConfig::default();
-    /// let c = audio.cqt(&cfg).unwrap();
-    /// let y = AudioSamples::<f64>::icqt(&c, &cfg, sample_rate!(22050), Some(nzu!(22050))).unwrap();
+    /// let c = audio.cqt(&cfg)?;
+    /// let y = AudioSamples::<f64>::icqt(&c, &cfg, sample_rate!(22050), Some(nzu!(22050)))?;
     /// assert_eq!(y.samples_per_channel().get(), 22050);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn icqt(
         c: &Array3<Complex<Self::Float>>,
@@ -3251,12 +3258,12 @@ pub trait AudioConstantQ {
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
     /// let cfg = CqtConfig::default();
-    /// let mag = audio.cqt(&cfg).unwrap().mapv(|z| z.norm());
-    /// let y = AudioSamples::<f64>::griffinlim_cqt(&mag, &cfg, sample_rate!(22050), 4, 0.99, Some(nzu!(11025)))
-    ///     .unwrap();
+    /// let mag = audio.cqt(&cfg)?.mapv(|z| z.norm());
+    /// let y = AudioSamples::<f64>::griffinlim_cqt(&mag, &cfg, sample_rate!(22050), 4, 0.99, Some(nzu!(11025)))?;
     /// assert_eq!(y.samples_per_channel().get(), 11025);
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     ///
     /// # References
@@ -3301,10 +3308,11 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(392.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let chroma = audio.chroma_cqt(&ChromaCqtConfig::default().with_tuning(Some(0.0))).unwrap();
+    /// let audio = sine_wave::<f64>(392.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let chroma = audio.chroma_cqt(&ChromaCqtConfig::default().with_tuning(Some(0.0)))?;
     /// assert_eq!(chroma.dim(), (1, 12, 22));
     /// assert!((chroma[[0, 7, 11]] - 1.0).abs() < 1e-12); // G
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "feature-extraction")]
     fn chroma_cqt(&self, config: &ChromaCqtConfig) -> AudioSampleResult<Array3<Self::Float>>;
@@ -3335,10 +3343,11 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
     /// let cfg = ChromaCensConfig::default().with_chroma(ChromaCqtConfig::default().with_tuning(Some(0.0)));
-    /// let cens = audio.chroma_cens(&cfg).unwrap();
+    /// let cens = audio.chroma_cens(&cfg)?;
     /// assert_eq!(cens.dim(), (1, 12, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "feature-extraction")]
     fn chroma_cens(&self, config: &ChromaCensConfig) -> AudioSampleResult<Array3<Self::Float>>;
@@ -3366,9 +3375,10 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
-    /// let chroma = audio.chroma_vqt(&ChromaVqtConfig::default()).unwrap();
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
+    /// let chroma = audio.chroma_vqt(&ChromaVqtConfig::default())?;
     /// assert_eq!(chroma.dim(), (1, 12, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "feature-extraction")]
     fn chroma_vqt(&self, config: &ChromaVqtConfig) -> AudioSampleResult<Array3<Self::Float>>;
@@ -3400,10 +3410,11 @@ pub trait AudioConstantQ {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f64>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
     /// let cfg = TonnetzConfig::default().with_chroma(ChromaCqtConfig::default().with_tuning(Some(0.0)));
-    /// let t = audio.tonnetz(&cfg).unwrap();
+    /// let t = audio.tonnetz(&cfg)?;
     /// assert_eq!(t.dim(), (1, 6, 22));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     #[cfg(feature = "feature-extraction")]
     fn tonnetz(&self, config: &TonnetzConfig) -> AudioSampleResult<Array3<Self::Float>>;

@@ -2,16 +2,16 @@
 //! estimation. The core helpers need no extra features; the sample-rate
 //! heuristic additionally requires the `transforms` feature.
 
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::{AudioSamples, sine_wave, utils::detection};
     use std::time::Duration;
 
     let audio: AudioSamples<'static, f64> = sine_wave::<f64>(
         440.0,
         Duration::from_millis(250),
-        core::num::NonZeroU32::new(44_100).unwrap(),
+        audio_samples::sample_rate!(44_100),
         0.8,
-    );
+    )?;
 
     let f0: Option<f64> = detection::detect_fundamental_frequency(&audio)?;
     println!("Fundamental frequency: {:?} Hz", f0);
@@ -23,7 +23,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     // This lightweight estimator can lock onto an octave/sub-octave of the true
     // pitch, so accept 440 Hz or any of its near sub-/super-octaves. We verify
     // the estimate is positive and octave-related to 440 Hz.
-    let f = f0.expect("a pure 440 Hz tone should yield a fundamental-frequency estimate");
+    let f = f0.ok_or("no fundamental found in a pure 440 Hz tone")?;
     assert!(f > 0.0, "estimated frequency must be positive, got {f}");
     let ratio = (440.0_f64 / f).log2();
     assert!(

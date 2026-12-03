@@ -20,16 +20,14 @@
 //! `cargo run --release --example tutorial_14_psychoacoustics_codecs --features educational,full`
 
 use std::f64::consts::PI;
-use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use audio_samples::codecs::perceptual::bands::{bark_to_hz, hz_to_bark, hz_to_erb};
 use audio_samples::codecs::{decode, encode};
 use audio_samples::utils::audio_math::{hz_to_mel, mel_to_hz};
 use audio_samples::{
-    AudioProcessing, AudioSampleResult, AudioSamples, BandLayout, MaskerType, PerceptualCodec,
-    PsychoacousticConfig, absolute_threshold_of_hearing, sample_rate, sine_wave,
-    spreading_attenuation,
+    AudioProcessing, AudioSamples, BandLayout, MaskerType, PerceptualCodec, PsychoacousticConfig,
+    absolute_threshold_of_hearing, sample_rate, sine_wave, spreading_attenuation,
 };
 use non_empty_slice::NonEmptyVec;
 use spectrograms::WindowType;
@@ -88,14 +86,21 @@ fn sine_snr(level_dbfs: f64, q: impl Fn(f64) -> f64) -> f64 {
     10.0 * (s / e).log10()
 }
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 14: psychoacoustics and codecs ==\n");
 
     // ---------------------------------------------------------------- 1
     println!("1. dBFS versus dB SPL");
     // A sine of peak 0.5 is -6.02 dBFS (peak) and -9.03 dBFS (RMS).
-    let tone = sine_wave::<f64>(1_000.0, Duration::from_secs(1), sample_rate!(16000), 0.5);
-    let rms = (tone.as_slice().unwrap().iter().map(|v| v * v).sum::<f64>() / 16_000.0).sqrt();
+    let tone = sine_wave::<f64>(1_000.0, Duration::from_secs(1), sample_rate!(16000), 0.5)?;
+    let rms = (tone
+        .as_slice()
+        .ok_or("audio is not contiguous")?
+        .iter()
+        .map(|v| v * v)
+        .sum::<f64>()
+        / 16_000.0)
+        .sqrt();
     println!(
         "   peak 0.5 sine: {:.2} dBFS peak, {:.2} dBFS RMS",
         db(0.5),
@@ -169,7 +174,7 @@ fn main() -> AudioSampleResult<()> {
         "   Schroeder et al. 1979: {up:+.1} dB/Bark above the masker, {down:+.1} dB/Bark below (rising towards it)"
     );
     assert!((up + 10.0).abs() < 0.3 && (down - 25.0).abs() < 0.3);
-    let weights = PsychoacousticConfig::uniform_weights(NonZeroUsize::new(24).unwrap());
+    let weights = PsychoacousticConfig::uniform_weights(audio_samples::nzu!(24));
     let cfg = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
     let att_up = spreading_attenuation(10.0, 12.0, MaskerType::Tonal, &cfg);
     let att_down = spreading_attenuation(10.0, 8.0, MaskerType::Tonal, &cfg);
@@ -188,7 +193,7 @@ fn main() -> AudioSampleResult<()> {
         let y = ulaw_decode(ulaw_encode(x));
         let seg = (0..8)
             .find(|&s| (x.abs() + 33).min(8_191) < (64 << s))
-            .unwrap();
+            .ok_or("nothing to choose from")?;
         assert!((x - y).abs() <= 1 << seg, "x {x} -> {y}");
     }
     assert_eq!(ulaw_encode(0), 0xFF);
@@ -222,14 +227,23 @@ fn main() -> AudioSampleResult<()> {
     // mu_expand inverts it exactly.
     let xs = [-0.9, -0.3, -0.01, 0.0, 0.02, 0.5, 1.0];
     let audio: AudioSamples<f64> =
-        AudioSamples::from_mono_vec(NonEmptyVec::new(xs.to_vec()).unwrap(), sample_rate!(8000));
+        AudioSamples::from_mono_vec(NonEmptyVec::new(xs.to_vec())?, sample_rate!(8000));
     let compressed = audio.mu_compress(255.0)?;
-    for (x, y) in xs.iter().zip(compressed.as_slice().unwrap()) {
+    for (x, y) in xs
+        .iter()
+        .zip(compressed.as_slice().ok_or("audio is not contiguous")?)
+    {
         assert!((mu_law(*x, 255.0) - y).abs() < 1e-12);
     }
-    assert_eq!(compressed.as_slice().unwrap()[3], 0.0);
+    assert_eq!(
+        compressed.as_slice().ok_or("audio is not contiguous")?[3],
+        0.0
+    );
     let expanded = compressed.mu_expand(255.0)?;
-    for (x, y) in xs.iter().zip(expanded.as_slice().unwrap()) {
+    for (x, y) in xs
+        .iter()
+        .zip(expanded.as_slice().ok_or("audio is not contiguous")?)
+    {
         assert!((x - y).abs() < 1e-12);
     }
     println!("   library mu_compress equals F(x) and mu_expand inverts it, to 1e-12");
@@ -244,12 +258,12 @@ fn main() -> AudioSampleResult<()> {
         Duration::from_millis(500),
         sample_rate!(44100),
         0.5,
-    );
+    )?;
     let mut last = f64::MIN;
     let mut snrs = Vec::new();
     for budget in [32_000u32, 64_000, 128_000, 256_000] {
-        let n_bands = NonZeroUsize::new(24).unwrap();
-        let layout = BandLayout::bark(n_bands, 44_100.0, NonZeroUsize::new(1024).unwrap());
+        let n_bands = audio_samples::nzu!(24);
+        let layout = BandLayout::bark(n_bands, 44_100.0, audio_samples::nzu!(1024));
         let w = PsychoacousticConfig::uniform_weights(n_bands);
         let config = PsychoacousticConfig::mpeg1(w.as_non_empty_slice());
         let codec = PerceptualCodec::with_window_size(
@@ -258,10 +272,13 @@ fn main() -> AudioSampleResult<()> {
             WindowType::Hanning,
             budget,
             1,
-            NonZeroUsize::new(2048).unwrap(),
+            audio_samples::nzu!(2048),
         );
         let y = decode::<PerceptualCodec, f32>(encode(&x, codec)?)?;
-        let (a, b) = (x.as_slice().unwrap(), y.as_slice().unwrap());
+        let (a, b) = (
+            x.as_slice().ok_or("audio is not contiguous")?,
+            y.as_slice().ok_or("audio is not contiguous")?,
+        );
         let n = a.len().min(b.len());
         let s: f64 = a[..n].iter().map(|&v| f64::from(v).powi(2)).sum();
         let e: f64 = a[..n]

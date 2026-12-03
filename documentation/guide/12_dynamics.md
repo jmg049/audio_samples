@@ -243,20 +243,21 @@ use audio_samples::operations::types::{DynamicRangeMethod, KneeType};
 use audio_samples::{CompressorConfig, LimiterConfig, sample_rate, silence};
 use std::time::Duration;
 
-let audio = silence::<f32>(Duration::from_millis(10), sample_rate!(48000));
+let audio = silence::<f32>(Duration::from_millis(10), sample_rate!(48000))?;
 let mut cfg = CompressorConfig::new();
 (cfg.threshold_db, cfg.ratio, cfg.knee_type, cfg.knee_width_db) = (-20.0, 4.0, KneeType::Hard, 0.0);
 (cfg.attack_ms, cfg.release_ms, cfg.detection_method) = (5.0, 50.0, DynamicRangeMethod::Peak);
 let doc = audio.explain(&cfg);
 println!("{doc}");
-assert!((doc.quantity("Attack 10-90% rise time").unwrap().value - 10.986).abs() < 1e-3);
-assert!((doc.quantity("Attack coefficient").unwrap().value - (-1.0f64 / 240.0).exp()).abs() < 1e-12);
-assert!((doc.quantity("Gain reduction at 0 dBFS").unwrap().value - 15.0).abs() < 1e-9);
+assert!((doc.quantity("Attack 10-90% rise time").ok_or("missing quantity")?.value - 10.986).abs() < 1e-3);
+assert!((doc.quantity("Attack coefficient").ok_or("missing quantity")?.value - (-1.0f64 / 240.0).exp()).abs() < 1e-12);
+assert!((doc.quantity("Gain reduction at 0 dBFS").ok_or("missing quantity")?.value - 15.0).abs() < 1e-9);
 assert!(doc.has_warning_containing("No lookahead"));
 
 let lim = audio.explain(&LimiterConfig::transparent());
 println!("{lim}");
 assert!(lim.quantity("Gain reduction for a 0 dBFS envelope").is_some());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

@@ -5,7 +5,7 @@ pub fn main() {
 }
 
 #[cfg(feature = "statistics")]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::{
         AudioSamples, AudioStatistics, AudioTypeConversion, ConvertTo, ToneComponent, sample_rate,
     };
@@ -39,13 +39,11 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     // The samples can be mono or multi-channel.
     // The sample_rate macro is used to guarantee that sample rates are valid at compile time.
 
-    let mono_audio =
-        AudioSamples::<f32>::new_mono(array![0.1, 0.2, 0.3], sample_rate!(16000)).unwrap();
+    let mono_audio = AudioSamples::<f32>::new_mono(array![0.1, 0.2, 0.3], sample_rate!(16000))?;
     let stereo_audio = AudioSamples::<f32>::new_multi_channel(
         array![[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]],
         sample_rate!(44100),
-    )
-    .unwrap();
+    )?;
 
     println!("Mono audio: {:#}\n", mono_audio);
     println!("-----\n");
@@ -70,11 +68,11 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
 
     // Generate a 440 Hz sine wave.
     let sine_wave = audio_samples::sine_wave::<f32>(
-        440.0,                                      // Frequency in Hz
-        Duration::from_secs(2),                     // Duration
-        core::num::NonZeroU32::new(44100).unwrap(), // Sample rate
-        1.0,                                        // Amplitude
-    );
+        440.0,                              // Frequency in Hz
+        Duration::from_secs(2),             // Duration
+        audio_samples::sample_rate!(44100), // Sample rate
+        1.0,                                // Amplitude
+    )?;
 
     println!("Generated sine wave audio: {:#}\n", sine_wave);
     println!("-----\n");
@@ -86,12 +84,13 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         ToneComponent::new(1320.0, 0.25), // 3rd harmonic
     ];
     let components_slice: &[_] = &components;
-    let non_empty = non_empty_slice::NonEmptySlice::from_slice(components_slice).unwrap();
+    let non_empty =
+        non_empty_slice::NonEmptySlice::from_slice(components_slice).ok_or("empty slice")?;
     let audio = audio_samples::compound_tone::<f32>(
         non_empty,
         Duration::from_secs(2),
-        core::num::NonZeroU32::new(44100).unwrap(),
-    );
+        audio_samples::sample_rate!(44100),
+    )?;
 
     // A 2-second sine at 44.1 kHz has the expected sample count.
     assert_eq!(
@@ -133,14 +132,14 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
         ToneComponent::new(2640.0, 0.25), // 3rd harmonic
     ];
     let other_audio = audio_samples::compound_tone::<f32>(
-        non_empty_slice::NonEmptySlice::from_slice(&components).unwrap(),
+        non_empty_slice::NonEmptySlice::from_slice(&components).ok_or("empty slice")?,
         Duration::from_secs(2),
-        core::num::NonZeroU32::new(44100).unwrap(),
-    );
+        audio_samples::sample_rate!(44100),
+    )?;
 
     println!(
         "Cross-correlation with 880 Hz tone: {:?}",
-        audio.cross_correlation(&other_audio, core::num::NonZeroUsize::new(1).unwrap())?
+        audio.cross_correlation(&other_audio, audio_samples::nzu!(1))?
     );
     #[cfg(feature = "transforms")]
     {

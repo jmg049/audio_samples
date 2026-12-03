@@ -12,7 +12,8 @@ use audio_samples::{CompressorConfig, LimiterConfig, nzu, sample_rate, sine_wave
 use spectrograms::{MelParams, MfccParams, SpectrogramParams, StftParams, WindowType};
 
 fn all_docs() -> Vec<ExplainDoc> {
-    let audio = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(16000), 0.5);
+    let audio =
+        sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(16000), 0.5).unwrap();
     let ctx = ExplainContext::for_audio(&audio)
         .with_f0_range(80.0, 400.0)
         .with_n_fft(512)
@@ -98,7 +99,8 @@ fn every_explainer_renders_with_formulas() {
 
 #[test]
 fn signal_context_reaches_the_explainer() {
-    let audio = sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(16000), 0.5);
+    let audio =
+        sine_wave::<f32>(220.0, Duration::from_millis(500), sample_rate!(16000), 0.5).unwrap();
     let stft = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
     let doc = audio.explain(&stft);
     assert_eq!(doc.quantity("Frequency resolution").unwrap().value, 31.25);

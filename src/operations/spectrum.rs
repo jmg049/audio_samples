@@ -8,22 +8,22 @@
 //! use audio_samples::{AudioSamples, AudioSpectrum, MfccConfig, StftConfig, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5);
+//! let audio = sine_wave::<f32>(440.0, Duration::from_millis(500), sample_rate!(22050), 0.5)?;
 //!
 //! // (channels, bins, frames), complex. f32 audio gives Complex<f32>.
-//! let stft = audio.stft_matrix(&StftConfig::default()).unwrap();
+//! let stft = audio.stft_matrix(&StftConfig::default())?;
 //! assert_eq!(stft.dim(), (1, 1025, 22));
 //! let _: &ndarray::Array3<num_complex::Complex<f32>> = &stft;
 //!
 //! // The inverse with the original length reconstructs the signal.
 //! let n = audio.samples_per_channel();
-//! let y = AudioSamples::<f32>::istft_matrix(&stft, &StftConfig::default(), sample_rate!(22050), Some(n))
-//!     .unwrap();
+//! let y = AudioSamples::<f32>::istft_matrix(&stft, &StftConfig::default(), sample_rate!(22050), Some(n))?;
 //! assert_eq!(y.samples_per_channel(), n);
 //!
 //! // 20 coefficients per frame.
-//! let mfcc = audio.mfcc_frames(&MfccConfig::default()).unwrap();
+//! let mfcc = audio.mfcc_frames(&MfccConfig::default())?;
 //! assert_eq!(mfcc.dim(), (1, 20, 22));
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! | Operation | On audio | On arrays |
@@ -3002,13 +3002,13 @@ pub trait AudioSpectrum {
     /// use audio_samples::{AudioSamples, sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(220.0, Duration::from_millis(200), sample_rate!(22050), 0.5);
+    /// let x = sine_wave::<f64>(220.0, Duration::from_millis(200), sample_rate!(22050), 0.5)?;
     /// let cfg = StftConfig::default();
-    /// let s = x.stft_matrix(&cfg).unwrap();
-    /// let y = AudioSamples::<f64>::istft_matrix(&s, &cfg, sample_rate!(22050), Some(x.samples_per_channel()))
-    ///     .unwrap();
-    /// let (a, b) = (x.as_mono().unwrap().as_view(), y.as_mono().unwrap().as_view());
+    /// let s = x.stft_matrix(&cfg)?;
+    /// let y = AudioSamples::<f64>::istft_matrix(&s, &cfg, sample_rate!(22050), Some(x.samples_per_channel()))?;
+    /// let (a, b) = (x.as_mono().ok_or("expected mono audio")?.as_view(), y.as_mono().ok_or("expected mono audio")?.as_view());
     /// assert!(a.iter().zip(b.iter()).all(|(p, q)| (p - q).abs() < 1e-12));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn istft_matrix(
         stft: &Array3<Complex<Self::Float>>,
@@ -3044,10 +3044,11 @@ pub trait AudioSpectrum {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(100), sample_rate!(16000), 1.0);
-    /// let p = x.spectrogram_matrix(&StftConfig::default(), 2.0).unwrap();
+    /// let x = sine_wave::<f64>(1000.0, Duration::from_millis(100), sample_rate!(16000), 1.0)?;
+    /// let p = x.spectrogram_matrix(&StftConfig::default(), 2.0)?;
     /// assert_eq!(p.dim().1, 1025);
     /// assert!(p.iter().all(|&v| v >= 0.0));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn spectrogram_matrix(
         &self,
@@ -3083,9 +3084,10 @@ pub trait AudioSpectrum {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let m = x.melspectrogram(&MelSpectrogramConfig::default()).unwrap();
+    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let m = x.melspectrogram(&MelSpectrogramConfig::default())?;
     /// assert_eq!(m.dim(), (1, 128, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn melspectrogram(
         &self,
@@ -3126,9 +3128,10 @@ pub trait AudioSpectrum {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let m = x.mfcc_frames(&MfccConfig::new().with_n_mfcc(nzu!(13)).with_lifter(22.0)).unwrap();
+    /// let x = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let m = x.mfcc_frames(&MfccConfig::new().with_n_mfcc(nzu!(13)).with_lifter(22.0))?;
     /// assert_eq!(m.dim(), (1, 13, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn mfcc_frames(&self, config: &MfccConfig) -> AudioSampleResult<Array3<Self::Float>>;
 }

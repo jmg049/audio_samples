@@ -71,28 +71,29 @@ use audio_samples::{AudioSamples, AudioTransforms, nzu, sample_rate, white_noise
 use spectrograms::{StftParams, WindowType};
 use std::time::Duration;
 
-let x = white_noise::<f64>(Duration::from_secs(1), sample_rate!(16000), 0.5, Some(7));
+let x = white_noise::<f64>(Duration::from_secs(1), sample_rate!(16000), 0.5, Some(7))?;
 let l = x.samples_per_channel().get(); // 16 000
 let frames = |n: usize, h: usize, centre: bool| {
     let p = if centre { n / 2 } else { 0 };
     1 + (l + 2 * p - n) / h
 };
 
-let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
-let st = x.stft(&params).unwrap();
+let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
+let st = x.stft(&params)?;
 assert_eq!(st.data.nrows(), 257);                 // N/2 + 1 bins
 assert_eq!(st.data.ncols(), frames(512, 128, true));
 assert_eq!(st.data.ncols(), 126);
 
-let no_centre = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, false).unwrap();
-assert_eq!(x.stft(&no_centre).unwrap().data.ncols(), 122);
+let no_centre = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, false)?;
+assert_eq!(x.stft(&no_centre)?.data.ncols(), 122);
 
 // Inverse: 125 * 128 + 512 - 512 = 16 000 samples, equal to the input to round-off.
-let y = AudioSamples::<f64>::istft(st).unwrap();
+let y = AudioSamples::<f64>::istft(st)?;
 assert_eq!(y.samples_per_channel().get(), 16_000);
-let err = x.as_slice().unwrap().iter().zip(y.as_slice().unwrap())
+let err = x.as_slice().ok_or("audio is not contiguous")?.iter().zip(y.as_slice().ok_or("audio is not contiguous")?)
     .map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
 assert!(err < 1e-12); // measured: about 3e-16
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Measuring the trade-off: two tones 50 Hz apart, and a click, analysed with a
@@ -106,32 +107,33 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 let half_s = Duration::from_millis(500);
-let a = sine_wave::<f64>(1000.0, half_s, sample_rate!(16000), 0.5);
-let b = sine_wave::<f64>(1050.0, half_s, sample_rate!(16000), 0.5);
-let tones: Vec<f64> = a.as_slice().unwrap().iter().zip(b.as_slice().unwrap()).map(|(p, q)| p + q).collect();
-let tones = AudioSamples::new_mono(ndarray::Array1::from(tones), sample_rate!(16000)).unwrap();
-let click = impulse::<f64>(half_s, sample_rate!(16000), 1.0, 0.25);
+let a = sine_wave::<f64>(1000.0, half_s, sample_rate!(16000), 0.5)?;
+let b = sine_wave::<f64>(1050.0, half_s, sample_rate!(16000), 0.5)?;
+let tones: Vec<f64> = a.as_slice().ok_or("audio is not contiguous")?.iter().zip(b.as_slice().ok_or("audio is not contiguous")?).map(|(p, q)| p + q).collect();
+let tones = AudioSamples::new_mono(ndarray::Array1::from(tones), sample_rate!(16000))?;
+let click = impulse::<f64>(half_s, sample_rate!(16000), 1.0, 0.25)?;
 
-let analyse = |n: usize| -> (usize, f64) {
-    let p = StftParams::new(NonZeroUsize::new(n).unwrap(), nzu!(32), WindowType::Hanning, true).unwrap();
+let analyse = |n: usize| -> Result<(usize, f64), Box<dyn std::error::Error>> {
+    let p = StftParams::new(NonZeroUsize::new(n).ok_or("n is 0")?, nzu!(32), WindowType::Hanning, true)?;
     // Frequency: summed magnitude per bin; count peaks between 800 and 1250 Hz.
-    let s = tones.stft(&p).unwrap();
+    let s = tones.stft(&p)?;
     let avg: Vec<f64> = (0..s.data.nrows()).map(|k| s.data.row(k).iter().map(|c| c.norm()).sum()).collect();
     let bin = 16_000.0 / n as f64;
     let (lo, hi) = ((800.0 / bin) as usize, (1250.0 / bin) as usize);
     let top = avg[lo..hi].iter().copied().fold(0.0, f64::max);
     let peaks = (lo..hi).filter(|&i| avg[i] > avg[i - 1] && avg[i] >= avg[i + 1] && avg[i] > 0.5 * top).count();
     // Time: frames where the click's energy exceeds half its maximum, in ms.
-    let c = click.stft(&p).unwrap();
+    let c = click.stft(&p)?;
     let e: Vec<f64> = (0..c.data.ncols()).map(|j| c.data.column(j).iter().map(|v| v.norm_sqr()).sum()).collect();
     let emax = e.iter().copied().fold(0.0, f64::max);
     let spread_ms = e.iter().filter(|&&v| v > 0.5 * emax).count() as f64 * 2.0;
-    (peaks, spread_ms)
+    Ok((peaks, spread_ms))
 };
-let (peaks_short, spread_short) = analyse(256);   // 16 ms window, Δf = 62.5 Hz
-let (peaks_long, spread_long) = analyse(2048);    // 128 ms window, Δf = 7.8 Hz
+let (peaks_short, spread_short) = analyse(256)?;  // 16 ms window, Δf = 62.5 Hz
+let (peaks_long, spread_long) = analyse(2048)?;   // 128 ms window, Δf = 7.8 Hz
 assert_eq!((peaks_short, peaks_long), (1, 2));    // only the long window resolves 50 Hz
 assert_eq!((spread_short, spread_long), (6.0, 46.0)); // ... and spreads the click 8x wider
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch04-tradeoff -->
@@ -147,29 +149,30 @@ use audio_samples::{AudioTransforms, nzu, sample_rate, sine_wave};
 use spectrograms::{LogHzParams, LogParams, MelParams, SpectrogramParams, StftParams, WindowType};
 use std::time::Duration;
 
-let sine = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(16000), 1.0);
-let stft = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
-let sp = SpectrogramParams::new(stft, 16_000.0).unwrap();
-let floor = LogParams::new(-80.0).unwrap();
+let sine = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(16000), 1.0)?;
+let stft = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
+let sp = SpectrogramParams::new(stft, 16_000.0)?;
+let floor = LogParams::new(-80.0)?;
 
-let lin = sine.linear_db_spectrogram(&sp, &floor).unwrap();
-let loghz = sine.loghz_power_spectrogram(&sp, &LogHzParams::new(nzu!(64), 80.0, 8000.0).unwrap()).unwrap();
-let mel = sine.mel_power_spectrogram(&sp, &MelParams::new(nzu!(40), 0.0, 8000.0).unwrap()).unwrap();
+let lin = sine.linear_db_spectrogram(&sp, &floor)?;
+let loghz = sine.loghz_power_spectrogram(&sp, &LogHzParams::new(nzu!(64), 80.0, 8000.0)?)?;
+let mel = sine.mel_power_spectrogram(&sp, &MelParams::new(nzu!(40), 0.0, 8000.0)?)?;
 assert_eq!((lin.data().nrows(), loghz.data().nrows(), mel.data().nrows()), (257, 64, 40));
 
 let peak_db = lin.data().iter().copied().fold(f64::MIN, f64::max);
 assert!((peak_db - 42.13).abs() < 0.01);
 
 // Silence is exactly at the floor: -80 dB re 1, whatever else is in the file.
-let quiet = silence::<f64>(Duration::from_millis(250), sample_rate!(16000));
-let q = quiet.linear_db_spectrogram(&sp, &floor).unwrap();
+let quiet = silence::<f64>(Duration::from_millis(250), sample_rate!(16000))?;
+let q = quiet.linear_db_spectrogram(&sp, &floor)?;
 assert!(q.data().iter().all(|&v| (v + 80.0).abs() < 1e-9));
 
 // The mel band with the most energy is the one centred nearest 1 kHz (1031 Hz).
 // (frequencies() is correct here because the range is 0 Hz to Nyquist.)
 let f = mel.frequencies();
-let best = (0..40).max_by(|&i, &j| mel.data().row(i).sum().total_cmp(&mel.data().row(j).sum())).unwrap();
+let best = (0..40).max_by(|&i, &j| mel.data().row(i).sum().total_cmp(&mel.data().row(j).sum())).ok_or("empty range")?;
 assert!((f[best] - 1031.0).abs() < 1.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch04-chirp -->
@@ -188,11 +191,11 @@ use spectrograms::{SpectrogramParams, StftParams, WindowType};
 use std::f64::consts::PI;
 use std::time::Duration;
 
-let x = white_noise::<f64>(Duration::from_millis(250), sample_rate!(16000), 0.5, Some(3));
-let xs = x.as_slice().unwrap();
+let x = white_noise::<f64>(Duration::from_millis(250), sample_rate!(16000), 0.5, Some(3))?;
+let xs = x.as_slice().ok_or("audio is not contiguous")?;
 let (n, h, m) = (512usize, 128usize, 10usize);
-let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
-let st = x.stft(&params).unwrap();
+let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
+let st = x.stft(&params)?;
 
 // Symmetric Hann, denominator N - 1.
 let w: Vec<f64> = (0..n).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos()).collect();
@@ -209,8 +212,8 @@ for k in [0, 1, 37, 128, 256] {
 }
 
 // Power spectrogram = |X|^2, element by element.
-let sp = SpectrogramParams::new(params.clone(), 16_000.0).unwrap();
-let pow = x.linear_power_spectrogram(&sp).unwrap();
+let sp = SpectrogramParams::new(params.clone(), 16_000.0)?;
+let pow = x.linear_power_spectrogram(&sp)?;
 assert!((pow.data()[[37, m]] - st.data[[37, m]].norm_sqr()).abs() < 1e-9);
 
 // Overlap-add sums in the steady state (away from the ends).
@@ -224,7 +227,8 @@ assert!((mean - 2.0).abs() < 0.01 && ripple > 0.0 && ripple < 0.01);
 // NOLA holds with a wide margin, so istft is exact regardless.
 assert!(sum_w2.iter().copied().fold(f64::MAX, f64::min) > 1.0);
 let doc = params.explain();
-assert!((doc.quantity("Overlap-add ripple").unwrap().value - ripple).abs() < 1e-6);
+assert!((doc.quantity("Overlap-add ripple").ok_or("missing quantity")?.value - ripple).abs() < 1e-6);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Ask the library to explain
@@ -241,17 +245,17 @@ use spectrograms::{StftParams, WindowType};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-let speech_like = sine_wave::<f64>(120.0, Duration::from_secs(1), sample_rate!(16000), 0.5);
-let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
+let speech_like = sine_wave::<f64>(120.0, Duration::from_secs(1), sample_rate!(16000), 0.5)?;
+let params = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
 let doc = speech_like.explain(&params);
-assert_eq!(doc.quantity("Frequency resolution").unwrap().value, 31.25); // Hz
-assert_eq!(doc.quantity("Frame period").unwrap().value, 8.0);           // ms
-assert_eq!(doc.quantity("Frames").unwrap().value, 126.0);
+assert_eq!(doc.quantity("Frequency resolution").ok_or("missing quantity")?.value, 31.25); // Hz
+assert_eq!(doc.quantity("Frame period").ok_or("missing quantity")?.value, 8.0);           // ms
+assert_eq!(doc.quantity("Frames").ok_or("missing quantity")?.value, 126.0);
 
 // f0 between 80 and 400 Hz: two periods of 80 Hz last 25 ms.
 for (n, short, coarse) in [(1024, false, false), (256, true, false), (128, true, true)] {
-    let p = StftParams::new(NonZeroUsize::new(n).unwrap(), NonZeroUsize::new(n / 4).unwrap(),
-                            WindowType::Hanning, true).unwrap();
+    let p = StftParams::new(NonZeroUsize::new(n).ok_or("n is 0")?, NonZeroUsize::new(n / 4).ok_or("n / 4 is 0")?,
+                            WindowType::Hanning, true)?;
     let ctx = ExplainContext::for_audio(&speech_like).with_f0_range(80.0, 400.0);
     let d = p.explain_with(&ctx);
     // 16 ms (N = 256) and 8 ms (N = 128) windows are shorter than 25 ms ...
@@ -261,6 +265,7 @@ for (n, short, coarse) in [(1024, false, false), (256, true, false), (128, true,
     assert_eq!(d.has_warning(WarningLevel::Caution), short || coarse);
 }
 println!("{doc}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises
@@ -288,10 +293,10 @@ use std::time::Duration;
 // 1. L = 55 125; 1 + floor((55 125 + 2*1024 - 2048) / 512) = 1 + 107 = 108.
 let l = 55_125usize;
 assert_eq!(1 + (l + 2 * 1024 - 2048) / 512, 108);
-let x = sine_wave::<f64>(440.0, Duration::from_millis(2500), sample_rate!(22050), 0.5);
+let x = sine_wave::<f64>(440.0, Duration::from_millis(2500), sample_rate!(22050), 0.5)?;
 assert_eq!(x.samples_per_channel().get(), l);
-let p = StftParams::new(nzu!(2048), nzu!(512), WindowType::Hanning, true).unwrap();
-assert_eq!(x.stft(&p).unwrap().data.ncols(), 108);
+let p = StftParams::new(nzu!(2048), nzu!(512), WindowType::Hanning, true)?;
+assert_eq!(x.stft(&p)?.data.ncols(), 108);
 
 // 2. H = 0.010 * 16 000 = 160.
 //    (a) bin spacing: N >= 16 000 / 20 = 800, next power of two 1024.
@@ -300,31 +305,32 @@ let h = (0.010f64 * 16_000.0) as usize;
 let n = ((16_000.0f64 / 20.0).ceil() as usize).next_power_of_two();
 let n_lobe = ((2.0 * 16_000.0f64 / 20.0).ceil() as usize).next_power_of_two();
 assert_eq!((h, n, n_lobe), (160, 1024, 2048));
-let p = StftParams::new(nzu!(1024), nzu!(160), WindowType::Hanning, true).unwrap();
+let p = StftParams::new(nzu!(1024), nzu!(160), WindowType::Hanning, true)?;
 let d = p.explain_with(&ExplainContext::new().with_sample_rate(16_000.0));
-assert_eq!(d.quantity("Frame period").unwrap().value, 10.0);
-assert_eq!(d.quantity("Frequency resolution").unwrap().value, 15.625); // bin spacing
+assert_eq!(d.quantity("Frame period").ok_or("missing quantity")?.value, 10.0);
+assert_eq!(d.quantity("Frequency resolution").ok_or("missing quantity")?.value, 15.625); // bin spacing
 // (b) The explainer's measured -6 dB main-lobe width: too wide at N = 1024,
 //     narrow enough at N = 2048 (about 2 bins in both cases).
-let lobe = |n: usize| {
-    let p = StftParams::new(std::num::NonZeroUsize::new(n).unwrap(), nzu!(160), WindowType::Hanning, true).unwrap();
-    p.explain_with(&ExplainContext::new().with_sample_rate(16_000.0))
-        .quantity("Main-lobe width (-6 dB)").unwrap().value
+let lobe = |n: usize| -> Result<f64, Box<dyn std::error::Error>> {
+    let p = StftParams::new(std::num::NonZeroUsize::new(n).ok_or("n is 0")?, nzu!(160), WindowType::Hanning, true)?;
+    let doc = p.explain_with(&ExplainContext::new().with_sample_rate(16_000.0));
+    Ok(doc.quantity("Main-lobe width (-6 dB)").ok_or("missing quantity")?.value)
 };
-assert!(lobe(1024) > 20.0 && lobe(2048) <= 20.0);
+assert!(lobe(1024)? > 20.0 && lobe(2048)? <= 20.0);
 
 // 3. -100 dB re 1, which is 100 + 42.13 = 142.13 dB below the peak.
-let mut v = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(16000), 1.0)
-    .as_slice().unwrap().to_vec();
+let mut v = sine_wave::<f64>(1000.0, Duration::from_millis(500), sample_rate!(16000), 1.0)?
+    .as_slice().ok_or("audio is not contiguous")?.to_vec();
 v.extend(std::iter::repeat_n(0.0, 8000));
-let a = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000)).unwrap();
-let p = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true).unwrap();
-let sp = SpectrogramParams::new(p, 16_000.0).unwrap();
-let s = a.linear_db_spectrogram(&sp, &LogParams::new(-100.0).unwrap()).unwrap();
+let a = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000))?;
+let p = StftParams::new(nzu!(512), nzu!(128), WindowType::Hanning, true)?;
+let sp = SpectrogramParams::new(p, 16_000.0)?;
+let s = a.linear_db_spectrogram(&sp, &LogParams::new(-100.0)?)?;
 let last = s.data().ncols() - 1;
 assert!(s.data().column(last).iter().all(|&db| (db + 100.0).abs() < 1e-9));
 let peak = s.data().iter().copied().fold(f64::MIN, f64::max);
 assert!((s.data()[[0, last]] - peak + 142.13).abs() < 0.01);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

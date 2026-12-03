@@ -141,8 +141,13 @@ fn cepstrum(figs: &mut Figures) -> Result {
     )
 }
 
-fn tone() -> AudioSamples<'static, f64> {
-    sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)
+fn tone() -> Result<AudioSamples<'static, f64>> {
+    Ok(sine_wave::<f64>(
+        440.0,
+        Duration::from_millis(250),
+        sample_rate!(16000),
+        0.5,
+    )?)
 }
 
 fn stft() -> Result<StftParams> {
@@ -156,7 +161,7 @@ fn stft() -> Result<StftParams> {
 
 /// The 40 Slaney-scale triangles of the library's mel spectrogram.
 fn filterbank(figs: &mut Figures) -> Result {
-    let audio = tone();
+    let audio = tone()?;
     let sp = SpectrogramParams::new(stft()?, FS)?;
     let mel_params = MelParams::new(nzu!(40), 0.0, FS / 2.0)?;
     let lin = audio.linear_power_spectrogram(&sp)?;
@@ -242,7 +247,7 @@ fn filterbank(figs: &mut Figures) -> Result {
 
 /// Log mel energies of one frame and its 13 MFCCs, with and without lifter.
 fn mfcc(figs: &mut Figures) -> Result {
-    let audio = tone();
+    let audio = tone()?;
     let stft = stft()?;
     let m = 40;
     let mel = audio.mel_power_spectrogram(

@@ -70,6 +70,7 @@ fn signal_sine(freq_hz: f64) -> audio_samples::AudioSamples<'static, f32> {
         sample_rate!(44100),
         0.5,
     )
+    .unwrap()
 }
 
 fn signal_white_noise() -> audio_samples::AudioSamples<'static, f32> {
@@ -79,6 +80,7 @@ fn signal_white_noise() -> audio_samples::AudioSamples<'static, f32> {
         0.5,
         Some(42),
     )
+    .unwrap()
 }
 
 // ── Round-trip helper ─────────────────────────────────────────────────────────
@@ -542,7 +544,7 @@ fn hybrid_white_noise_round_trip() {
     use spectrograms::WindowType;
 
     let sr = sample_rate!(44100);
-    let noise = white_noise::<f32>(std::time::Duration::from_millis(40), sr, 0.5, None);
+    let noise = white_noise::<f32>(std::time::Duration::from_millis(40), sr, 0.5, None).unwrap();
 
     let config = SilkCeltConfig::with_mode(SilkCeltMode::Hybrid, 128_000);
     let codec = SilkCeltCodec::new(config, WindowType::Hanning);

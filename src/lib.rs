@@ -20,7 +20,7 @@
 //!
 //! // One second of 440 Hz at 44.1 kHz. The sample rate is part of the value.
 //! let tone: AudioSamples<'static, f32> =
-//!     sine_wave(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.5);
+//!     sine_wave(440.0, Duration::from_secs(1), sample_rate!(44_100), 0.5)?;
 //!
 //! // Operations are trait methods. The cutoff is in Hz: the filter reads the rate
 //! // from `tone`. The resampled audio carries its new rate to the next stage.

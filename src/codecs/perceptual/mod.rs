@@ -10,6 +10,7 @@
 //! [`AudioPerceptualAnalysis`] method on an [`AudioSamples`]:
 //!
 //! ```rust
+//! # use audio_samples::nzu;
 //! use audio_samples::{
 //!     AudioPerceptualAnalysis, BandLayout, PsychoacousticConfig, sample_rate, sine_wave,
 //! };
@@ -17,16 +18,16 @@
 //! use std::num::NonZeroUsize;
 //! use std::time::Duration;
 //!
-//! let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5);
-//! let n_bands = NonZeroUsize::new(24).unwrap();
-//! let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+//! let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 0.5)?;
+//! let n_bands = nzu!(24);
+//! let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 //! let weights = PsychoacousticConfig::uniform_weights(n_bands);
 //! let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 //!
 //! let result = signal
-//!     .analyse_psychoacoustic(WindowType::Hanning, &layout, &config)
-//!     .unwrap();
+//!     .analyse_psychoacoustic(WindowType::Hanning, &layout, &config)?;
 //! assert_eq!(result.band_metrics.len().get(), 24);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 use std::num::{NonZeroU32, NonZeroUsize};

@@ -33,9 +33,10 @@
 //! use audio_samples::sample_rate;
 //! use std::time::Duration;
 //!
-//! let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100));
-//! let regions = detect_silence_regions(&audio, 0.001f32).unwrap();
+//! let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100))?;
+//! let regions = detect_silence_regions(&audio, 0.001f32)?;
 //! assert!(!regions.is_empty());
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 #[cfg(feature = "transforms")]
@@ -191,9 +192,10 @@ where
 /// use std::time::Duration;
 ///
 /// // 440 Hz at 44.1 kHz has a period of 100.2 samples; the integer lag 100 gives 441 Hz.
-/// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.1);
-/// let f = detect_fundamental_frequency(&audio).unwrap().unwrap();
+/// let audio = sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate!(44100), 0.1)?;
+/// let f = detect_fundamental_frequency(&audio)?.ok_or("no fundamental found")?;
 /// assert!((f - 440.0).abs() < 4.4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn detect_fundamental_frequency<T>(audio: &AudioSamples<T>) -> AudioSampleResult<Option<f64>>
@@ -277,10 +279,11 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100));
-/// let regions = detect_silence_regions(&audio, 0.001f32).unwrap();
+/// let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100))?;
+/// let regions = detect_silence_regions(&audio, 0.001f32)?;
 /// assert!(!regions.is_empty());
 /// assert_eq!(regions[0].0, 0.0); // starts at the beginning
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn detect_silence_regions<T>(
@@ -396,11 +399,12 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
-/// let (peak, rms, crest_db) = detect_dynamic_range(&audio).unwrap();
+/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+/// let (peak, rms, crest_db) = detect_dynamic_range(&audio)?;
 /// assert!(peak <= 1.0);
 /// assert!((rms - 1.0 / 2f64.sqrt()).abs() < 1e-3); // sine RMS = A/√2
 /// assert!((crest_db - 3.0103).abs() < 0.01); // crest factor of a sine = √2 ≈ 3.01 dB
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn detect_dynamic_range<T>(audio: &AudioSamples<T>) -> AudioSampleResult<(f64, f64, f64)>
@@ -492,10 +496,11 @@ where
 /// use std::time::Duration;
 ///
 /// // A sine wave with amplitude 1.0 in f32 should trigger clipping detection near its peaks.
-/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
-/// let regions = detect_clipping(&audio, 0.99).unwrap();
+/// let audio = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
+/// let regions = detect_clipping(&audio, 0.99)?;
 /// // The sine wave reaches exactly ±1.0 so at least one clipped region is expected.
 /// assert!(!regions.is_empty());
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn detect_clipping<T>(
@@ -622,9 +627,10 @@ where
 /// use std::time::Duration;
 ///
 /// // A noiseless sine still reports a "floor": 20·log10(0.5·sin(π·0.05)) ≈ -22.1 dBFS.
-/// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5);
-/// let floor_db = estimate_noise_floor::<f32, ()>(&audio).unwrap().unwrap();
+/// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.5)?;
+/// let floor_db = estimate_noise_floor::<f32, ()>(&audio)?.ok_or("no noise floor estimate")?;
 /// assert!((floor_db - (-22.1)).abs() < 0.5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn estimate_noise_floor<T, F>(audio: &AudioSamples<T>) -> AudioSampleResult<Option<f64>>
@@ -1048,7 +1054,8 @@ mod tests {
             std::time::Duration::from_secs_f64(duration),
             sample_rate,
             1.0f64,
-        );
+        )
+        .unwrap();
 
         let detected_freq: Option<f64> = detect_fundamental_frequency(&audio).unwrap();
 

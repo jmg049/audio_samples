@@ -91,10 +91,10 @@ use audio_samples::{AudioPitchAnalysis, sample_rate, sine_wave};
 use std::time::Duration;
 
 let fs = 16_000.0;
-let x = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8);
+let x = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8)?;
 
-let ac = x.detect_pitch_autocorr(80.0, 1000.0).unwrap().unwrap();
-let yin = x.detect_pitch_yin(0.1, 80.0, 1000.0).unwrap().unwrap();
+let ac = x.detect_pitch_autocorr(80.0, 1000.0)?.ok_or("no pitch found")?;
+let yin = x.detect_pitch_yin(0.1, 80.0, 1000.0)?.ok_or("no pitch found")?;
 println!("autocorrelation {ac:.2} Hz, YIN {yin:.3} Hz");
 
 // The true period is 16000/440 = 36.36 samples. Autocorrelation must pick an
@@ -117,6 +117,7 @@ for (f0, df, worst) in [(110.0, 0.76, 0.38), (440.0, 12.0, 6.0), (880.0, 46.8, 2
 // YIN interpolates the period and is within 0.1 Hz (440.0986 Hz).
 assert!((yin - 440.0986).abs() < 5e-5);
 assert!((yin - 440.0).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The lab repeats this for 110, 220, 440 and 880 Hz: the autocorrelation errors
@@ -133,16 +134,16 @@ use audio_samples::{AudioPitchAnalysis, sample_rate, sine_wave};
 use std::time::Duration;
 
 let fs = 16_000.0;
-let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8);
-let x = audio.as_slice().unwrap();
+let audio = sine_wave::<f64>(440.0, Duration::from_millis(50), sample_rate!(16000), 0.8)?;
+let x = audio.as_slice().ok_or("audio is not contiguous")?;
 let n = x.len();
 let (min_tau, max_tau) = ((fs / 1000.0) as usize, (fs / 80.0) as usize); // 16, 200
 
 // Autocorrelation: argmax of r(tau) over the lag range.
 let r = |tau: usize| (0..n - tau).map(|i| x[i] * x[i + tau]).sum::<f64>();
-let best = (min_tau..=max_tau).max_by(|&a, &b| r(a).total_cmp(&r(b))).unwrap();
+let best = (min_tau..=max_tau).max_by(|&a, &b| r(a).total_cmp(&r(b))).ok_or("empty range")?;
 assert_eq!(best, 36);
-assert_eq!(fs / best as f64, audio.detect_pitch_autocorr(80.0, 1000.0).unwrap().unwrap());
+assert_eq!(fs / best as f64, audio.detect_pitch_autocorr(80.0, 1000.0)?.ok_or("no pitch found")?);
 
 // YIN step 1: difference function over all n - tau overlapping pairs.
 let d: Vec<f64> = (0..=max_tau)
@@ -157,7 +158,7 @@ for tau in 1..=max_tau {
 }
 // Step 3: first lag below theta, then down to the bottom of the dip.
 let theta = 0.1;
-let mut tau = (min_tau..=max_tau).find(|&t| cmnd[t] < theta).unwrap();
+let mut tau = (min_tau..=max_tau).find(|&t| cmnd[t] < theta).ok_or("no lag below the threshold")?;
 assert_eq!(tau, 34); // d'(34) = 0.0756 is already below 0.1 ...
 assert!((cmnd[34] - 0.0756).abs() < 1e-4 && (cmnd[36] - 0.0019).abs() < 1e-4);
 while tau < max_tau && cmnd[tau + 1] < cmnd[tau] {
@@ -175,9 +176,10 @@ let tau_hat = tau as f64 + shift;
 let f_hat = fs / tau_hat;
 println!("d'(34..=38) = {:.4?}; period {tau_hat:.4} samples, f0 {f_hat:.4} Hz", &cmnd[34..=38]);
 
-let lib = audio.detect_pitch_yin(theta, 80.0, 1000.0).unwrap().unwrap();
+let lib = audio.detect_pitch_yin(theta, 80.0, 1000.0)?.ok_or("no pitch found")?;
 // Same operations in the same order, so agreement is to rounding error.
 assert!((f_hat - lib).abs() < 1e-9, "{f_hat} vs {lib}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch09-autocorr -->
@@ -240,16 +242,16 @@ use std::time::Duration;
 
 let fs = 16_000.0;
 // 0.5 s linear glide from 100 to 200 Hz: f(t) = 100 + 200 t.
-let glide = chirp::<f64>(100.0, 200.0, Duration::from_millis(500), sample_rate!(16000), 0.8);
+let glide = chirp::<f64>(100.0, 200.0, Duration::from_millis(500), sample_rate!(16000), 0.8)?;
 
 // 512 samples (32 ms) is more than the 402 needed to search down to 80 Hz.
 let track = glide
     .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)
-    .unwrap();
+    ?;
 let mut worst: f64 = 0.0;
 for frame in track.frames().iter().filter(|f| f.time + 512.0 / fs <= 0.5) {
     let truth = 100.0 + 200.0 * (frame.time + 256.0 / fs);
-    let f = frame.frequency.expect("every full frame is voiced");
+    let f = frame.frequency.ok_or("unvoiced frame")?;
     worst = worst.max((f - truth).abs());
 }
 println!("worst error {worst:.2} Hz over {} frames", track.len());
@@ -259,9 +261,10 @@ assert!((worst - 0.12).abs() < 0.005);
 // 256 samples (16 ms) cannot hold two periods of 80 Hz: every frame is unvoiced.
 let short = glide
     .track_pitch(nzu!(256), nzu!(64), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)
-    .unwrap();
+    ?;
 assert!(short.frames().iter().all(|f| f.frequency.is_none()));
 assert_eq!(short.mean_pitch(), None);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The lab tracks a 1 s glide from 100 to 300 Hz: with 64 ms and with 32 ms
@@ -333,18 +336,19 @@ use audio_samples::{AudioPitchAnalysis, nzu, sample_rate, sine_wave};
 use std::time::Duration;
 
 let doc = topics::yin(0.1, 60.0, 400.0, 16_000.0, Some(512));
-assert_eq!(doc.quantity("Minimum frame length").unwrap().value, 534.0);
+assert_eq!(doc.quantity("Minimum frame length").ok_or("missing quantity")?.value, 534.0);
 assert!(doc.has_warning_containing("shorter than the 534 samples"));
 
-let low = sine_wave::<f64>(70.0, Duration::from_millis(300), sample_rate!(16000), 0.8);
+let low = sine_wave::<f64>(70.0, Duration::from_millis(300), sample_rate!(16000), 0.8)?;
 let track = low
     .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)
-    .unwrap();
+    ?;
 assert!(track.frames().iter().all(|f| f.frequency.is_none()));
 let track = low
     .track_pitch(nzu!(1024), nzu!(256), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)
-    .unwrap();
-assert!((track.mean_pitch().unwrap() - 70.0).abs() < 0.5);
+    ?;
+assert!((track.mean_pitch().ok_or("no voiced frames")? - 70.0).abs() < 0.5);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **3.** $d'(40) = 0.0196$, the deepest point of the half-period dip, so

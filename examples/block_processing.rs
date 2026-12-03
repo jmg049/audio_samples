@@ -11,7 +11,7 @@ fn main() {
 }
 
 #[cfg(all(feature = "iir-filtering", feature = "statistics"))]
-fn main() -> audio_samples::AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::operations::iir_filtering::SosFilter;
     use audio_samples::operations::types::IirFilterDesign;
     use audio_samples::{nzu, sample_rate, sine_wave};
@@ -21,8 +21,8 @@ fn main() -> audio_samples::AudioSampleResult<()> {
     let sr = sample_rate!(16000);
 
     // Stands in for a source that delivers samples a block at a time.
-    let source = sine_wave::<f64>(440.0, Duration::from_secs(60), sr, 0.5);
-    let samples = source.as_slice().expect("mono audio is contiguous");
+    let source = sine_wave::<f64>(440.0, Duration::from_secs(60), sr, 0.5)?;
+    let samples = source.as_slice().ok_or("mono audio is contiguous")?;
 
     let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1_000.0);
     let mut filter = SosFilter::from_design(&design, f64::from(sr.get()))?;

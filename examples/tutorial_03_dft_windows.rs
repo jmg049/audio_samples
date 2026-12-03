@@ -98,7 +98,7 @@ fn count_peaks(mag: &[f64], lo: usize, hi: usize) -> usize {
         .count()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== Tutorial 03: the DFT, windows and leakage ===\n");
     let fs = 16_000.0;
 
@@ -114,7 +114,7 @@ fn main() {
             0.25 + (2.0 * PI * 4.0 * t).sin() + 0.5 * (2.0 * PI * 9.0 * t).cos()
         })
         .collect();
-    let lib = mono(x.clone()).fft(nz(n)).expect("fft").row(0).to_vec();
+    let lib = mono(x.clone()).fft(nz(n))?.row(0).to_vec();
     let ours = naive_dft(&x);
     let max_err = lib
         .iter()
@@ -137,7 +137,7 @@ fn main() {
     assert!((lib[9] - Complex::new(16.0, 0.0)).norm() < 1e-9);
 
     // rfft returns |X[k]|, not the complex values.
-    let mags = mono(x).rfft(nz(n)).expect("rfft").row(0).to_vec();
+    let mags = mono(x).rfft(nz(n))?.row(0).to_vec();
     let max_mag_err = mags
         .iter()
         .zip(&lib)
@@ -153,9 +153,18 @@ fn main() {
     let n = 512;
     let df = fs / n as f64;
     let dft_doc = topics::dft(n, fs);
-    assert_eq!(dft_doc.quantity("Bin spacing").expect("q").value, 31.25);
     assert_eq!(
-        dft_doc.quantity("Non-redundant bins").expect("q").value,
+        dft_doc
+            .quantity("Bin spacing")
+            .ok_or("missing quantity")?
+            .value,
+        31.25
+    );
+    assert_eq!(
+        dft_doc
+            .quantity("Non-redundant bins")
+            .ok_or("missing quantity")?
+            .value,
         257.0
     );
     println!(
@@ -172,22 +181,19 @@ fn main() {
     let dur = Duration::from_millis(32); // exactly 512 samples
     let hann = make_window::<f64>(WindowType::Hanning, nz(n));
     let rect = make_window::<f64>(WindowType::Rectangular, nz(n));
-    let spectrum = |f: f64, w: &non_empty_slice::NonEmptySlice<f64>| -> Vec<f64> {
-        let tone = sine_wave::<f64>(f, dur, sample_rate!(16000), 1.0);
+    let spectrum = |f: f64,
+                    w: &non_empty_slice::NonEmptySlice<f64>|
+     -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+        let tone = sine_wave::<f64>(f, dur, sample_rate!(16000), 1.0)?;
         assert_eq!(tone.samples_per_channel().get(), n);
-        tone.apply_window_f64(w)
-            .expect("window")
-            .rfft(nz(n))
-            .expect("rfft")
-            .row(0)
-            .to_vec()
+        Ok(tone.apply_window_f64(w)?.rfft(nz(n))?.row(0).to_vec())
     };
     for (name, w, wt) in [
         ("rectangular", &rect, WindowType::Rectangular),
         ("Hann       ", &hann, WindowType::Hanning),
     ] {
-        let on = spectrum(1000.0, w);
-        let off = spectrum(1015.625, w);
+        let on = spectrum(1000.0, w)?;
+        let off = spectrum(1015.625, w)?;
         let peak_on = on.iter().copied().fold(0.0, f64::max);
         let peak_off = off.iter().copied().fold(0.0, f64::max);
         let scallop = 20.0 * (peak_on / peak_off).log10();
@@ -195,7 +201,7 @@ fn main() {
         let far = 20.0 * (off[52] / peak_off).log10();
         let predicted = topics::window(&wt, n, fs)
             .quantity("Scalloping loss")
-            .expect("q")
+            .ok_or("missing quantity")?
             .value;
         println!(
             "   {name}: peak drop {scallop:.2} dB (window figure {predicted:.2} dB), level 19.5 bins away {far:.1} dB"
@@ -230,24 +236,26 @@ fn main() {
         let w = make_window::<f64>(wt.clone(), nz(n));
         let f = figures(&w);
         let doc = topics::window(&wt, n, fs);
-        let q = |name: &str| doc.quantity(name).expect("quantity").value;
+        let q = |name: &str| -> Result<f64, Box<dyn std::error::Error>> {
+            Ok(doc.quantity(name).ok_or("missing quantity")?.value)
+        };
         println!(
             "   {name:<11}  {:.4}|{:.4}  {:.4}|{:.4}  {:.3}|{:.3}     {:.2}|{:.2}",
             f.cg,
-            q("Coherent gain"),
+            q("Coherent gain")?,
             f.enbw,
-            q("Equivalent noise bandwidth"),
+            q("Equivalent noise bandwidth")?,
             f.scalloping_db,
-            q("Scalloping loss"),
+            q("Scalloping loss")?,
             f.psl_db,
-            q("Peak side-lobe level")
+            q("Peak side-lobe level")?
         );
-        assert!((f.cg - q("Coherent gain")).abs() < 1e-12);
-        assert!((f.enbw - q("Equivalent noise bandwidth")).abs() < 1e-12);
+        assert!((f.cg - q("Coherent gain")?).abs() < 1e-12);
+        assert!((f.enbw - q("Equivalent noise bandwidth")?).abs() < 1e-12);
         // Scalloping and PSL are read off a zero-padded FFT both here and in the
         // library; the grids may differ, so they agree to 0.05 dB.
-        assert!((f.scalloping_db - q("Scalloping loss")).abs() < 0.05);
-        assert!((f.psl_db - q("Peak side-lobe level")).abs() < 0.05);
+        assert!((f.scalloping_db - q("Scalloping loss")?).abs() < 0.05);
+        assert!((f.psl_db - q("Peak side-lobe level")?).abs() < 0.05);
         assert!(
             (f.psl_db - psl_expected).abs() < 0.1,
             "{name}: {}",
@@ -273,36 +281,38 @@ fn main() {
     // 5. Zero padding is not resolution.
     // ------------------------------------------------------------------
     println!("\n5. Tones at 1000 and 1020 Hz (20 Hz apart)");
-    let two_tones = |dur: Duration| {
-        let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0);
-        let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0);
+    let two_tones = |dur: Duration| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+        let a = sine_wave::<f64>(1000.0, dur, sample_rate!(16000), 1.0)?;
+        let b = sine_wave::<f64>(1020.0, dur, sample_rate!(16000), 1.0)?;
         let v: Vec<f64> = a
             .as_slice()
-            .expect("contiguous")
+            .ok_or("audio is not contiguous")?
             .iter()
-            .zip(b.as_slice().expect("contiguous"))
+            .zip(b.as_slice().ok_or("audio is not contiguous")?)
             .map(|(x, y)| x + y)
             .collect();
-        v
+        Ok(v)
     };
-    let analyse = |v: Vec<f64>, n_fft: usize| {
+    let analyse = |v: Vec<f64>, n_fft: usize| -> Result<usize, Box<dyn std::error::Error>> {
         let len = v.len();
         let w = make_window::<f64>(WindowType::Hanning, nz(len));
         let mag = mono(v)
-            .apply_window_f64(&w)
-            .expect("window")
-            .rfft(nz(n_fft))
-            .expect("rfft")
+            .apply_window_f64(&w)?
+            .rfft(nz(n_fft))?
             .row(0)
             .to_vec();
         let bin = fs / n_fft as f64;
-        count_peaks(&mag, (900.0 / bin) as usize, (1120.0 / bin) as usize)
+        Ok(count_peaks(
+            &mag,
+            (900.0 / bin) as usize,
+            (1120.0 / bin) as usize,
+        ))
     };
-    let short = two_tones(Duration::from_millis(32)); // 512 samples
-    let long = two_tones(Duration::from_millis(256)); // 4096 samples
-    let p_short = analyse(short.clone(), 512);
-    let p_padded = analyse(short, 8192);
-    let p_long = analyse(long, 8192);
+    let short = two_tones(Duration::from_millis(32))?; // 512 samples
+    let long = two_tones(Duration::from_millis(256))?; // 4096 samples
+    let p_short = analyse(short.clone(), 512)?;
+    let p_padded = analyse(short, 8192)?;
+    let p_long = analyse(long, 8192)?;
     println!("   512 samples, N = 512:              {p_short} peak(s) (Δf = 31.25 Hz)");
     println!(
         "   512 samples zero-padded to 8192:   {p_padded} peak(s) (grid 1.95 Hz, same main lobe)"
@@ -318,8 +328,9 @@ fn main() {
     println!("\n6. WindowType::Hanning explained at N = 512, 16 kHz\n");
     let doc =
         WindowType::Hanning.explain_with(&ExplainContext::new().with_n_fft(n).with_sample_rate(fs));
-    let enbw_hz = doc.quantity("ENBW (Hz)").expect("q").value;
+    let enbw_hz = doc.quantity("ENBW (Hz)").ok_or("missing quantity")?.value;
     assert!((enbw_hz - figures(&hann).enbw * df).abs() < 1e-9);
     println!("{doc}");
     println!("All assertions passed.");
+    Ok(())
 }

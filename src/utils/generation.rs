@@ -13,8 +13,9 @@
 //! use audio_samples::{sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0);
+//! let tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0)?;
 //! assert_eq!(tone.samples_per_channel().get(), 44100);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -45,6 +46,9 @@ use num_traits::FloatConst;
 /// into a single [`AudioSamples`] buffer on [`build`](MonoSampleBuilder::build). All segments
 /// use the same sample rate provided at construction.
 ///
+/// A generator method whose parameters are invalid adds nothing; [`build`](MonoSampleBuilder::build)
+/// then returns the first such error.
+///
 /// # Examples
 ///
 /// ```rust
@@ -69,6 +73,7 @@ where
 {
     samples: Vec<AudioSamples<'a, T>>,
     sample_rate: SampleRate,
+    error: Option<crate::AudioSampleError>,
 }
 
 #[cfg(feature = "editing")]
@@ -87,7 +92,19 @@ where
         Self {
             samples: Vec::new(),
             sample_rate,
+            error: None,
         }
+    }
+
+    /// Appends a generated segment, or keeps the first error.
+    fn push(mut self, segment: AudioSampleResult<AudioSamples<'static, T>>) -> Self {
+        if self.error.is_none() {
+            match segment {
+                Ok(s) => return self.add_sample(s),
+                Err(e) => self.error = Some(e),
+            }
+        }
+        self
     }
 
     /// Appends an existing [`AudioSamples`] segment to the builder.
@@ -111,7 +128,7 @@ where
     #[must_use]
     pub fn sine_wave(self, frequency: f64, duration: Duration, amplitude: f64) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(sine_wave::<T>(frequency, duration, sr, amplitude))
+        self.push(sine_wave::<T>(frequency, duration, sr, amplitude))
     }
 
     /// Adds a cosine wave to the audio builder.
@@ -119,7 +136,7 @@ where
     #[must_use]
     pub fn cosine_wave(self, frequency: f64, duration: Duration, amplitude: f64) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(cosine_wave::<T>(frequency, duration, sr, amplitude))
+        self.push(cosine_wave::<T>(frequency, duration, sr, amplitude))
     }
 
     /// Adds white noise to the audio builder.
@@ -128,7 +145,7 @@ where
     #[must_use]
     pub fn white_noise(self, duration: Duration, amplitude: f64, seed: Option<u64>) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(white_noise::<T>(duration, sr, amplitude, seed))
+        self.push(white_noise::<T>(duration, sr, amplitude, seed))
     }
 
     /// Adds pink noise to the audio builder.
@@ -137,7 +154,7 @@ where
     #[must_use]
     pub fn pink_noise(self, duration: Duration, amplitude: f64, seed: Option<u64>) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(pink_noise::<T>(duration, sr, amplitude, seed))
+        self.push(pink_noise::<T>(duration, sr, amplitude, seed))
     }
 
     /// Adds a sawtooth wave to the audio builder.
@@ -145,7 +162,7 @@ where
     #[must_use]
     pub fn sawtooth_wave(self, frequency: f64, duration: Duration, amplitude: f64) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(sawtooth_wave::<T>(frequency, duration, sr, amplitude))
+        self.push(sawtooth_wave::<T>(frequency, duration, sr, amplitude))
     }
 
     /// Adds a square wave to the audio builder.
@@ -153,7 +170,7 @@ where
     #[must_use]
     pub fn square_wave(self, frequency: f64, duration: Duration, amplitude: f64) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(square_wave::<T>(frequency, duration, sr, amplitude))
+        self.push(square_wave::<T>(frequency, duration, sr, amplitude))
     }
 
     /// Adds a triangle wave to the audio builder.
@@ -161,7 +178,7 @@ where
     #[must_use]
     pub fn triangle_wave(self, frequency: f64, duration: Duration, amplitude: f64) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(triangle_wave::<T>(frequency, duration, sr, amplitude))
+        self.push(triangle_wave::<T>(frequency, duration, sr, amplitude))
     }
 
     /// Adds silence to the audio builder.
@@ -169,34 +186,109 @@ where
     #[must_use]
     pub fn silence(self, duration: Duration) -> Self {
         let sr = self.sample_rate;
-        self.add_sample(silence::<T>(duration, sr))
+        self.push(silence::<T>(duration, sr))
     }
 
     /// Finalises the builder and returns a single concatenated audio sample.
     ///
     /// # Errors
-    /// Returns an error if no samples were added to the builder.
+    /// Returns the error of the first generator method whose parameters were invalid,
+    /// or an error if no samples were added to the builder.
     #[inline]
     pub fn build(self) -> AudioSampleResult<AudioSamples<'static, T>> {
+        if let Some(e) = self.error {
+            return Err(e);
+        }
         let samples = NonEmptyVec::new(self.samples)
             .map_err(|_| crate::AudioSampleError::empty_data("MonoSampleBuilder::build"))?;
         AudioSamples::concatenate_owned(samples)
     }
 }
 
-/// Number of samples a generator produces for `duration` at `sample_rate`:
+/// Number of frames a generator produces for `duration` at `sample_rate`:
 /// `floor(duration * sample_rate)`, and at least one, so the generated
 /// [`AudioSamples`] is never empty.
 ///
 /// The product is computed exactly in integer nanoseconds, so a duration that is a
 /// whole number of samples (1.001 s at 8 kHz is 8008) is not rounded down by
-/// floating-point error. A count beyond `usize::MAX` saturates.
+/// floating-point error.
+///
+/// # Errors
+///
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) for `duration` when
+/// `channels` channels of that many `T` samples take more than `isize::MAX` bytes, the
+/// most one allocation can hold.
 #[inline]
-fn sample_count(duration: Duration, sample_rate: NonZeroU32) -> NonZeroUsize {
+pub(crate) fn frame_count<T>(
+    duration: Duration,
+    sample_rate: NonZeroU32,
+    channels: usize,
+) -> crate::AudioSampleResult<NonZeroUsize> {
     let n = duration.as_nanos() * u128::from(sample_rate.get()) / 1_000_000_000;
-    let n = usize::try_from(n).unwrap_or(usize::MAX);
-    NonZeroUsize::new(n).unwrap_or(NonZeroUsize::MIN)
+    let bytes_per_frame = (std::mem::size_of::<T>() * channels.max(1)) as u128;
+    let max_frames = isize::MAX as u128 / bytes_per_frame;
+    if n > max_frames {
+        let max_secs = max_frames / u128::from(sample_rate.get());
+        return Err(crate::AudioSampleError::Parameter(
+            crate::ParameterError::out_of_range(
+                "duration",
+                format!("{} s", duration.as_secs_f64()),
+                "0 s",
+                format!("{max_secs} s"),
+                format!(
+                    "{n} frames of {channels} channel(s) at {} Hz take more memory than one \
+                     allocation can hold; pass a shorter duration",
+                    sample_rate.get()
+                ),
+            ),
+        ));
+    }
+    // `n <= isize::MAX`, so it fits in `usize`.
+    Ok(NonZeroUsize::new(n as usize).unwrap_or(NonZeroUsize::MIN))
 }
+
+/// An empty `Vec` with room for `n` samples, reserved without aborting.
+///
+/// # Errors
+///
+/// [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+/// when the allocator cannot reserve the memory.
+#[inline]
+pub(crate) fn reserve_samples<T>(n: usize, duration: Duration) -> crate::AudioSampleResult<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| {
+        crate::AudioSampleError::Parameter(crate::ParameterError::invalid_value(
+            "duration",
+            format!(
+                "got {} s; the {n} samples ({} bytes) could not be allocated; pass a shorter \
+                 duration",
+                duration.as_secs_f64(),
+                n.saturating_mul(std::mem::size_of::<T>())
+            ),
+        ))
+    })?;
+    Ok(v)
+}
+
+/// The frame count for a mono generator and an empty buffer with room for it.
+#[inline]
+fn mono_buffer<T>(
+    duration: Duration,
+    sample_rate: NonZeroU32,
+) -> crate::AudioSampleResult<(usize, Vec<T>)> {
+    let n = frame_count::<T>(duration, sample_rate, 1)?.get();
+    Ok((n, reserve_samples(n, duration)?))
+}
+
+/// Mono audio from generated samples.
+#[inline]
+fn mono<T: StandardSample>(samples: Vec<T>, sample_rate: NonZeroU32) -> AudioSamples<'static, T> {
+    debug_assert!(!samples.is_empty());
+    // SAFETY: every generator produces at least one sample (`frame_count` is nonzero).
+    unsafe { AudioSamples::new_mono_unchecked(Array1::from_vec(samples), sample_rate) }
+}
+
+use crate::utils::checks::{finite, finite_non_negative, finite_positive};
 
 /// Generates a sine wave with the specified parameters.
 ///
@@ -214,6 +306,14 @@ fn sample_count(duration: Duration, sample_rate: NonZeroU32) -> NonZeroUsize {
 ///
 /// A mono [`AudioSamples`] buffer containing the sine wave at the given sample rate.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency`
+///   or `amplitude` is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or
+///   [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -221,42 +321,44 @@ fn sample_count(duration: Duration, sample_rate: NonZeroU32) -> NonZeroUsize {
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0);
+/// let tone = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(44100), 1.0)?;
 /// assert_eq!(tone.sample_rate().get(), 44100);
 /// assert_eq!(tone.samples_per_channel().get(), 44100);
 /// assert_eq!(tone.num_channels().get(), 1);
+///
+/// assert!(sine_wave::<f32>(f64::NAN, Duration::from_secs(1), sample_rate!(44100), 1.0).is_err());
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn sine_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
+    let (num_samples, out) = mono_buffer::<T>(duration, sample_rate)?;
     let sample_rate_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
     let two = 2.0;
     let pi = f64::PI();
     let two_pi_frrq = two * pi * frequency;
 
-    let samples: Vec<T> = sine_samples(num_samples, amplitude, |start, phases| {
+    let samples: Vec<T> = sine_samples(out, num_samples, amplitude, |start, phases| {
         for (j, p) in phases.iter_mut().enumerate() {
             let t = (start + j) as f64 / sample_rate_f;
             *p = two_pi_frrq * t;
         }
     });
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
-/// `amplitude * sin(phase)` for `n` samples, converted to `T`. `fill(start,
-/// phases)` writes the phases of samples `start..start + phases.len()`.
+/// Appends `amplitude * sin(phase)` for `n` samples, converted to `T`, to `out`.
+/// `fill(start, phases)` writes the phases of samples `start..start + phases.len()`.
 ///
 /// Blocks of phases within the range of the branch-free
 /// [`fast_math::sin_kernel`] (within 1 ulp of `f64::sin`) use it, so the loop
@@ -264,6 +366,7 @@ where
 /// x86-64 CPUs with AVX2 and FMA a version compiled for them is used (the
 /// same arithmetic; `mul_add` in `fill` is fused in both).
 fn sine_samples<T: StandardSample>(
+    out: Vec<T>,
     n: usize,
     amplitude: f64,
     fill: impl Fn(usize, &mut [f64]),
@@ -271,29 +374,30 @@ fn sine_samples<T: StandardSample>(
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
         // SAFETY: the CPU supports AVX2 and FMA.
-        return unsafe { sine_samples_avx2(n, amplitude, fill) };
+        return unsafe { sine_samples_avx2(out, n, amplitude, fill) };
     }
-    sine_samples_portable(n, amplitude, fill)
+    sine_samples_portable(out, n, amplitude, fill)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 fn sine_samples_avx2<T: StandardSample>(
+    out: Vec<T>,
     n: usize,
     amplitude: f64,
     fill: impl Fn(usize, &mut [f64]),
 ) -> Vec<T> {
-    sine_samples_portable(n, amplitude, fill)
+    sine_samples_portable(out, n, amplitude, fill)
 }
 
 #[inline(always)]
 fn sine_samples_portable<T: StandardSample>(
+    mut out: Vec<T>,
     n: usize,
     amplitude: f64,
     fill: impl Fn(usize, &mut [f64]),
 ) -> Vec<T> {
     const BLOCK: usize = 256;
-    let mut out = Vec::with_capacity(n);
     let mut buf = [0.0_f64; BLOCK];
     for start in (0..n).step_by(BLOCK) {
         let phases = &mut buf[..BLOCK.min(n - start)];
@@ -332,6 +436,13 @@ fn sine_samples_portable<T: StandardSample>(
 ///
 /// A mono [`AudioSamples`] buffer containing the cosine wave at the given sample rate.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -339,23 +450,24 @@ fn sine_samples_portable<T: StandardSample>(
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let tone = cosine_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.5);
+/// let tone = cosine_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 0.5)?;
 /// assert_eq!(tone.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn cosine_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sample_rate_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
     let pi = f64::PI();
     let two_pi_freq = 2.0 * pi * frequency;
     for i in 0..num_samples {
@@ -364,9 +476,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates brown noise (Brownian / red noise) with the specified parameters.
@@ -392,7 +502,10 @@ where
 ///
 /// # Errors
 ///
-/// Currently infallible; the `Result` wrapper is reserved for future validation.
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `step` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
 ///
 /// # Examples
 ///
@@ -401,24 +514,25 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let noise = brown_noise::<f64>(Duration::from_secs(1), sample_rate!(44100), 0.02, 0.5, None);
+/// let noise = brown_noise::<f64>(Duration::from_secs(1), sample_rate!(44100), 0.02, 0.5, None)?;
 /// assert_eq!(noise.samples_per_channel().get(), 44100);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "random-generation")]
 #[inline]
-#[must_use]
 pub fn brown_noise<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     step: f64,
     amplitude: f64,
     seed: Option<u64>,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    finite("step", step)?;
+    finite("amplitude", amplitude)?;
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
     let mut brown_state = 0.0f64;
 
     if let Some(seed) = seed {
@@ -446,9 +560,7 @@ where
         }
     }
 
-    let arr = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(arr, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates white noise with the specified parameters.
@@ -470,6 +582,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated white noise.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -477,25 +596,25 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let noise = white_noise::<f32>(Duration::from_millis(100), sample_rate!(44100), 0.5, None);
+/// let noise = white_noise::<f32>(Duration::from_millis(100), sample_rate!(44100), 0.5, None)?;
 /// assert_eq!(noise.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "random-generation")]
 #[inline]
-#[must_use]
 pub fn white_noise<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
     seed: Option<u64>,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("amplitude", amplitude)?;
     use rand::rngs::StdRng;
     use rand::{RngExt, SeedableRng};
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two = 2.0;
     let half = 0.5;
@@ -517,9 +636,7 @@ where
         }
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Paul Kellett's refined pink-noise filter: a bank of six first-order
@@ -568,6 +685,13 @@ impl KellettPinkFilter {
 ///
 /// A mono [`AudioSamples`] buffer containing the generated pink noise.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -575,25 +699,25 @@ impl KellettPinkFilter {
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let noise = pink_noise::<f32>(Duration::from_millis(100), sample_rate!(44100), 0.5, None);
+/// let noise = pink_noise::<f32>(Duration::from_millis(100), sample_rate!(44100), 0.5, None)?;
 /// assert_eq!(noise.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "random-generation")]
 #[inline]
-#[must_use]
 pub fn pink_noise<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
     seed: Option<u64>,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("amplitude", amplitude)?;
     use rand::rngs::StdRng;
     use rand::{RngExt, SeedableRng};
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     // Pink noise generation using Paul Kellett's method
     let mut filter = KellettPinkFilter::default();
@@ -615,9 +739,7 @@ where
         }
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a square wave with the specified parameters.
@@ -637,6 +759,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated square wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -644,22 +773,23 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = square_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = square_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn square_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * std::f64::consts::PI;
     let freq = frequency;
@@ -678,9 +808,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a sawtooth wave with the specified parameters.
@@ -700,6 +828,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated sawtooth wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -707,24 +842,25 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = sawtooth_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = sawtooth_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn sawtooth_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
 
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * std::f64::consts::PI;
     let freq = frequency;
@@ -741,9 +877,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a triangle wave with the specified parameters.
@@ -763,6 +897,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated triangle wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -770,25 +911,26 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = triangle_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = triangle_wave::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn triangle_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
     let freq_f = frequency;
 
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let mut phase = 0.0;
     let phase_inc = freq_f / sr_f;
@@ -811,9 +953,7 @@ where
         }
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a linear chirp (frequency sweep) signal.
@@ -834,6 +974,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the generated chirp signal.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `start_freq`, `end_freq` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -841,22 +988,25 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let sweep = chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0);
+/// let sweep = chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
 /// assert_eq!(sweep.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn chirp<T>(
     start_freq: f64,
     end_freq: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    let num_samples = sample_count(duration, sample_rate).get();
+    finite("start_freq", start_freq)?;
+    finite("end_freq", end_freq)?;
+    finite("amplitude", amplitude)?;
+    let (num_samples, out) = mono_buffer::<T>(duration, sample_rate)?;
 
     let sr_f = f64::from(sample_rate.get());
     let f0 = start_freq;
@@ -872,7 +1022,7 @@ where
 
     let two_pi = 2.0 * f64::PI();
 
-    let samples: Vec<T> = sine_samples(num_samples, amplitude, |start, phases| {
+    let samples: Vec<T> = sine_samples(out, num_samples, amplitude, |start, phases| {
         for (j, p) in phases.iter_mut().enumerate() {
             let t = (start + j) as f64 / sr_f;
             // Analytic phase: φ(t) = 2π (f0 t + 0.5 k t^2)
@@ -880,9 +1030,7 @@ where
         }
     });
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates an exponential (logarithmic) chirp - a frequency sweep whose instantaneous
@@ -921,11 +1069,11 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let sweep = exponential_chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0)
-///     .unwrap();
+/// let sweep = exponential_chirp::<f32>(100.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0)?;
 /// assert_eq!(sweep.num_channels().get(), 1);
 ///
 /// assert!(exponential_chirp::<f32>(0.0, 8000.0, Duration::from_millis(100), sample_rate!(44100), 1.0).is_err());
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn exponential_chirp<T>(
@@ -951,8 +1099,9 @@ where
         }
     }
 
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
+    let (num_samples, out) = mono_buffer::<T>(duration, sample_rate)?;
 
     let duration_f = duration.as_secs_f64();
     let two_pi = 2.0 * f64::PI();
@@ -965,7 +1114,7 @@ where
         0.0
     };
 
-    let samples: Vec<T> = sine_samples(num_samples, amplitude, |start, phases| {
+    let samples: Vec<T> = sine_samples(out, num_samples, amplitude, |start, phases| {
         if ln_k == 0.0 {
             // For k == 1 (start == end) the limit of (k^t - 1)/ln k as
             // ln_k -> 0 is t, i.e. a pure tone at start_freq.
@@ -995,9 +1144,7 @@ where
         }
     });
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    Ok(unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) })
+    Ok(mono(samples, sample_rate))
 }
 
 /// `exp(x) - 1` for `|x| <= 1/16` from its Taylor series to `x^13` (the
@@ -1044,8 +1191,7 @@ fn has_harmonics(frequency: f64) -> bool {
 /// # Arguments
 ///
 /// - `frequency` - Fundamental frequency of the square wave in Hz. A negative frequency
-///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
-///   frequency give silence.
+///   gives the wave for the positive frequency, inverted; 0 Hz gives silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal square wave.
@@ -1054,6 +1200,13 @@ fn has_harmonics(frequency: f64) -> bool {
 ///
 /// A mono [`AudioSamples`] buffer containing the band-limited square wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1061,23 +1214,24 @@ fn has_harmonics(frequency: f64) -> bool {
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = square_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = square_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn square_wave_bandlimited<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let nyquist = sr_f / 2.0;
@@ -1101,9 +1255,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a band-limited (alias-free) sawtooth wave via additive synthesis.
@@ -1121,8 +1273,7 @@ where
 /// # Arguments
 ///
 /// - `frequency` - Fundamental frequency of the sawtooth wave in Hz. A negative frequency
-///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
-///   frequency give silence.
+///   gives the wave for the positive frequency, inverted; 0 Hz gives silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal sawtooth wave.
@@ -1131,6 +1282,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the band-limited sawtooth wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1138,23 +1296,24 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = sawtooth_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = sawtooth_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn sawtooth_wave_bandlimited<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let nyquist = sr_f / 2.0;
@@ -1180,9 +1339,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a band-limited (alias-free) triangle wave via additive synthesis.
@@ -1200,8 +1357,7 @@ where
 /// # Arguments
 ///
 /// - `frequency` - Fundamental frequency of the triangle wave in Hz. A negative frequency
-///   gives the wave for the positive frequency, inverted; 0 Hz and a non-finite
-///   frequency give silence.
+///   gives the wave for the positive frequency, inverted; 0 Hz gives silence.
 /// - `duration` - Duration of the generated signal. A duration shorter than one sample gives one sample; `AudioSamples` is never empty.
 /// - `sample_rate` - Sampling rate in Hz.
 /// - `amplitude` - Peak amplitude of the underlying ideal triangle wave.
@@ -1210,6 +1366,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the band-limited triangle wave.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `frequency` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1217,23 +1380,24 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let wave = triangle_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0);
+/// let wave = triangle_wave_bandlimited::<f32>(440.0, Duration::from_millis(10), sample_rate!(44100), 1.0)?;
 /// assert_eq!(wave.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn triangle_wave_bandlimited<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("frequency", frequency)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let nyquist = sr_f / 2.0;
@@ -1263,9 +1427,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a frequency-modulated (FM) signal.
@@ -1287,6 +1449,13 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the FM signal.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `carrier_freq`, `modulator_freq`, `modulation_index` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1295,11 +1464,11 @@ where
 /// use std::time::Duration;
 ///
 /// // 440 Hz carrier modulated at 110 Hz with index 2.0.
-/// let audio = fm_signal::<f64>(440.0, 110.0, 2.0, Duration::from_millis(100), sample_rate!(44100), 0.8);
+/// let audio = fm_signal::<f64>(440.0, 110.0, 2.0, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
 /// assert_eq!(audio.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn fm_signal<T>(
     carrier_freq: f64,
     modulator_freq: f64,
@@ -1307,13 +1476,16 @@ pub fn fm_signal<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("carrier_freq", carrier_freq)?;
+    finite("modulator_freq", modulator_freq)?;
+    finite("modulation_index", modulation_index)?;
+    finite("amplitude", amplitude)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples = Vec::with_capacity(num_samples);
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let two_pi_carrier = two_pi * carrier_freq;
@@ -1327,9 +1499,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a unit impulse (Dirac delta approximation) signal.
@@ -1348,6 +1518,15 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing the impulse at the specified position.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) if `position` is negative, NaN or
+///   infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1356,32 +1535,33 @@ where
 /// use std::time::Duration;
 ///
 /// // 1-second buffer, impulse at t = 0.5 s (sample 22050 at 44100 Hz).
-/// let imp = impulse::<f64>(Duration::from_secs(1), sample_rate!(44100), 1.0, 0.5);
-/// let mono = imp.as_mono().unwrap();
+/// let imp = impulse::<f64>(Duration::from_secs(1), sample_rate!(44100), 1.0, 0.5)?;
+/// let mono = imp.as_mono().ok_or("expected mono audio")?;
 /// assert!((mono[22050] - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn impulse<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
     position: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    let num_samples = sample_count(duration, sample_rate).get();
-    let mut samples: Vec<T> = vec![0.0.convert_to(); num_samples];
+    finite("amplitude", amplitude)?;
+    finite_non_negative("position", position)?;
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
+    samples.resize(num_samples, T::zero());
 
+    // `position` is finite and not negative, so the cast floors it (and saturates).
     let impulse_sample = (position * f64::from(sample_rate.get())) as usize;
     if impulse_sample < num_samples {
         samples[impulse_sample] = amplitude.convert_to();
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 /// A component of a compound tone, specifying frequency and relative amplitude.
 ///
@@ -1420,6 +1600,15 @@ impl ToneComponent {
     }
 }
 
+/// Each component's frequency and amplitude is finite.
+fn check_components(components: &NonEmptySlice<ToneComponent>) -> crate::AudioSampleResult<()> {
+    for (i, c) in components.iter().enumerate() {
+        finite(&format!("components[{i}].frequency"), c.frequency)?;
+        finite(&format!("components[{i}].amplitude"), c.amplitude)?;
+    }
+    Ok(())
+}
+
 /// Generates a compound tone from multiple frequency components.
 ///
 /// This is useful for creating signals with harmonics or multiple simultaneous tones.
@@ -1432,7 +1621,13 @@ impl ToneComponent {
 /// # Returns
 /// An [`AudioSamples`] instance containing the summed tones.
 ///
-/// - If `components` is empty.
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if a component's
+///   `frequency` or `amplitude` is NaN or infinite; the parameter is named
+///   `components[i].frequency` or `components[i].amplitude`.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
 ///
 /// # Examples
 ///
@@ -1448,24 +1643,24 @@ impl ToneComponent {
 ///     ToneComponent::new(880.0, 0.5),   // 2nd harmonic
 ///     ToneComponent::new(1320.0, 0.25), // 3rd harmonic
 /// ];
-/// let components = NonEmptySlice::from_slice(&raw).unwrap();
-/// let audio = compound_tone::<f64>(components, Duration::from_millis(100), sample_rate!(44100));
+/// let components = NonEmptySlice::from_slice(&raw).ok_or("no components")?;
+/// let audio = compound_tone::<f64>(components, Duration::from_millis(100), sample_rate!(44100))?;
 /// assert_eq!(audio.num_channels().get(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn compound_tone<T>(
     components: &NonEmptySlice<ToneComponent>,
     duration: Duration,
     sample_rate: NonZeroU32,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    check_components(components)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
     let two_pi = 2.0 * f64::PI();
-    let mut samples = Vec::with_capacity(num_samples);
 
     for i in 0..num_samples {
         let t = i as f64 / sr_f;
@@ -1476,9 +1671,7 @@ where
         samples.push(sum.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates an amplitude-modulated (AM) signal.
@@ -1506,6 +1699,15 @@ where
 /// # Returns
 /// An [`AudioSamples`] instance containing the AM signal.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `carrier_freq`, `modulator_freq` or `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) if `modulation_depth` is negative, NaN or
+///   infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1514,11 +1716,11 @@ where
 /// use std::time::Duration;
 ///
 /// // 440 Hz carrier modulated at 2 Hz with modulation index 0.5 (50 %).
-/// let audio = am_signal::<f64>(440.0, 2.0, 0.5, Duration::from_millis(100), sample_rate!(44100), 0.8);
+/// let audio = am_signal::<f64>(440.0, 2.0, 0.5, Duration::from_millis(100), sample_rate!(44100), 0.8)?;
 /// assert_eq!(audio.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn am_signal<T>(
     carrier_freq: f64,
     modulator_freq: f64,
@@ -1526,16 +1728,19 @@ pub fn am_signal<T>(
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("carrier_freq", carrier_freq)?;
+    finite("modulator_freq", modulator_freq)?;
+    finite("amplitude", amplitude)?;
+    finite_non_negative("modulation_depth", modulation_depth)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let one = 1.0;
-    let mut samples = Vec::with_capacity(num_samples);
 
     for i in 0..num_samples {
         let t = i as f64 / sr_f;
@@ -1548,9 +1753,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a signal with periodic exponential decay bursts.
@@ -1576,6 +1779,17 @@ where
 /// # Returns
 /// An [`AudioSamples`] instance containing the burst signal.
 ///
+/// # Errors
+///
+/// - [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) if `amplitude`
+///   is NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) if `burst_rate` is not above 0, or is
+///   NaN or infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) if `decay_rate` is negative, NaN or
+///   infinite.
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1584,32 +1798,33 @@ where
 /// use std::time::Duration;
 ///
 /// // 2 bursts per second with fast decay.
-/// let audio = exponential_bursts::<f64>(2.0, 30.0, Duration::from_secs(3), sample_rate!(44100), 0.8);
+/// let audio = exponential_bursts::<f64>(2.0, 30.0, Duration::from_secs(3), sample_rate!(44100), 0.8)?;
 /// assert_eq!(audio.num_channels().get(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "random-generation")]
 #[inline]
-#[must_use]
 pub fn exponential_bursts<T>(
     burst_rate: f64,
     decay_rate: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
+    finite("amplitude", amplitude)?;
+    finite_positive("burst_rate", burst_rate)?;
+    finite_non_negative("decay_rate", decay_rate)?;
     let sr_f = f64::from(sample_rate.get());
-    let num_samples = sample_count(duration, sample_rate).get();
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
 
     let two_pi = 2.0 * f64::PI();
     let burst_period_threshold = 0.1; // 10% of period is active
     let noise_mix = 0.7;
     let tone_mix = 0.3;
     let tone_freq = 200.0;
-
-    let mut samples = Vec::with_capacity(num_samples);
 
     for i in 0..num_samples {
         let t = i as f64 / sr_f;
@@ -1628,9 +1843,7 @@ where
         samples.push(sample.convert_to());
     }
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 /// Generates a silence buffer (all-zero samples) with the specified duration.
@@ -1644,6 +1857,11 @@ where
 ///
 /// A mono [`AudioSamples`] buffer containing zero-valued samples for the entire duration.
 ///
+/// # Errors
+///
+/// - [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for `duration`
+///   if the samples do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1651,22 +1869,23 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let silent = silence::<f32>(Duration::from_millis(100), sample_rate!(44100));
+/// let silent = silence::<f32>(Duration::from_millis(100), sample_rate!(44100))?;
 /// assert_eq!(silent.num_channels().get(), 1);
 /// assert_eq!(silent.samples_per_channel().get(), 4410);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
-pub fn silence<T>(duration: Duration, sample_rate: NonZeroU32) -> AudioSamples<'static, T>
+pub fn silence<T>(
+    duration: Duration,
+    sample_rate: NonZeroU32,
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
-    let num_samples = sample_count(duration, sample_rate).get();
-    let samples = vec![T::zero(); num_samples];
+    let (num_samples, mut samples) = mono_buffer::<T>(duration, sample_rate)?;
+    samples.resize(num_samples, T::zero());
 
-    let array = Array1::from_vec(samples);
-    // SAFETY: `sample_count` is at least one, so the array is non-empty.
-    unsafe { AudioSamples::new_mono_unchecked(array, sample_rate) }
+    Ok(mono(samples, sample_rate))
 }
 
 // ============================================================================
@@ -1688,6 +1907,12 @@ where
 /// # Returns
 /// A stereo [`AudioSamples`] with the sine wave on both channels.
 ///
+/// # Errors
+///
+/// The errors of [`sine_wave`], and
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for
+/// `duration` if all channels together do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1695,24 +1920,23 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let stereo = stereo_sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.8);
+/// let stereo = stereo_sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(44100), 0.8)?;
 /// assert_eq!(stereo.num_channels().get(), 2);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn stereo_sine_wave<T>(
     frequency: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
     use crate::operations::AudioChannelOps;
-    let mono = sine_wave::<T>(frequency, duration, sample_rate, amplitude);
-    mono.duplicate_to_channels(2)
-        .expect("two copies of a non-empty mono buffer always stack into stereo")
+    frame_count::<T>(duration, sample_rate, 2)?;
+    sine_wave::<T>(frequency, duration, sample_rate, amplitude)?.duplicate_to_channels(2)
 }
 
 #[cfg(feature = "channels")]
@@ -1728,6 +1952,12 @@ where
 /// # Returns
 /// A stereo [`AudioSamples`] with the chirp on both channels.
 ///
+/// # Errors
+///
+/// The errors of [`chirp`], and
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for
+/// `duration` if all channels together do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1735,25 +1965,24 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let stereo = stereo_chirp::<f64>(100.0, 1000.0, Duration::from_secs(1), sample_rate!(44100), 0.8);
+/// let stereo = stereo_chirp::<f64>(100.0, 1000.0, Duration::from_secs(1), sample_rate!(44100), 0.8)?;
 /// assert_eq!(stereo.num_channels().get(), 2);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn stereo_chirp<T>(
     start_freq: f64,
     end_freq: f64,
     duration: Duration,
     sample_rate: NonZeroU32,
     amplitude: f64,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
     use crate::operations::AudioChannelOps;
-    let mono = chirp::<T>(start_freq, end_freq, duration, sample_rate, amplitude);
-    mono.duplicate_to_channels(2)
-        .expect("two copies of a non-empty mono buffer always stack into stereo")
+    frame_count::<T>(duration, sample_rate, 2)?;
+    chirp::<T>(start_freq, end_freq, duration, sample_rate, amplitude)?.duplicate_to_channels(2)
 }
 
 #[cfg(feature = "channels")]
@@ -1766,6 +1995,12 @@ where
 /// # Returns
 /// A stereo [`AudioSamples`] containing silence on both channels.
 ///
+/// # Errors
+///
+/// The errors of [`silence`], and
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for
+/// `duration` if all channels together do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1773,19 +2008,21 @@ where
 /// use audio_samples::sample_rate;
 /// use std::time::Duration;
 ///
-/// let silent_stereo = stereo_silence::<f64>(Duration::from_secs(2), sample_rate!(44100));
+/// let silent_stereo = stereo_silence::<f64>(Duration::from_secs(2), sample_rate!(44100))?;
 /// assert_eq!(silent_stereo.num_channels().get(), 2);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
-#[must_use]
-pub fn stereo_silence<T>(duration: Duration, sample_rate: NonZeroU32) -> AudioSamples<'static, T>
+pub fn stereo_silence<T>(
+    duration: Duration,
+    sample_rate: NonZeroU32,
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
     use crate::operations::AudioChannelOps;
-    let mono = silence::<T>(duration, sample_rate);
-    mono.duplicate_to_channels(2)
-        .expect("two copies of a non-empty mono buffer always stack into stereo")
+    frame_count::<T>(duration, sample_rate, 2)?;
+    silence::<T>(duration, sample_rate)?.duplicate_to_channels(2)
 }
 
 #[cfg(feature = "channels")]
@@ -1803,6 +2040,12 @@ where
 /// # Returns
 /// A multi-channel [`AudioSamples`] with identical content on all channels.
 ///
+/// # Errors
+///
+/// The errors of [`compound_tone`], and
+/// [`ParameterError::OutOfRange`](crate::ParameterError::OutOfRange) or [`ParameterError::InvalidValue`](crate::ParameterError::InvalidValue) for
+/// `duration` if all channels together do not fit in memory.
+///
 /// # Examples
 ///
 /// ```rust
@@ -1812,26 +2055,25 @@ where
 /// use std::time::Duration;
 ///
 /// let raw = [ToneComponent::new(440.0, 1.0), ToneComponent::new(880.0, 0.5)];
-/// let components = NonEmptySlice::from_slice(&raw).unwrap();
+/// let components = NonEmptySlice::from_slice(&raw).ok_or("no components")?;
 /// // 5.1 surround sound test tone.
-/// let surround = multichannel_compound_tone::<f64>(components, Duration::from_secs(1), sample_rate!(44100), nzu!(6));
+/// let surround = multichannel_compound_tone::<f64>(components, Duration::from_secs(1), sample_rate!(44100), nzu!(6))?;
 /// assert_eq!(surround.num_channels().get(), 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
-#[must_use]
 pub fn multichannel_compound_tone<T>(
     components: &NonEmptySlice<ToneComponent>,
     duration: Duration,
     sample_rate: NonZeroU32,
     n_channels: NonZeroUsize,
-) -> AudioSamples<'static, T>
+) -> crate::AudioSampleResult<AudioSamples<'static, T>>
 where
     T: StandardSample,
 {
     use crate::operations::AudioChannelOps;
-    let mono = compound_tone::<T>(components, duration, sample_rate);
-    mono.duplicate_to_channels(n_channels.get())
-        .expect("copies of a non-empty mono buffer always stack")
+    frame_count::<T>(duration, sample_rate, n_channels.get())?;
+    compound_tone::<T>(components, duration, sample_rate)?.duplicate_to_channels(n_channels.get())
 }
 
 #[cfg(test)]
@@ -1849,25 +2091,25 @@ mod tests {
         let sr = sample_rate!(8000);
         let table: Vec<Generator> = vec![
             ("sine_wave", |d| {
-                sine_wave(440.0, d, sample_rate!(8000), 0.5)
+                sine_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("cosine_wave", |d| {
-                cosine_wave(440.0, d, sample_rate!(8000), 0.5)
+                cosine_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("square_wave", |d| {
-                square_wave(440.0, d, sample_rate!(8000), 0.5)
+                square_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("sawtooth_wave", |d| {
-                sawtooth_wave(440.0, d, sample_rate!(8000), 0.5)
+                sawtooth_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("triangle_wave", |d| {
-                triangle_wave(440.0, d, sample_rate!(8000), 0.5)
+                triangle_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("chirp", |d| {
-                chirp(100.0, 2000.0, d, sample_rate!(8000), 0.5)
+                chirp(100.0, 2000.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("chirp (constant)", |d| {
-                chirp(300.0, 300.0, d, sample_rate!(8000), 0.5)
+                chirp(300.0, 300.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("exponential_chirp", |d| {
                 exponential_chirp(100.0, 3000.0, d, sample_rate!(8000), 0.5).unwrap()
@@ -1876,21 +2118,23 @@ mod tests {
                 exponential_chirp(300.0, 300.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("square_wave_bandlimited", |d| {
-                square_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5)
+                square_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("sawtooth_wave_bandlimited", |d| {
-                sawtooth_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5)
+                sawtooth_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("triangle_wave_bandlimited", |d| {
-                triangle_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5)
+                triangle_wave_bandlimited(440.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("fm_signal", |d| {
-                fm_signal(440.0, 5.0, 2.0, d, sample_rate!(8000), 0.5)
+                fm_signal(440.0, 5.0, 2.0, d, sample_rate!(8000), 0.5).unwrap()
             }),
             ("am_signal", |d| {
-                am_signal(440.0, 5.0, 0.5, d, sample_rate!(8000), 0.5)
+                am_signal(440.0, 5.0, 0.5, d, sample_rate!(8000), 0.5).unwrap()
             }),
-            ("impulse", |d| impulse(d, sample_rate!(8000), 1.0, 0.0)),
+            ("impulse", |d| {
+                impulse(d, sample_rate!(8000), 1.0, 0.0).unwrap()
+            }),
             ("compound_tone", |d| {
                 let components = [
                     ToneComponent::new(440.0, 1.0),
@@ -1901,24 +2145,25 @@ mod tests {
                     d,
                     sample_rate!(8000),
                 )
+                .unwrap()
             }),
-            ("silence", |d| silence(d, sample_rate!(8000))),
+            ("silence", |d| silence(d, sample_rate!(8000)).unwrap()),
         ];
         #[cfg(feature = "random-generation")]
         let table = {
             let mut table = table;
             table.extend::<[Generator; 4]>([
                 ("white_noise", |d| {
-                    white_noise(d, sample_rate!(8000), 0.5, Some(1))
+                    white_noise(d, sample_rate!(8000), 0.5, Some(1)).unwrap()
                 }),
                 ("pink_noise", |d| {
-                    pink_noise(d, sample_rate!(8000), 0.5, Some(1))
+                    pink_noise(d, sample_rate!(8000), 0.5, Some(1)).unwrap()
                 }),
                 ("brown_noise", |d| {
-                    brown_noise(d, sample_rate!(8000), 0.1, 0.5, Some(1))
+                    brown_noise(d, sample_rate!(8000), 0.1, 0.5, Some(1)).unwrap()
                 }),
                 ("exponential_bursts", |d| {
-                    exponential_bursts(2.0, 30.0, d, sample_rate!(8000), 0.5)
+                    exponential_bursts(2.0, 30.0, d, sample_rate!(8000), 0.5).unwrap()
                 }),
             ]);
             table
@@ -1928,12 +2173,14 @@ mod tests {
             let mut table = table;
             table.extend::<[Generator; 4]>([
                 ("stereo_sine_wave", |d| {
-                    stereo_sine_wave(440.0, d, sample_rate!(8000), 0.5)
+                    stereo_sine_wave(440.0, d, sample_rate!(8000), 0.5).unwrap()
                 }),
                 ("stereo_chirp", |d| {
-                    stereo_chirp(100.0, 2000.0, d, sample_rate!(8000), 0.5)
+                    stereo_chirp(100.0, 2000.0, d, sample_rate!(8000), 0.5).unwrap()
                 }),
-                ("stereo_silence", |d| stereo_silence(d, sample_rate!(8000))),
+                ("stereo_silence", |d| {
+                    stereo_silence(d, sample_rate!(8000)).unwrap()
+                }),
                 ("multichannel_compound_tone", |d| {
                     let components = [ToneComponent::new(440.0, 1.0)];
                     multichannel_compound_tone(
@@ -1942,6 +2189,7 @@ mod tests {
                         sample_rate!(8000),
                         crate::nzu!(3),
                     )
+                    .unwrap()
                 }),
             ]);
             table
@@ -2020,7 +2268,8 @@ mod tests {
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.num_channels().get(), 1);
@@ -2038,7 +2287,8 @@ mod tests {
     #[cfg(feature = "random-generation")]
     fn test_white_noise_generation() {
         let audio =
-            white_noise::<f64>(Duration::from_secs_f32(1.0), sample_rate!(44100), 1.0, None);
+            white_noise::<f64>(Duration::from_secs_f32(1.0), sample_rate!(44100), 1.0, None)
+                .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.num_channels().get(), 1);
@@ -2060,7 +2310,8 @@ mod tests {
 
     #[test]
     fn test_square_wave_generation() {
-        let audio = square_wave::<f64>(1.0, Duration::from_secs_f32(1.0), sample_rate!(10), 1.0); // 1 Hz, 10 samples/sec
+        let audio =
+            square_wave::<f64>(1.0, Duration::from_secs_f32(1.0), sample_rate!(10), 1.0).unwrap(); // 1 Hz, 10 samples/sec
 
         assert_eq!(audio.sample_rate(), sample_rate!(10));
         assert_eq!(audio.samples_per_channel().get(), 10);
@@ -2074,7 +2325,8 @@ mod tests {
 
     #[test]
     fn test_impulse_generation() {
-        let audio = impulse::<f64>(Duration::from_secs_f32(1.0), sample_rate!(10), 1.0, 0.5); // Impulse at 0.5 seconds
+        let audio =
+            impulse::<f64>(Duration::from_secs_f32(1.0), sample_rate!(10), 1.0, 0.5).unwrap(); // Impulse at 0.5 seconds
 
         assert_eq!(audio.sample_rate(), sample_rate!(10));
         assert_eq!(audio.samples_per_channel().get(), 10);
@@ -2092,7 +2344,7 @@ mod tests {
 
     #[test]
     fn test_silence_generation() {
-        let audio = silence::<f64>(Duration::from_secs_f32(1.0), sample_rate!(44100));
+        let audio = silence::<f64>(Duration::from_secs_f32(1.0), sample_rate!(44100)).unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2113,7 +2365,8 @@ mod tests {
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2137,7 +2390,8 @@ mod tests {
             components,
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2162,7 +2416,8 @@ mod tests {
             components,
             Duration::from_secs_f64(1.0),
             sample_rate!(44100),
-        );
+        )
+        .unwrap();
 
         let mono = audio.as_mono().unwrap();
         let samples: Vec<f64> = mono.iter().cloned().collect();
@@ -2192,9 +2447,9 @@ mod tests {
         let sr = sample_rate!(44100);
         let num_samples = (0.1 * 44100.0) as usize;
 
-        let a = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(42));
-        let b = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(42));
-        let c = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(7));
+        let a = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(42)).unwrap();
+        let b = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(42)).unwrap();
+        let c = brown_noise::<f64>(dur, sr, 0.02, 0.5, Some(7)).unwrap();
 
         // Full length.
         assert_eq!(a.samples_per_channel().get(), num_samples);
@@ -2218,7 +2473,8 @@ mod tests {
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
             0.8,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2241,7 +2497,8 @@ mod tests {
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
             0.8,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2339,12 +2596,16 @@ mod tests {
         }
     }
 
-    /// 0 Hz and non-finite frequencies give silence; a negative frequency gives the
-    /// positive-frequency wave inverted. Before, 0 Hz and negative frequencies never
-    /// stopped collecting harmonics.
+    /// 0 Hz gives silence, a non-finite frequency is an error, and a negative frequency
+    /// gives the positive-frequency wave inverted.
     #[test]
     fn bandlimited_waves_handle_zero_negative_and_non_finite_frequencies() {
-        type Gen = fn(f64, Duration, NonZeroU32, f64) -> AudioSamples<'static, f64>;
+        type Gen = fn(
+            f64,
+            Duration,
+            NonZeroU32,
+            f64,
+        ) -> crate::AudioSampleResult<AudioSamples<'static, f64>>;
         let gens: [Gen; 3] = [
             square_wave_bandlimited,
             sawtooth_wave_bandlimited,
@@ -2353,12 +2614,13 @@ mod tests {
         let d = Duration::from_millis(5);
         let sr = sample_rate!(8000);
         for g in gens {
-            for f in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                let a = g(f, d, sr, 1.0);
-                assert!(a.as_mono().unwrap().iter().all(|&x| x == 0.0), "{f} Hz");
+            let a = g(0.0, d, sr, 1.0).unwrap();
+            assert!(a.as_mono().unwrap().iter().all(|&x| x == 0.0));
+            for f in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert!(g(f, d, sr, 1.0).is_err(), "{f} Hz");
             }
-            let pos = g(440.0, d, sr, 1.0);
-            let neg = g(-440.0, d, sr, 1.0);
+            let pos = g(440.0, d, sr, 1.0).unwrap();
+            let neg = g(-440.0, d, sr, 1.0).unwrap();
             for (p, n) in pos.as_mono().unwrap().iter().zip(neg.as_mono().unwrap()) {
                 assert_eq!(*p, -*n);
             }
@@ -2374,7 +2636,8 @@ mod tests {
             Duration::from_secs_f64(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
         assert_eq!(audio.samples_per_channel().get(), 44100);
         let mono = audio.as_mono().unwrap();
         let s: Vec<f64> = mono.iter().cloned().collect();
@@ -2420,7 +2683,8 @@ mod tests {
             Duration::from_secs_f64(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
         let mono = audio.as_mono().unwrap();
         let s: Vec<f64> = mono.iter().cloned().collect();
 
@@ -2465,7 +2729,8 @@ mod tests {
             Duration::from_secs_f64(1.0),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
         let mono = audio.as_mono().unwrap();
         let s: Vec<f64> = mono.iter().cloned().collect();
 
@@ -2529,7 +2794,8 @@ mod tests {
             Duration::from_secs_f64(0.1),
             sample_rate!(44100),
             1.0,
-        );
+        )
+        .unwrap();
         assert_eq!(audio.samples_per_channel().get(), n_fft);
         let spectrum = audio.fft(NonZeroUsize::new(n_fft).unwrap()).unwrap();
         // One row per channel; mono => row 0.
@@ -2557,13 +2823,15 @@ mod tests {
             Duration::from_secs_f64(0.05),
             sample_rate!(44100),
             0.8,
-        );
+        )
+        .unwrap();
         let reference = sine_wave::<f64>(
             carrier,
             Duration::from_secs_f64(0.05),
             sample_rate!(44100),
             0.8,
-        );
+        )
+        .unwrap();
         let a: Vec<f64> = audio.as_mono().unwrap().iter().cloned().collect();
         let b: Vec<f64> = reference.as_mono().unwrap().iter().cloned().collect();
         assert_eq!(a.len(), b.len());
@@ -2582,7 +2850,8 @@ mod tests {
             Duration::from_secs_f64(0.2),
             sample_rate!(44100),
             amplitude,
-        );
+        )
+        .unwrap();
         let mono = audio.as_mono().unwrap();
         let peak = mono.iter().cloned().fold(0.0f64, |m, v| m.max(v.abs()));
         assert!(
@@ -2600,7 +2869,8 @@ mod tests {
             Duration::from_secs_f32(1.0),
             sample_rate!(44100),
             0.8,
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.samples_per_channel().get(), 44100);
@@ -2626,7 +2896,8 @@ mod tests {
             Duration::from_secs_f32(0.1),
             sample_rate!(44100),
             crate::nzu!(6), // 5.1 surround
-        );
+        )
+        .unwrap();
 
         assert_eq!(audio.sample_rate(), sample_rate!(44100));
         assert_eq!(audio.num_channels().get(), 6);

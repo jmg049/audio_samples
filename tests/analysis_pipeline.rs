@@ -16,11 +16,11 @@ use audio_samples::{
 };
 
 fn sine_f64(freq: f64, ms: u64, amp: f64) -> AudioSamples<'static, f64> {
-    sine_wave::<f64>(freq, Duration::from_millis(ms), sample_rate!(44100), amp)
+    sine_wave::<f64>(freq, Duration::from_millis(ms), sample_rate!(44100), amp).unwrap()
 }
 
 fn sine_f32(freq: f64, ms: u64, amp: f64) -> AudioSamples<'static, f32> {
-    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp)
+    sine_wave::<f32>(freq, Duration::from_millis(ms), sample_rate!(44100), amp).unwrap()
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn vad_detects_sine_as_active() {
 
 #[test]
 fn vad_silence_is_inactive() {
-    let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100));
+    let audio = silence::<f32>(Duration::from_millis(200), sample_rate!(44100)).unwrap();
     let config = VadConfig::energy_only();
     let mask = audio.voice_activity_mask(&config).unwrap();
     assert!(
@@ -107,7 +107,7 @@ fn speech_regions_non_empty_for_sine() {
 
 #[test]
 fn speech_regions_empty_for_silence() {
-    let audio = silence::<f32>(Duration::from_millis(300), sample_rate!(44100));
+    let audio = silence::<f32>(Duration::from_millis(300), sample_rate!(44100)).unwrap();
     let config = VadConfig::energy_only();
     let regions = audio.speech_regions(&config).unwrap();
     assert!(

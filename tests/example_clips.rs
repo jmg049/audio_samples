@@ -17,7 +17,7 @@ use ndarray::Array1;
 const SR: u32 = 22050;
 
 fn clip64(clip: ExampleClip, secs: u64) -> AudioSamples<'static, f64> {
-    example_clip::<f64>(clip, Duration::from_secs(secs), sample_rate!(22050))
+    example_clip::<f64>(clip, Duration::from_secs(secs), sample_rate!(22050)).unwrap()
 }
 
 fn samples(audio: &AudioSamples<'_, f64>) -> Vec<f64> {
@@ -54,7 +54,7 @@ fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
 }
 
 fn pcm16_digest(clip: ExampleClip) -> u64 {
-    let audio = example_clip::<i16>(clip, Duration::from_secs(2), sample_rate!(22050));
+    let audio = example_clip::<i16>(clip, Duration::from_secs(2), sample_rate!(22050)).unwrap();
     fnv1a(
         audio
             .as_slice()
@@ -90,18 +90,21 @@ fn pcm_digests_are_stable() {
 #[test]
 fn audio_carries_the_requested_rate_duration_and_type() {
     for clip in ExampleClip::ALL {
-        let i24 = example_clip::<I24>(clip, Duration::from_millis(500), sample_rate!(16000));
+        let i24 =
+            example_clip::<I24>(clip, Duration::from_millis(500), sample_rate!(16000)).unwrap();
         assert_eq!(i24.sample_rate().get(), 16000);
         assert_eq!(i24.samples_per_channel().get(), 8000);
         assert_eq!(i24.num_channels().get(), 1);
-        let f32_clip = example_clip::<f32>(clip, Duration::from_millis(250), sample_rate!(8000));
+        let f32_clip =
+            example_clip::<f32>(clip, Duration::from_millis(250), sample_rate!(8000)).unwrap();
         assert_eq!(f32_clip.samples_per_channel().get(), 2000);
     }
 }
 
 #[test]
 fn a_duration_of_no_samples_gives_one_sample() {
-    let clip = example_clip::<f32>(ExampleClip::Chords, Duration::ZERO, sample_rate!(8000));
+    let clip =
+        example_clip::<f32>(ExampleClip::Chords, Duration::ZERO, sample_rate!(8000)).unwrap();
     assert_eq!(clip.samples_per_channel().get(), 1);
 }
 
@@ -116,7 +119,7 @@ fn no_clip_clips_at_any_common_rate() {
         sample_rate!(96000),
     ] {
         for clip in ExampleClip::ALL {
-            let audio = example_clip::<f64>(clip, Duration::from_secs(7), rate);
+            let audio = example_clip::<f64>(clip, Duration::from_secs(7), rate).unwrap();
             let peak = audio
                 .as_slice()
                 .unwrap()
@@ -290,8 +293,8 @@ fn noisy_recording_has_the_stated_snr_and_hum() {
         sample_rate!(48000),
     ] {
         let duration = Duration::from_secs(6);
-        let speech = example_clip::<f64>(ExampleClip::Speech, duration, rate);
-        let noisy = example_clip::<f64>(ExampleClip::NoisyRecording, duration, rate);
+        let speech = example_clip::<f64>(ExampleClip::Speech, duration, rate).unwrap();
+        let noisy = example_clip::<f64>(ExampleClip::NoisyRecording, duration, rate).unwrap();
         let (speech, noisy) = (samples(&speech), samples(&noisy));
         let noise: Vec<f64> = noisy.iter().zip(&speech).map(|(n, s)| n - s).collect();
         let voiced: Vec<f64> = speech
@@ -329,7 +332,8 @@ fn speech_has_the_stated_formants() {
         ExampleClip::Speech,
         Duration::from_secs(4),
         sample_rate!(16000),
-    );
+    )
+    .unwrap();
     let x = samples(&audio);
     let cases: [(f64, [f64; 3]); 5] = [
         (0.3, [730.0, 1090.0, 2440.0]),

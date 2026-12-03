@@ -36,7 +36,7 @@ const FRAME: usize = 400; // 25 ms
 const HOP: usize = 160; // 10 ms
 
 /// The test utterance and the sample indices of its segment boundaries.
-fn utterance() -> (AudioSamples<'static, f64>, [usize; 4]) {
+fn utterance() -> Result<(AudioSamples<'static, f64>, [usize; 4]), Box<dyn std::error::Error>> {
     let sr = sample_rate!(16000);
     // Vowel: harmonics of 200 Hz, weighted by a resonance at 700 Hz.
     let partials: Vec<ToneComponent> = (1..=20)
@@ -46,28 +46,27 @@ fn utterance() -> (AudioSamples<'static, f64>, [usize; 4]) {
         })
         .collect();
     let vowel = compound_tone::<f64>(
-        NonEmptySlice::from_slice(&partials).unwrap(),
+        NonEmptySlice::from_slice(&partials).ok_or("empty slice")?,
         Duration::from_millis(400),
         sr,
-    );
+    )?;
     let speech = MonoSampleBuilder::<f64>::new(sr)
         .silence(Duration::from_millis(300))
         .add_sample(vowel)
         .white_noise(Duration::from_millis(200), 0.1, Some(1)) // "s"
         .silence(Duration::from_millis(300))
-        .build()
-        .unwrap();
+        .build()?;
     // Background noise floor: uniform in [-1e-3, 1e-3), RMS 1e-3/sqrt(3) = -64.8 dBFS.
-    let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2));
+    let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
     let x: Vec<f64> = speech
         .as_slice()
-        .unwrap()
+        .ok_or("audio is not contiguous")?
         .iter()
-        .zip(floor.as_slice().unwrap())
+        .zip(floor.as_slice().ok_or("audio is not contiguous")?)
         .map(|(a, b)| a + b)
         .collect();
-    let audio = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sr);
-    (audio, [4_800, 11_200, 14_400, 19_200])
+    let audio = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sr);
+    Ok((audio, [4_800, 11_200, 14_400, 19_200]))
 }
 
 /// Frame RMS and ZCR exactly as the library's VAD defines them (pad_end = true:
@@ -125,9 +124,9 @@ fn plain_config(method: VadMethod, hangover: NonZeroUsize) -> AudioSampleResult<
         .with_hangover_frames(hangover))
 }
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 11: short-time energy, ZCR and VAD ==\n");
-    let (audio, [on, v_end, s_end, len]) = utterance();
+    let (audio, [on, v_end, s_end, len]) = utterance()?;
     let x = audio.as_slice().unwrap();
     assert_eq!(x.len(), len);
 

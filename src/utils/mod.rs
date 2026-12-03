@@ -23,16 +23,19 @@
 //! use audio_samples::{sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let a = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 1.0);
+//! let a = sine_wave::<f32>(440.0, Duration::from_millis(200), sample_rate!(44100), 1.0)?;
 //! assert_eq!(a.samples_per_channel().get(), seconds_to_samples(0.2, 44100u32));
 //!
 //! // A signal correlates perfectly with itself.
-//! let r: f64 = correlation(&a, &a).unwrap();
+//! let r: f64 = correlation(&a, &a)?;
 //! assert!((r - 1.0).abs() < 1e-9);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 
 pub mod array_ops;
 pub mod audio_math;
+#[allow(dead_code)] // which checks are used depends on the enabled features
+pub(crate) mod checks;
 pub mod comparison;
 pub mod detection;
 pub mod example_clips;

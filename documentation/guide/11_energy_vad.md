@@ -90,38 +90,39 @@ let partials: Vec<ToneComponent> = (1..=20)
         ToneComponent::new(f, 0.3 / (1.0 + ((f - 700.0) / 200.0).powi(2)))
     })
     .collect();
-let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).unwrap(), Duration::from_millis(400), sr);
+let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).ok_or("no partials")?, Duration::from_millis(400), sr)?;
 let speech = MonoSampleBuilder::<f64>::new(sr)
     .silence(Duration::from_millis(300))
     .add_sample(vowel)
     .white_noise(Duration::from_millis(200), 0.1, Some(1)) // the "s"
     .silence(Duration::from_millis(300))
     .build()
-    .unwrap();
-let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2));
-let x: Vec<f64> = speech.as_slice().unwrap().iter().zip(floor.as_slice().unwrap()).map(|(a, b)| a + b).collect();
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sr);
+    ?;
+let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
+let x: Vec<f64> = speech.as_slice().ok_or("audio is not contiguous")?.iter().zip(floor.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| a + b).collect();
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sr);
 
 let cfg = VadConfig::default()
     .with_method(VadMethod::Energy)
-    .with_hop_size(nzu!(160)).unwrap() // set the hop first: it must stay <= the frame
-    .with_frame_size(nzu!(400)).unwrap()
+    .with_hop_size(nzu!(160))? // set the hop first: it must stay <= the frame
+    .with_frame_size(nzu!(400))?
     .with_energy_threshold_db(-40.0)
     .with_smooth_frames(nzu!(1))
     .with_min_speech_frames(0)
     .with_min_silence_frames(0)
     .with_hangover_frames(nzu!(1));
-let mask = audio.voice_activity_mask(&cfg).unwrap();
+let mask = audio.voice_activity_mask(&cfg)?;
 assert_eq!(mask.len().get(), 120); // ceil(19200 / 160) frames (pad_end = true)
 
 // Vowel + fricative form one region, 4480..14960 samples = 0.280-0.935 s
 // (the true speech is 0.300-0.900 s).
-assert_eq!(audio.speech_regions(&cfg).unwrap(), vec![(4_480, 14_960)]);
+assert_eq!(audio.speech_regions(&cfg)?, vec![(4_480, 14_960)]);
 
 // The combined rule (energy AND 0.02 <= ZCR <= 0.30) rejects the noise-like
 // fricative and keeps only the vowel (true extent 4800..11200).
 let combined = cfg.with_method(VadMethod::Combined);
-assert_eq!(audio.speech_regions(&combined).unwrap(), vec![(4_640, 11_600)]);
+assert_eq!(audio.speech_regions(&combined)?, vec![(4_640, 11_600)]);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The boundaries follow from the framing. The region starts at the first frame that overlaps the
@@ -149,14 +150,14 @@ counter.
 # let sr = sample_rate!(16000);
 # let partials: Vec<ToneComponent> = (1..=20).map(|k| { let f = 200.0 * k as f64;
 #     ToneComponent::new(f, 0.3 / (1.0 + ((f - 700.0) / 200.0).powi(2))) }).collect();
-# let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).unwrap(), Duration::from_millis(400), sr);
+# let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).ok_or("no partials")?, Duration::from_millis(400), sr)?;
 # let speech = MonoSampleBuilder::<f64>::new(sr).silence(Duration::from_millis(300)).add_sample(vowel)
-#     .white_noise(Duration::from_millis(200), 0.1, Some(1)).silence(Duration::from_millis(300)).build().unwrap();
-# let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2));
-# let x: Vec<f64> = speech.as_slice().unwrap().iter().zip(floor.as_slice().unwrap()).map(|(a, b)| a + b).collect();
-# let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone()).unwrap(), sr);
-# let cfg = VadConfig::default().with_method(VadMethod::Energy).with_hop_size(nzu!(160)).unwrap()
-#     .with_frame_size(nzu!(400)).unwrap().with_energy_threshold_db(-40.0).with_smooth_frames(nzu!(1))
+#     .white_noise(Duration::from_millis(200), 0.1, Some(1)).silence(Duration::from_millis(300)).build()?;
+# let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
+# let x: Vec<f64> = speech.as_slice().ok_or("audio is not contiguous")?.iter().zip(floor.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| a + b).collect();
+# let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone())?, sr);
+# let cfg = VadConfig::default().with_method(VadMethod::Energy).with_hop_size(nzu!(160))?
+#     .with_frame_size(nzu!(400))?.with_energy_threshold_db(-40.0).with_smooth_frames(nzu!(1))
 #     .with_min_speech_frames(0).with_min_silence_frames(0).with_hangover_frames(nzu!(1));
 // `x` is the utterance from the previous example (hidden lines rebuild it).
 let (frame, hop) = (400usize, 160usize);
@@ -200,7 +201,8 @@ let mine: Vec<bool> = feats
         if rms >= thr { hold = 1; true } else if hold > 0 { hold -= 1; true } else { false }
     })
     .collect();
-assert_eq!(mine, audio.voice_activity_mask(&cfg).unwrap().to_vec()); // identical
+assert_eq!(mine, audio.voice_activity_mask(&cfg)?.to_vec()); // identical
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The library's whole-signal
@@ -213,13 +215,14 @@ use audio_samples::{AudioStatistics, sample_rate, sine_wave};
 use std::time::Duration;
 
 // 500 Hz for 1 s: about 2 * 500 = 1000 crossings per second.
-let tone = sine_wave::<f64>(500.0, Duration::from_secs(1), sample_rate!(16000), 0.5);
+let tone = sine_wave::<f64>(500.0, Duration::from_secs(1), sample_rate!(16000), 0.5)?;
 let per_second = tone.zero_crossing_rate();
 assert_eq!(per_second, tone.zero_crossings() as f64 / 1.0);
 // Within 2 crossings of 1000 (where the first and last samples fall).
 assert!((per_second - 1_000.0).abs() <= 2.0);
 // In crossings per sample, as the VAD uses: about 2 f / fs = 0.0625.
 assert!((per_second / 16_000.0 - 0.0625).abs() < 2e-4);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Ask the library to explain
@@ -237,21 +240,22 @@ use audio_samples::operations::types::VadConfig;
 use audio_samples::{nzu, sample_rate, silence};
 use std::time::Duration;
 
-let audio = silence::<f32>(Duration::from_millis(1200), sample_rate!(16000));
+let audio = silence::<f32>(Duration::from_millis(1200), sample_rate!(16000))?;
 let doc = audio.explain(&VadConfig::default());
 println!("{doc}");
-assert_eq!(doc.quantity("Frame duration").unwrap().value, 64.0); // 1024 / 16 kHz
-assert_eq!(doc.quantity("ZCR lower bound as a tone").unwrap().value, 160.0); // 0.02 * 8 kHz
-assert_eq!(doc.quantity("ZCR upper bound as a tone").unwrap().value, 2_400.0);
+assert_eq!(doc.quantity("Frame duration").ok_or("missing quantity")?.value, 64.0); // 1024 / 16 kHz
+assert_eq!(doc.quantity("ZCR lower bound as a tone").ok_or("missing quantity")?.value, 160.0); // 0.02 * 8 kHz
+assert_eq!(doc.quantity("ZCR upper bound as a tone").ok_or("missing quantity")?.value, 2_400.0);
 assert!(doc.has_warning_containing("64 ms"));
 
 let speech_cfg = VadConfig::default()
-    .with_hop_size(nzu!(160)).unwrap()
-    .with_frame_size(nzu!(400)).unwrap();
+    .with_hop_size(nzu!(160))?
+    .with_frame_size(nzu!(400))?;
 let doc = audio.explain(&speech_cfg);
-assert_eq!(doc.quantity("Frame duration").unwrap().value, 25.0);
-assert_eq!(doc.quantity("Hangover").unwrap().value, 20.0); // 2 frames x 10 ms
-assert_eq!(doc.quantity("Frames").unwrap().value, 120.0);
+assert_eq!(doc.quantity("Frame duration").ok_or("missing quantity")?.value, 25.0);
+assert_eq!(doc.quantity("Hangover").ok_or("missing quantity")?.value, 20.0); // 2 frames x 10 ms
+assert_eq!(doc.quantity("Frames").ok_or("missing quantity")?.value, 120.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises
@@ -275,11 +279,12 @@ assert_eq!(doc.quantity("Frames").unwrap().value, 120.0);
 use audio_samples::{AudioStatistics, sample_rate, sine_wave, white_noise};
 use std::time::Duration;
 
-let sine = sine_wave::<f64>(1_000.0, Duration::from_secs(1), sample_rate!(16000), 1.0);
+let sine = sine_wave::<f64>(1_000.0, Duration::from_secs(1), sample_rate!(16000), 1.0)?;
 assert!((20.0 * sine.rms().log10() + 3.0103).abs() < 1e-3); // whole periods: exact
-let noise = white_noise::<f64>(Duration::from_secs(1), sample_rate!(16000), 0.1, Some(7));
+let noise = white_noise::<f64>(Duration::from_secs(1), sample_rate!(16000), 0.1, Some(7))?;
 // 16000 random samples: the RMS estimate is within about 1 % (0.1 dB).
 assert!((20.0 * noise.rms().log10() + 24.77).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 2. Each extra hangover frame keeps one more 10 ms frame active, so the end
@@ -294,19 +299,22 @@ assert!((20.0 * noise.rms().log10() + 24.77).abs() < 0.1);
 # let sr = sample_rate!(16000);
 # let partials: Vec<ToneComponent> = (1..=20).map(|k| { let f = 200.0 * k as f64;
 #     ToneComponent::new(f, 0.3 / (1.0 + ((f - 700.0) / 200.0).powi(2))) }).collect();
-# let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).unwrap(), Duration::from_millis(400), sr);
+# let vowel = compound_tone::<f64>(NonEmptySlice::from_slice(&partials).ok_or("no partials")?, Duration::from_millis(400), sr)?;
 # let speech = MonoSampleBuilder::<f64>::new(sr).silence(Duration::from_millis(300)).add_sample(vowel)
-#     .white_noise(Duration::from_millis(200), 0.1, Some(1)).silence(Duration::from_millis(300)).build().unwrap();
-# let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2));
-# let x: Vec<f64> = speech.as_slice().unwrap().iter().zip(floor.as_slice().unwrap()).map(|(a, b)| a + b).collect();
-# let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sr);
-# let cfg = VadConfig::default().with_method(VadMethod::Energy).with_hop_size(nzu!(160)).unwrap()
-#     .with_frame_size(nzu!(400)).unwrap().with_energy_threshold_db(-40.0).with_smooth_frames(nzu!(1))
+#     .white_noise(Duration::from_millis(200), 0.1, Some(1)).silence(Duration::from_millis(300)).build()?;
+# let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
+# let x: Vec<f64> = speech.as_slice().ok_or("audio is not contiguous")?.iter().zip(floor.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| a + b).collect();
+# let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sr);
+# let cfg = VadConfig::default().with_method(VadMethod::Energy).with_hop_size(nzu!(160))?
+#     .with_frame_size(nzu!(400))?.with_energy_threshold_db(-40.0).with_smooth_frames(nzu!(1))
 #     .with_min_speech_frames(0).with_min_silence_frames(0);
-let end = |h| audio.speech_regions(&cfg.with_hangover_frames(h)).unwrap()[0].1;
-assert_eq!(end(nzu!(1)), 14_960);
-assert_eq!(end(nzu!(6)), 15_760);
-assert_eq!(end(nzu!(6)) - end(nzu!(1)), 5 * 160);
+let end = |h| -> Result<usize, Box<dyn std::error::Error>> {
+    Ok(audio.speech_regions(&cfg.with_hangover_frames(h))?.first().ok_or("no speech regions")?.1)
+};
+assert_eq!(end(nzu!(1))?, 14_960);
+assert_eq!(end(nzu!(6))?, 15_760);
+assert_eq!(end(nzu!(6))? - end(nzu!(1))?, 5 * 160);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 3. Its RMS level is $-10 - 3.01 = -13.0$ dBFS (a sine's RMS is its peak over
@@ -320,8 +328,8 @@ use audio_samples::{AudioVoiceActivityDetection, nzu, sample_rate, sine_wave};
 use std::time::Duration;
 
 let amp = 10f64.powf(-10.0 / 20.0); // -10 dBFS peak
-let hum = sine_wave::<f64>(100.0, Duration::from_millis(500), sample_rate!(16000), amp);
-let x = hum.as_slice().unwrap();
+let hum = sine_wave::<f64>(100.0, Duration::from_millis(500), sample_rate!(16000), amp)?;
+let x = hum.as_slice().ok_or("audio is not contiguous")?;
 // 500 ms holds 50 whole periods, so the RMS is exactly amp / sqrt(2): -13.0 dBFS.
 let rms_db = 20.0 * (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt().log10();
 assert!((rms_db + 13.01).abs() < 0.01);
@@ -331,12 +339,15 @@ let zcr = zc as f64 / 399.0;
 assert!((zcr - 0.0125).abs() < 0.003); // 5 crossings in 400 samples
 
 let cfg = VadConfig::default()
-    .with_hop_size(nzu!(160)).unwrap()
-    .with_frame_size(nzu!(400)).unwrap()
+    .with_hop_size(nzu!(160))?
+    .with_frame_size(nzu!(400))?
     .with_energy_threshold_db(-40.0);
-let active = |m| hum.voice_activity_mask(&cfg.with_method(m)).unwrap().iter().filter(|&&v| v).count();
-assert!(active(VadMethod::Energy) > 0);
-assert_eq!(active(VadMethod::Combined), 0);
+let active = |m| -> Result<usize, Box<dyn std::error::Error>> {
+    Ok(hum.voice_activity_mask(&cfg.with_method(m))?.iter().filter(|&&v| v).count())
+};
+assert!(active(VadMethod::Energy)? > 0);
+assert_eq!(active(VadMethod::Combined)?, 0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

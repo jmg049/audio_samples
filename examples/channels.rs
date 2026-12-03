@@ -5,7 +5,7 @@ pub fn main() {
 }
 
 #[cfg(all(feature = "channels", feature = "statistics"))]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::{
         AudioChannelOps, AudioSamples, AudioStatistics,
         operations::types::{MonoConversionMethod, StereoConversionMethod},
@@ -14,11 +14,11 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     use non_empty_slice::NonEmptySlice;
     use std::time::Duration;
 
-    let sample_rate_hz = core::num::NonZeroU32::new(44_100).unwrap();
+    let sample_rate_hz = audio_samples::sample_rate!(44_100);
 
     // Start with mono.
     let mono: AudioSamples<'static, f64> =
-        sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate_hz, 0.8);
+        sine_wave::<f64>(440.0, Duration::from_millis(200), sample_rate_hz, 0.8)?;
     println!(
         "Mono: channels={} peak={:.4}",
         mono.num_channels(),
@@ -63,7 +63,8 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     // Interleave/deinterleave.
     let ch0 = stereo.borrow_channel(0)?;
     let ch1 = stereo.borrow_channel(1)?;
-    let interleaved = AudioSamples::interleave_channels(NonEmptySlice::new(&[ch0, ch1]).unwrap())?;
+    let interleaved =
+        AudioSamples::interleave_channels(NonEmptySlice::new(&[ch0, ch1]).ok_or("no channels")?)?;
     let deinterleaved = interleaved.deinterleave_channels()?;
     println!("Interleave/deinterleave: {} channels", deinterleaved.len());
 

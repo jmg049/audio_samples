@@ -472,7 +472,8 @@ mod tests {
         for pad_end in [true, false] {
             let cfg = VadConfig::default().with_pad_end(pad_end);
             let audio =
-                sine_wave::<f32>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
+                sine_wave::<f32>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)
+                    .unwrap();
             let mask = audio.voice_activity_mask(&cfg).unwrap();
             let doc = cfg.explain_with(&ExplainContext::for_audio(&audio));
             assert_eq!(

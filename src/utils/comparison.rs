@@ -13,14 +13,15 @@
 //! use std::time::Duration;
 //!
 //! let sr = sample_rate!(44100);
-//! let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
-//! let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
+//! let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
+//! let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
 //!
-//! let corr: f64 = correlation(&a, &b).unwrap();
-//! let error: f64 = mse(&a, &b).unwrap();
+//! let corr: f64 = correlation(&a, &b)?;
+//! let error: f64 = mse(&a, &b)?;
 //!
 //! assert!((corr - 1.0).abs() < 1e-6);
 //! assert!(error < 1e-10);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 use crate::{
     AudioSampleError, AudioSampleResult, AudioSamples, AudioTypeConversion, LayoutError,
@@ -112,11 +113,12 @@ fn layout_mismatch(metric: &str) -> AudioSampleError {
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let corr = correlation(&a, &b).unwrap();
+/// let corr = correlation(&a, &b)?;
 /// assert!((corr - 1.0).abs() < 1e-6); // identical signals → correlation 1.0
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn correlation<T>(a: &AudioSamples<T>, b: &AudioSamples<T>) -> AudioSampleResult<f64>
@@ -222,11 +224,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let error = mse(&a, &b).unwrap();
+/// let error = mse(&a, &b)?;
 /// assert!(error < 1e-10); // identical signals → zero MSE
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn mse<T>(a: &AudioSamples<T>, b: &AudioSamples<T>) -> AudioSampleResult<f64>
@@ -335,11 +338,12 @@ where
 ///
 /// let sr = sample_rate!(44100);
 /// // Signal with amplitude 1.0, noise with amplitude 0.01.
-/// let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let noise  = sine_wave::<f32>(880.0, Duration::from_millis(100), sr, 0.01);
+/// let signal = sine_wave::<f32>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let noise  = sine_wave::<f32>(880.0, Duration::from_millis(100), sr, 0.01)?;
 ///
-/// let db = snr(&signal, &noise).unwrap();
+/// let db = snr(&signal, &noise)?;
 /// assert!(db > 30.0); // high-power signal relative to low-power noise → high SNR
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn snr<T>(signal: &AudioSamples<T>, noise: &AudioSamples<T>) -> AudioSampleResult<f64>
@@ -443,11 +447,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let db = psnr(&a, &b).unwrap();
+/// let db = psnr(&a, &b)?;
 /// assert!(db.is_infinite()); // identical signals → infinite PSNR
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn psnr<T>(reference: &AudioSamples<T>, test: &AudioSamples<T>) -> AudioSampleResult<f64>
@@ -537,6 +542,7 @@ where
 /// # Examples
 ///
 /// ```rust
+/// # use audio_samples::nzu;
 /// use audio_samples::utils::comparison::segmental_snr;
 /// use audio_samples::utils::generation::sine_wave;
 /// use audio_samples::sample_rate;
@@ -544,11 +550,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let signal = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let noise  = sine_wave::<f64>(880.0, Duration::from_millis(100), sr, 0.01);
+/// let signal = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let noise  = sine_wave::<f64>(880.0, Duration::from_millis(100), sr, 0.01)?;
 ///
-/// let db = segmental_snr(&signal, &noise, NonZeroUsize::new(256).unwrap()).unwrap();
+/// let db = segmental_snr(&signal, &noise, nzu!(256))?;
 /// assert!(db > 0.0);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn segmental_snr<T>(
@@ -931,11 +938,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let lsd = log_spectral_distance(&a, &b).unwrap();
+/// let lsd = log_spectral_distance(&a, &b)?;
 /// assert!(lsd < 1e-6); // identical signals → ~0 distance
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[cfg(feature = "transforms")]
 #[inline]
@@ -1014,11 +1022,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let per_channel = correlation_per_channel(&a, &b).unwrap();
+/// let per_channel = correlation_per_channel(&a, &b)?;
 /// assert_eq!(per_channel.len(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn correlation_per_channel<T>(
@@ -1073,11 +1082,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
+/// let a = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let b = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
 ///
-/// let per_channel = mse_per_channel(&a, &b).unwrap();
+/// let per_channel = mse_per_channel(&a, &b)?;
 /// assert_eq!(per_channel.len(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn mse_per_channel<T>(a: &AudioSamples<T>, b: &AudioSamples<T>) -> AudioSampleResult<Vec<f64>>
@@ -1130,11 +1140,12 @@ where
 /// use std::time::Duration;
 ///
 /// let sr = sample_rate!(44100);
-/// let signal = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0);
-/// let noise  = sine_wave::<f64>(880.0, Duration::from_millis(100), sr, 0.01);
+/// let signal = sine_wave::<f64>(440.0, Duration::from_millis(100), sr, 1.0)?;
+/// let noise  = sine_wave::<f64>(880.0, Duration::from_millis(100), sr, 0.01)?;
 ///
-/// let per_channel = snr_per_channel(&signal, &noise).unwrap();
+/// let per_channel = snr_per_channel(&signal, &noise)?;
 /// assert_eq!(per_channel.len(), 1);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 #[inline]
 pub fn snr_per_channel<T>(
@@ -1517,9 +1528,9 @@ mod tests {
         use std::time::Duration;
 
         let sr = sample_rate!(44100);
-        let a = sine_wave::<f64>(440.0, Duration::from_millis(50), sr, 1.0);
-        let a2 = sine_wave::<f64>(440.0, Duration::from_millis(50), sr, 1.0);
-        let c = sine_wave::<f64>(880.0, Duration::from_millis(50), sr, 1.0);
+        let a = sine_wave::<f64>(440.0, Duration::from_millis(50), sr, 1.0).unwrap();
+        let a2 = sine_wave::<f64>(440.0, Duration::from_millis(50), sr, 1.0).unwrap();
+        let c = sine_wave::<f64>(880.0, Duration::from_millis(50), sr, 1.0).unwrap();
 
         let lsd_identical = log_spectral_distance(&a, &a2).unwrap();
         assert!(lsd_identical < 1e-6, "identical → ~0, got {lsd_identical}");

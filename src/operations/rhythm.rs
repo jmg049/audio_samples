@@ -3842,11 +3842,12 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let env = audio.onset_strength(&OnsetStrengthConfig::librosa()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let env = audio.onset_strength(&OnsetStrengthConfig::librosa())?;
     /// assert_eq!(env.dim(), (1, 44));
     /// // f32 audio gives an f32 envelope.
     /// let _: &ndarray::Array2<f32> = &env;
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn onset_strength(
         &self,
@@ -3878,11 +3879,11 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
     /// let env = audio
-    ///     .onset_strength_multi(&OnsetStrengthConfig::default(), Some(&[0, 32, 64, 128]))
-    ///     .unwrap();
+    ///     .onset_strength_multi(&OnsetStrengthConfig::default(), Some(&[0, 32, 64, 128]))?;
     /// assert_eq!(env.dim(), (1, 3, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn onset_strength_multi(
         &self,
@@ -3945,9 +3946,10 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let tg = audio.tempogram(&TempogramConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let tg = audio.tempogram(&TempogramConfig::default())?;
     /// assert_eq!(tg.dim(), (1, 384, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn tempogram(&self, config: &TempogramConfig) -> AudioSampleResult<Array3<Self::Float>>;
 
@@ -3971,9 +3973,10 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let ft = audio.fourier_tempogram(&FourierTempogramConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let ft = audio.fourier_tempogram(&FourierTempogramConfig::default())?;
     /// assert_eq!(ft.dim(), (1, 193, 45));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn fourier_tempogram(
         &self,
@@ -4066,9 +4069,10 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let pulse = audio.plp(&PlpConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let pulse = audio.plp(&PlpConfig::default())?;
     /// assert_eq!(pulse.dim(), (1, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn plp(&self, config: &PlpConfig) -> AudioSampleResult<Array2<Self::Float>>;
 
@@ -4092,9 +4096,10 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let r = audio.tempogram_ratio(&TempogramRatioConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let r = audio.tempogram_ratio(&TempogramRatioConfig::default())?;
     /// assert_eq!(r.dim(), (1, 13, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn tempogram_ratio(
         &self,
@@ -4120,9 +4125,10 @@ pub trait AudioRhythm {
     /// use audio_samples::{sample_rate, sine_wave};
     /// use std::time::Duration;
     ///
-    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
-    /// let h = audio.hybrid_tempogram(&HybridTempogramConfig::default()).unwrap();
+    /// let audio = sine_wave::<f32>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
+    /// let h = audio.hybrid_tempogram(&HybridTempogramConfig::default())?;
     /// assert_eq!(h.dim(), (1, 193, 44));
+    /// # Ok::<(), audio_samples::AudioSampleError>(())
     /// ```
     fn hybrid_tempogram(
         &self,
@@ -4181,10 +4187,11 @@ fn onset_multi_of<T: StandardSample>(
 /// use ndarray::Slice;
 /// use std::time::Duration;
 ///
-/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5);
+/// let audio = sine_wave::<f64>(440.0, Duration::from_secs(1), sample_rate!(22050), 0.5)?;
 /// let bands = [Slice::new(0, Some(40), 1), Slice::new(40, None, 1)];
-/// let env = onset_strength_multi_slices(&audio, &OnsetStrengthConfig::default(), &bands).unwrap();
+/// let env = onset_strength_multi_slices(&audio, &OnsetStrengthConfig::default(), &bands)?;
 /// assert_eq!(env.dim(), (1, 2, 44));
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 pub fn onset_strength_multi_slices<T: StandardSample>(
     audio: &AudioSamples<'_, T>,

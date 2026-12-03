@@ -15,12 +15,12 @@
 //! use audio_samples::{AudioProcessing, AudioStatistics, NormalizationConfig, sample_rate, sine_wave};
 //! use std::time::Duration;
 //!
-//! let tone = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(8000), 0.25);
+//! let tone = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(8000), 0.25)?;
 //! let louder = tone
 //!     .scale(2.0) // infallible: returns Self
-//!     .normalize(NormalizationConfig::peak(0.9)) // fallible: returns a Result
-//!     .unwrap();
+//!     .normalize(NormalizationConfig::peak(0.9))?; // fallible: returns a Result
 //! assert!((louder.peak() - 0.9).abs() < 1e-6);
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## Conventions

@@ -2331,9 +2331,10 @@ pub fn tone<F: AudioFloat>(frequency: f64, sample_rate: f64, length: usize, phi:
 /// ```
 /// use audio_samples::utils::array_ops::chirp;
 ///
-/// let y: Vec<f64> = chirp(110.0, 880.0, 8000.0, 800, false, 0.0).unwrap();
+/// let y: Vec<f64> = chirp(110.0, 880.0, 8000.0, 800, false, 0.0)?;
 /// assert_eq!(y.len(), 800);
 /// assert!((y[0] - 1.0).abs() < 1e-12);
+/// # Ok::<(), audio_samples::AudioSampleError>(())
 /// ```
 pub fn chirp<F: AudioFloat>(
     fmin: f64,

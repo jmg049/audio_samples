@@ -40,11 +40,11 @@ fn hpss(figs: &mut Figures) -> Result {
     let sr = sample_rate!(44100);
     let fs = f64::from(sr.get());
     let duration = Duration::from_secs(3);
-    let tone = sine_wave::<f32>(440.0, duration, sr, 0.6);
+    let tone = sine_wave::<f32>(440.0, duration, sr, 0.6)?;
     let mut impulses = Vec::new();
     let mut t = 0.5;
     while t < 2.9 {
-        impulses.push(impulse::<f32>(duration, sr, 0.8, t));
+        impulses.push(impulse::<f32>(duration, sr, 0.8, t)?);
         t += 0.5;
     }
     let impulses = NonEmptyVec::new(impulses).map_err(|_| "no impulses")?;
@@ -101,7 +101,7 @@ fn parametric_eq(figs: &mut Figures) -> Result {
         ToneComponent::new(440.0, 0.6),
     ];
     let components = NonEmptySlice::from_slice(&components).ok_or("no components")?;
-    let audio = compound_tone::<f64>(components, Duration::from_secs(1), sr);
+    let audio = compound_tone::<f64>(components, Duration::from_secs(1), sr)?;
     let eq = ParametricEq::three_band(120.0, -3.0, 1_000.0, 4.0, 1.2, 8_000.0, 2.0);
     let freqs: Vec<f64> = (0..400)
         .map(|i| 20.0 * 1000f64.powf(f64::from(i) / 399.0))

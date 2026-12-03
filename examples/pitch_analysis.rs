@@ -17,7 +17,7 @@ fn main() {
 }
 
 #[cfg(feature = "pitch-analysis")]
-pub fn main() -> audio_samples::AudioSampleResult<()> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::operations::traits::AudioPitchAnalysis;
     use audio_samples::operations::types::PitchDetectionMethod;
     use audio_samples::{AudioSamples, sample_rate, sine_wave};
@@ -28,7 +28,7 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     let fs = f64::from(sr.get());
 
     let audio: AudioSamples<'static, f64> =
-        sine_wave::<f64>(440.0, Duration::from_secs(1), sr, 0.8);
+        sine_wave::<f64>(440.0, Duration::from_secs(1), sr, 0.8)?;
 
     // Search 80-1000 Hz → lags ⌊44100/1000⌋ = 44 … ⌊44100/80⌋ = 551 samples.
     let (f_min, f_max) = (80.0, 1_000.0);
@@ -57,12 +57,12 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
     // --- Self-verification ---------------------------------------------------
     // YIN interpolates the period, so it is within 0.5 % of 440 Hz; the
     // autocorrelation estimate is the nearest integer-lag frequency fs/100 = 441 Hz.
-    let f = yin.expect("a steady tone is voiced");
+    let f = yin.ok_or("YIN found no pitch in a steady tone")?;
     assert!(
         (f - 440.0).abs() / 440.0 < 0.005,
         "YIN pitch {f} Hz should be ~440 Hz"
     );
-    let a = ac.expect("a steady tone has a positive autocorrelation peak");
+    let a = ac.ok_or("autocorrelation found no peak in a steady tone")?;
     assert!(
         (a - 441.0).abs() < 1e-9,
         "autocorrelation pitch {a} Hz should be fs/100"
@@ -100,14 +100,13 @@ pub fn main() -> audio_samples::AudioSampleResult<()> {
 
     // Key estimation needs tonal context, not a single tone: use a D major
     // chord (D4, F#4, A4).
-    let chord = sine_wave::<f64>(293.66, Duration::from_secs(2), sr, 0.3)
-        + sine_wave::<f64>(369.99, Duration::from_secs(2), sr, 0.3)
-        + sine_wave::<f64>(440.0, Duration::from_secs(2), sr, 0.3);
+    let chord = sine_wave::<f64>(293.66, Duration::from_secs(2), sr, 0.3)?
+        + sine_wave::<f64>(369.99, Duration::from_secs(2), sr, 0.3)?
+        + sine_wave::<f64>(440.0, Duration::from_secs(2), sr, 0.3)?;
     let stft_params = StftParams::builder()
         .n_fft(audio_samples::nzu!(4096))
         .hop_size(audio_samples::nzu!(1024))
-        .build()
-        .unwrap();
+        .build()?;
     let key = chord.estimate_key(&stft_params)?;
     println!(
         "Estimated key of a D major triad: {} {:?} (confidence {:.3})",

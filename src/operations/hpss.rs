@@ -21,10 +21,11 @@
 //! use audio_samples::operations::hpss::HpssConfig;
 //! use std::time::Duration;
 //!
-//! let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5);
-//! let (harmonic, percussive) = audio.hpss(&HpssConfig::realtime()).unwrap();
+//! let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(16000), 0.5)?;
+//! let (harmonic, percussive) = audio.hpss(&HpssConfig::realtime())?;
 //! assert_eq!(harmonic.sample_rate(), audio.sample_rate());
 //! assert_eq!(percussive.samples_per_channel(), harmonic.samples_per_channel());
+//! # Ok::<(), audio_samples::AudioSampleError>(())
 //! ```
 //!
 //! ## Definitions
@@ -806,7 +807,7 @@ mod tests {
         let duration = std::time::Duration::from_millis(200); // Long enough for 1024 window
 
         // Generate a simple sine wave
-        let sine_audio = sine_wave::<f32>(440.0, duration, sample_rate, 0.5);
+        let sine_audio = sine_wave::<f32>(440.0, duration, sample_rate, 0.5).unwrap();
         let config = HpssConfig::realtime(); // Faster for testing
 
         // Perform HPSS separation

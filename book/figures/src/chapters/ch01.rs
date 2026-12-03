@@ -26,7 +26,7 @@ fn samples(figs: &mut Figures) -> Result {
         Duration::from_millis(10),
         sample_rate!(16000),
         1.0,
-    );
+    )?;
     let x = x.as_slice().ok_or("mono slice")?.to_vec();
     // The chapter's identity: x[n] = -sin(2 pi 5000 n / fs), to 1e-9.
     for (n, &v) in x.iter().enumerate() {
@@ -137,8 +137,8 @@ fn folding(figs: &mut Figures) -> Result {
 /// Spectra of the naive and band-limited 700 Hz square waves at 16 kHz.
 fn square_spectra(figs: &mut Figures) -> Result {
     let one_s = Duration::from_secs(1);
-    let naive = square_wave::<f64>(700.0, one_s, sample_rate!(16000), 1.0);
-    let clean = square_wave_bandlimited::<f64>(700.0, one_s, sample_rate!(16000), 1.0);
+    let naive = square_wave::<f64>(700.0, one_s, sample_rate!(16000), 1.0)?;
+    let clean = square_wave_bandlimited::<f64>(700.0, one_s, sample_rate!(16000), 1.0)?;
     let s_naive = naive.rfft(nzu!(16000))?.row(0).to_vec(); // 1 Hz bins
     let s_clean = clean.rfft(nzu!(16000))?.row(0).to_vec();
 
