@@ -83,7 +83,7 @@
 
 use crate::{
     AudioFloat, AudioSample, AudioSampleError, AudioSampleResult, AudioSamples,
-    AudioTypeConversion, ConvertTo, ParameterError,
+    AudioTypeConversion, ConvertTo, LayoutError, ParameterError,
     operations::types::ResamplingQuality,
     repr::{ChannelCount, SampleRate, SampleType},
     traits::StandardSample,
@@ -1788,9 +1788,8 @@ where
     if channels == 1 {
         AudioSamples::new_mono(ndarray::Array1::from_vec(flat), target_sample_rate)
     } else {
-        let data = ndarray::Array2::from_shape_vec((channels, n_out), flat).map_err(|e| {
-            AudioSampleError::Parameter(ParameterError::invalid_value("audio", e.to_string()))
-        })?;
+        let data = ndarray::Array2::from_shape_vec((channels, n_out), flat)
+            .map_err(|e| LayoutError::shape_error("resample", e))?;
         AudioSamples::new_multi_channel(data, target_sample_rate)
     }
 }
@@ -1845,15 +1844,15 @@ fn resample_rows_in<T: AudioFloat, F: engine::RsFloat>(
     quality: ResamplingQuality,
     n_out: Option<usize>,
 ) -> AudioSampleResult<ndarray::Array2<T>> {
-    let rate = |v: u32| {
+    let rate = |name: &str, v: u32| {
         SampleRate::new(v).ok_or_else(|| {
             AudioSampleError::Parameter(ParameterError::invalid_value(
-                "sample_rate",
-                "must be positive",
+                name,
+                "got 0 Hz; the sample rate must be above 0",
             ))
         })
     };
-    let (in_rate, out_rate) = (rate(in_sr)?, rate(out_sr)?);
+    let (in_rate, out_rate) = (rate("in_sr", in_sr)?, rate("out_sr", out_sr)?);
     if rows.is_empty() {
         return Err(AudioSampleError::empty_data("resample"));
     }
@@ -2083,9 +2082,8 @@ fn linear_into<T: StandardSample>(
     if channels == 1 {
         AudioSamples::new_mono(ndarray::Array1::from_vec(flat), target_sample_rate)
     } else {
-        let data = ndarray::Array2::from_shape_vec((channels, n_out), flat).map_err(|e| {
-            AudioSampleError::Parameter(ParameterError::invalid_value("audio", e.to_string()))
-        })?;
+        let data = ndarray::Array2::from_shape_vec((channels, n_out), flat)
+            .map_err(|e| LayoutError::shape_error("resample", e))?;
         AudioSamples::new_multi_channel(data, target_sample_rate)
     }
 }
@@ -2251,17 +2249,19 @@ impl<T: StandardSample> StreamingResampler<T> {
     /// until a whole block of input has arrived).
     ///
     /// # Errors
-    /// - [`crate::AudioSampleError::Parameter`] if the chunk's channel count
+    /// - [`crate::AudioSampleError::Layout`] if the chunk's channel count
     ///   differs from the configured one.
     pub fn process_chunk(
         &mut self,
         chunk: &AudioSamples<T>,
     ) -> AudioSampleResult<Option<AudioSamples<'static, T>>> {
         if chunk.num_channels().get() as usize != self.channels {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "channels",
-                "chunk channel count does not match the resampler's configured channel count",
-            )));
+            return Err(LayoutError::channel_count_unsupported(
+                "StreamingResampler::process_chunk",
+                crate::ChannelRequirement::Exactly(self.channels as u32),
+                chunk.num_channels().get(),
+            )
+            .into());
         }
         let input = extract_channel_data(&chunk.as_f64())?;
         let slices: Vec<&[f64]> = input.iter().map(Vec::as_slice).collect();
@@ -2421,7 +2421,7 @@ where
     if !(ratio.is_finite() && ratio > 0.0) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "ratio",
-            format!("Invalid resampling ratio: {ratio}"),
+            format!("got {ratio}; the resampling ratio must be finite and above 0"),
         )));
     }
 

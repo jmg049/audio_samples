@@ -206,10 +206,13 @@ fn plimit_lattice(primes: &[u32], bins_per_octave: usize) -> Vec<Vec<i32>> {
 
 fn check_primes(primes: &[u32]) -> AudioSampleResult<()> {
     if primes.is_empty() {
-        return invalid("primes", "must not be empty");
+        return invalid("primes", "got an empty list; give at least one prime");
     }
     if primes.iter().any(|&p| p < 2) {
-        return invalid("primes", "must be at least 2");
+        return invalid(
+            "primes",
+            format!("got {primes:?}; every prime must be 2 or more"),
+        );
     }
     Ok(())
 }
@@ -395,7 +398,10 @@ pub fn interval_frequencies(
     sort: bool,
 ) -> AudioSampleResult<Vec<f64>> {
     if !(fmin.is_finite() && fmin > 0.0) {
-        return invalid("fmin", "must be positive and finite");
+        return invalid(
+            "fmin",
+            format!("got {fmin} Hz; fmin must be finite and above 0"),
+        );
     }
     let ratios = intervals.ratios(bins_per_octave, tuning, sort)?;
     if ratios.is_empty() {
@@ -670,7 +676,10 @@ pub fn hz_to_fjs(
     unicode: bool,
 ) -> AudioSampleResult<String> {
     if !(fmin.is_finite() && fmin > 0.0) {
-        return invalid("fmin", "must be positive and finite");
+        return invalid(
+            "fmin",
+            format!("got {fmin} Hz; fmin must be finite and above 0"),
+        );
     }
     let unison = match unison {
         Some(u) => u.to_owned(),

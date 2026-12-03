@@ -85,8 +85,18 @@ All notable changes to this project are documented here.
     it in `ParameterError::InvalidValue`.
   - IIR filter design reports a numerically degenerate specification as
     `ProcessingError::AlgorithmFailure`.
+  - `simd_conversions`: input and output slices of different lengths return
+    `LayoutError::DimensionMismatch`, and lengths that do not divide by the channel count
+    return `AudioSampleError::InvalidNumberOfSamples` (both were
+    `ParameterError::InvalidValue`).
+  - `StreamingResampler::process_chunk` returns `LayoutError::ChannelCountUnsupported`
+    for a chunk with the wrong channel count (was `ParameterError::InvalidValue`).
+  - `midi_to_note` returns `ParameterError::OutOfRange` for a note above 127.
 
 ### Fixed
+
+- `example_clip` returns one sample for a duration shorter than one sample, like the
+  generators. It panicked.
 
 - `StreamingResampler::new` no longer panics when the two rates are equal at `Medium`,
   `High` or `VeryHigh`; the stream copies its input. Construction for extreme upsampling

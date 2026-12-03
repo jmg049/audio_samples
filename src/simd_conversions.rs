@@ -38,7 +38,7 @@ use non_empty_slice::{NonEmptySlice, NonEmptyVec, non_empty_vec};
 #[cfg(feature = "simd")]
 use wide::f32x8;
 
-use crate::{AudioSample, AudioSampleError, AudioSampleResult, ConvertTo, ParameterError};
+use crate::{AudioSample, AudioSampleError, AudioSampleResult, ConvertTo, LayoutError};
 
 /// SIMD-optimized `f32` → `i16` conversion.
 ///
@@ -55,10 +55,15 @@ use crate::{AudioSample, AudioSampleError, AudioSampleResult, ConvertTo, Paramet
 #[inline]
 pub fn convert_f32_to_i16_simd(input: &[f32], output: &mut [i16]) -> AudioSampleResult<()> {
     if input.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `input`",
+                input.len()
+            ),
+            format!("{} samples", output.len()),
+            "convert_f32_to_i16_simd",
+        )
+        .into());
     }
 
     let chunks = input.len() / 8;
@@ -113,10 +118,15 @@ pub fn convert_f32_to_i16_simd(input: &[f32], output: &mut [i16]) -> AudioSample
 #[inline]
 pub fn convert_i16_to_f32_simd(input: &[i16], output: &mut [f32]) -> AudioSampleResult<()> {
     if input.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `input`",
+                input.len()
+            ),
+            format!("{} samples", output.len()),
+            "convert_i16_to_f32_simd",
+        )
+        .into());
     }
 
     let chunks = input.len() / 8;
@@ -175,10 +185,15 @@ pub fn convert_i16_to_f32_simd(input: &[i16], output: &mut [f32]) -> AudioSample
 #[inline]
 pub fn convert_f32_to_i32_simd(input: &[f32], output: &mut [i32]) -> AudioSampleResult<()> {
     if input.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `input`",
+                input.len()
+            ),
+            format!("{} samples", output.len()),
+            "convert_f32_to_i32_simd",
+        )
+        .into());
     }
 
     let chunks = input.len() / 8;
@@ -297,10 +312,15 @@ where
     U: AudioSample,
 {
     if input.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `input`",
+                input.len()
+            ),
+            format!("{} samples", output.len()),
+            "convert_scalar_unrolled",
+        )
+        .into());
     }
 
     let chunks = input.len() / 4;
@@ -379,16 +399,21 @@ pub fn deinterleave_stereo<T: AudioSample>(
     output: &mut [T],
 ) -> AudioSampleResult<()> {
     if interleaved.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `interleaved`",
+                interleaved.len()
+            ),
+            format!("{} samples", output.len()),
+            "deinterleave_stereo",
+        )
+        .into());
     }
     if !interleaved.len().is_multiple_of(2) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "interleaved_length",
-            "Interleaved stereo data must have even length",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            interleaved.len(),
+            2,
+        ));
     }
 
     #[cfg(feature = "simd")]
@@ -476,20 +501,25 @@ pub fn deinterleave_multi<T: AudioSample>(
     num_channels: NonZeroU32,
 ) -> AudioSampleResult<()> {
     if interleaved.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `interleaved`",
+                interleaved.len()
+            ),
+            format!("{} samples", output.len()),
+            "deinterleave_multi",
+        )
+        .into());
     }
     if !interleaved
         .len()
         .get()
         .is_multiple_of(num_channels.get() as usize)
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "interleaved_length",
-            "Interleaved data length must be divisible by channel count",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            interleaved.len().get(),
+            num_channels.get(),
+        ));
     }
 
     // Use optimized stereo path for 2 channels
@@ -544,16 +574,18 @@ fn deinterleave_multi_scalar<T: AudioSample>(
 #[inline]
 pub fn interleave_stereo<T: AudioSample>(planar: &[T], output: &mut [T]) -> AudioSampleResult<()> {
     if planar.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `planar`",
+                planar.len()
+            ),
+            format!("{} samples", output.len()),
+            "interleave_stereo",
+        )
+        .into());
     }
     if !planar.len().is_multiple_of(2) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "planar_length",
-            "Planar stereo data must have even length",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(planar.len(), 2));
     }
 
     #[cfg(feature = "simd")]
@@ -640,20 +672,25 @@ pub fn interleave_multi<T: AudioSample>(
     num_channels: NonZeroU32,
 ) -> AudioSampleResult<()> {
     if planar.len() != output.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "slice_lengths",
-            "Input and output slices must have same length",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!(
+                "an output of {} samples, the length of `planar`",
+                planar.len()
+            ),
+            format!("{} samples", output.len()),
+            "interleave_multi",
+        )
+        .into());
     }
     if !planar
         .len()
         .get()
         .is_multiple_of(num_channels.get() as usize)
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "planar_length",
-            "Planar data length must be divisible by channel count",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            planar.len().get(),
+            num_channels.get(),
+        ));
     }
 
     // Use optimized stereo path for 2 channels
@@ -697,10 +734,10 @@ pub fn deinterleave_stereo_vec<T: AudioSample>(
     interleaved: &NonEmptyVec<T>,
 ) -> AudioSampleResult<NonEmptyVec<T>> {
     if !interleaved.len().get().is_multiple_of(2) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "interleaved_length",
-            "Interleaved stereo data must have even length",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            interleaved.len().get(),
+            2,
+        ));
     }
 
     let mut output = non_empty_vec![T::default(); interleaved.len()];
@@ -723,10 +760,10 @@ pub fn deinterleave_multi_vec<T: AudioSample>(
         .get()
         .is_multiple_of(num_channels.get() as usize)
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "interleaved_length",
-            "Interleaved data length must be divisible by channel count",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            interleaved.len().get(),
+            num_channels.get(),
+        ));
     }
 
     let mut output = non_empty_vec![T::default(); interleaved.len()];
@@ -743,10 +780,10 @@ pub fn interleave_stereo_vec<T: AudioSample>(
     planar: &NonEmptyVec<T>,
 ) -> AudioSampleResult<NonEmptyVec<T>> {
     if !planar.len().get().is_multiple_of(2) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "planar_length",
-            "Planar stereo data must have even length",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            planar.len().get(),
+            2,
+        ));
     }
 
     let mut output = non_empty_vec![T::default(); planar.len()];
@@ -769,10 +806,10 @@ pub fn interleave_multi_vec<T: AudioSample>(
         .get()
         .is_multiple_of(num_channels.get() as usize)
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "planar_length",
-            "Planar data length must be divisible by channel count",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            planar.len().get(),
+            num_channels.get(),
+        ));
     }
 
     let mut output = non_empty_vec![T::default(); planar.len()];

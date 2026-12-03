@@ -1613,9 +1613,12 @@ pub fn note_to_midi(note_name: &str) -> AudioSampleResult<u8> {
 #[inline]
 pub fn midi_to_note(midi_note: u8) -> AudioSampleResult<String> {
     if midi_note > 127 {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+        return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
             "midi_note",
-            "MIDI note must be in range 0-127",
+            midi_note,
+            0,
+            127,
+            "MIDI notes run from 0 to 127",
         )));
     }
 
@@ -1880,7 +1883,7 @@ pub fn frequency_to_note(freq_hz: f64) -> AudioSampleResult<(String, f64)> {
     if !(freq_hz.is_finite() && freq_hz > 0.0) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "freq_hz",
-            "Frequency must be a finite positive number",
+            format!("got {freq_hz} Hz; the frequency must be finite and above 0"),
         )));
     }
 

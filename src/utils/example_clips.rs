@@ -144,11 +144,7 @@ impl ExampleClip {
 /// # Returns
 ///
 /// A mono [`AudioSamples`] buffer of `T` at `sample_rate`, with `duration * sample_rate` samples
-/// rounded down.
-///
-/// # Panics
-///
-/// If `duration` gives zero samples at `sample_rate`.
+/// rounded down, and at least one sample.
 ///
 /// # Examples
 ///
@@ -173,8 +169,8 @@ where
     T: StandardSample,
 {
     let sr = f64::from(sample_rate.get());
-    let n = (duration.as_secs_f64() * sr) as usize;
-    assert!(n > 0, "example_clip: duration gives zero samples");
+    // At least one sample, like the generators, so the audio is never empty.
+    let n = ((duration.as_secs_f64() * sr) as usize).max(1);
 
     let rendered = match clip {
         ExampleClip::Chords => render_chords(n, sr),
@@ -723,6 +719,18 @@ fn render_noisy(n: usize, sr: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duration_shorter_than_one_sample_gives_one_sample() {
+        let sr = NonZeroU32::new(16_000).unwrap();
+        for clip in [ExampleClip::Chords, ExampleClip::Speech] {
+            for duration in [Duration::ZERO, Duration::from_nanos(10)] {
+                let audio = example_clip::<f32>(clip, duration, sr);
+                assert_eq!(audio.samples_per_channel().get(), 1, "{clip:?}");
+                assert!(audio.as_slice().unwrap()[0].is_finite(), "{clip:?}");
+            }
+        }
+    }
 
     #[test]
     fn sin_turns_matches_std_to_round_off() {

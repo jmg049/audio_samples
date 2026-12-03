@@ -95,7 +95,7 @@ where
         mono.as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_sample_rate".to_string(),
                     layout_type: "non-contiguous mono array".to_string(),
                 })
             })?
@@ -103,17 +103,17 @@ where
     } else {
         // Use the first channel of multi-channel audio
         let multi = audio_f64.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "detect_sample_rate".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         multi
             .row(0)
             .as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_sample_rate".to_string(),
                     layout_type: "non-contiguous multi-channel array".to_string(),
                 })
             })?
@@ -207,7 +207,7 @@ where
         mono.as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_fundamental_frequency".to_string(),
                     layout_type: "non-contiguous mono array".to_string(),
                 })
             })?
@@ -215,17 +215,17 @@ where
     } else {
         // Use the first channel of multi-channel audio
         let multi = audio_f64.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "detect_fundamental_frequency".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         multi
             .row(0)
             .as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_fundamental_frequency".to_string(),
                     layout_type: "non-contiguous multi-channel array".to_string(),
                 })
             })?
@@ -329,10 +329,10 @@ where
     } else {
         // Multi-channel analysis - consider it silence only if ALL channels are below threshold
         let multi = audio.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "detect_silence_regions".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         for i in 0..multi.ncols().get() {
             let all_below_threshold =
@@ -413,7 +413,7 @@ where
         mono.as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_dynamic_range".to_string(),
                     layout_type: "non-contiguous mono array".to_string(),
                 })
             })?
@@ -421,16 +421,16 @@ where
     } else {
         // Flatten multi-channel audio
         let multi = audio_f.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "detect_dynamic_range".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         multi
             .as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "detect_dynamic_range".to_string(),
                     layout_type: "non-contiguous multi-channel array".to_string(),
                 })
             })?
@@ -637,7 +637,7 @@ where
         mono.as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "estimate_noise_floor".to_string(),
                     layout_type: "non-contiguous mono array".to_string(),
                 })
             })?
@@ -645,17 +645,17 @@ where
     } else {
         // Use first channel
         let multi = audio.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "estimate_noise_floor".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         multi
             .row(0)
             .as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "estimate_noise_floor".to_string(),
                     layout_type: "non-contiguous multi-channel array".to_string(),
                 })
             })?
@@ -717,7 +717,7 @@ where
         mono.as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "estimate_frequency_range".to_string(),
                     layout_type: "non-contiguous mono array".to_string(),
                 })
             })?
@@ -725,17 +725,17 @@ where
     } else {
         // Use first channel
         let multi = audio.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Audio must be multi-channel",
-            ))
+            AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                operation: "estimate_frequency_range".to_string(),
+                reason: "the audio is neither mono nor multi-channel".to_string(),
+            })
         })?;
         multi
             .row(0)
             .as_slice()
             .ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "audio processing".to_string(),
+                    operation: "estimate_frequency_range".to_string(),
                     layout_type: "non-contiguous multi-channel array".to_string(),
                 })
             })?
