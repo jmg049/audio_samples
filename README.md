@@ -189,7 +189,7 @@ dependencies. Enable the rest as needed.
 
 | Feature           | Description                                                                 |
 | ----------------- | --------------------------------------------------------------------------- |
-| `transforms`      | FFT, STFT and inverse STFT, MFCC, chromagram, CQT, power spectral density; librosa-compatible STFT/ISTFT, mel spectrogram, MFCC, dB scaling, mel filterbanks and windows (`AudioSpectrum`); with `resampling`, librosa-compatible CQT/VQT (`AudioConstantQ`) |
+| `transforms`      | FFT, STFT and inverse STFT, MFCC, chromagram, CQT, power spectral density; librosa-compatible STFT/ISTFT, mel spectrogram, MFCC, dB scaling, mel filterbanks and windows (`AudioSpectrum`); binaural ITD, IPD, ILD and ILR spectrograms of stereo audio (`AudioBinaural`); with `resampling`, librosa-compatible CQT/VQT (`AudioConstantQ`) |
 | `psychoacoustic`  | Bark/Mel band layouts, absolute threshold of hearing, masking thresholds, SMR (requires `transforms`) |
 | `pitch-analysis`  | YIN, autocorrelation and harmonic product spectrum pitch detection and tracking; librosa-compatible frame-wise YIN and pYIN (`AudioPitchTracking`) (requires `transforms`, `sequence`) |
 | `onset-detection` | Onset detection (requires `transforms`, `peak-picking`, `processing`)        |

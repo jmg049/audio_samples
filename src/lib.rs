@@ -233,6 +233,14 @@
     doc = r#" | STFT, mel spectrogram, MFCC, decibels | `AudioSpectrum` |"#
 )]
 #![cfg_attr(
+    feature = "transforms",
+    doc = r#" | Binaural spectrograms (ITD, IPD, ILD, ILR) of stereo audio | [`AudioBinaural`] |"#
+)]
+#![cfg_attr(
+    not(feature = "transforms"),
+    doc = r#" | Binaural spectrograms (ITD, IPD, ILD, ILR) of stereo audio | `AudioBinaural` |"#
+)]
+#![cfg_attr(
     feature = "feature-extraction",
     doc = r#" | Frame-wise spectral features, RMS, zero-crossing rate | [`AudioFeatures`] |"#
 )]
@@ -816,6 +824,9 @@ pub use crate::operations::transforms::Psd;
 
 #[cfg(feature = "transforms")]
 pub use crate::operations::AudioSpectrum;
+
+#[cfg(feature = "transforms")]
+pub use crate::operations::AudioBinaural;
 
 #[cfg(feature = "transforms")]
 pub use crate::operations::filterbanks::{MelFilterNorm, MelFilterbankConfig, Window};

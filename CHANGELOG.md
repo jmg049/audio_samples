@@ -9,6 +9,13 @@ All notable changes to this project are documented here.
 - `PitchDetectionMethod::HarmonicProduct` works in `track_pitch`, through the new
   `hps_pitch_detection`. It was an error before.
 
+- `AudioBinaural` (feature `transforms`) computes the binaural spectrograms of the
+  `spectrograms` crate from stereo audio: interaural time, phase and level differences and
+  the interaural level ratio (`itd_spectrogram`, `ipd_spectrogram`, `ild_spectrogram`,
+  `ilr_spectrogram`), and the ITD and ILR differences between a test and a reference
+  signal. It returns an error for audio that is not stereo, for parameters at another
+  sample rate, and for a frequency range that covers no STFT bins.
+
 ### Changed
 
 - The teaching codec is renamed so that it cannot be mistaken for Opus: the module

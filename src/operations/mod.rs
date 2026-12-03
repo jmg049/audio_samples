@@ -193,6 +193,9 @@ pub mod filterbanks;
 #[cfg(feature = "transforms")]
 pub mod spectrum;
 
+#[cfg(feature = "transforms")]
+pub mod binaural;
+
 #[cfg(all(feature = "transforms", feature = "resampling"))]
 pub mod constant_q;
 
@@ -282,6 +285,9 @@ pub use traits::AudioTransforms;
 
 #[cfg(feature = "transforms")]
 pub use traits::AudioSpectrum;
+
+#[cfg(feature = "transforms")]
+pub use binaural::AudioBinaural;
 
 #[cfg(feature = "feature-extraction")]
 pub use traits::AudioTonal;
