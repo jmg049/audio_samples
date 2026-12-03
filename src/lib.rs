@@ -595,6 +595,8 @@
     not(feature = "fixed-size-audio"),
     doc = r#" | `fixed-size-audio` | `fixed_audio` | |"#
 )]
+#![cfg_attr(feature = "dlpack", doc = r#" | `dlpack` | [`dlpack`] | |"#)]
+#![cfg_attr(not(feature = "dlpack"), doc = r#" | `dlpack` | `dlpack` | |"#)]
 #![cfg_attr(
     feature = "educational",
     doc = r#" | `educational` | [`educational`] | `processing`, `fancy` |"#
@@ -726,6 +728,8 @@ macro_rules! nzu {
 #[cfg(feature = "psychoacoustic")]
 pub mod codecs;
 pub mod conversions;
+#[cfg(feature = "dlpack")]
+pub mod dlpack;
 pub mod iterators;
 pub mod operations;
 #[cfg(feature = "resampling")]

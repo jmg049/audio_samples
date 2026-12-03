@@ -16,6 +16,13 @@ All notable changes to this project are documented here.
   signal. It returns an error for audio that is not stereo, for parameters at another
   sample rate, and for a frequency range that covers no STFT bins.
 
+- The `dlpack` feature exchanges audio with other tensor libraries through DLPack 1.1:
+  `AudioDlpack::into_dlpack` moves owned audio into a tensor without copying, and
+  `DlpackTensor::as_audio` and `into_audio` read a tensor back. Both the 1.x and the
+  pre-1.0 C structs are accepted and produced. A tensor whose data type is not the
+  requested sample type, that is not in CPU memory, or that is not 1-D or 2-D is an error.
+  `I24` audio has no DLPack type and is an error.
+
 ### Changed
 
 - The teaching codec is renamed so that it cannot be mistaken for Opus: the module

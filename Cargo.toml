@@ -221,6 +221,7 @@ full_no_plotting = [
     "pitch-filterbank",
     "mellin",
     "segmentation",
+    "dlpack",
 ]
 
 educational = ["dep:explainable", "dep:term-maths", "dep:open", "processing", "fancy"]
@@ -232,6 +233,7 @@ simd = ["dep:wide"]
 random-generation = ["dep:rand"]
 python = ["i24/pyo3"]
 html_view = ["dep:html_view"]
+dlpack = [] # Zero-copy exchange with other tensor libraries through DLPack
 
 [dev-dependencies]
 approx_eq = "0.1.8"

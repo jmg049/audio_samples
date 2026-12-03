@@ -215,6 +215,7 @@ dependencies. Enable the rest as needed.
 | `parallel`          | Parallel codec encoding and decoding with `rayon`                    |
 | `silk-celt-codec`   | Teaching codec with a SILK speech mode, a CELT music mode and a hybrid mode; not Opus and not bitstream compatible |
 | `fixed-size-audio`  | Stack-allocated fixed-size buffers                                   |
+| `dlpack`            | Zero-copy exchange with PyTorch, JAX, NumPy, libtorch and other tensor libraries through DLPack (`audio_samples::dlpack`); no extra dependencies |
 | `plotting`          | Interactive HTML plots (waveform, spectrum, phase, spectrogram, Lissajous) via plotly |
 | `static-plots`      | PNG/SVG export (requires `plotting`; see [PLOTTING.md](PLOTTING.md)) |
 | `html_view`         | Show plots in a native window through the `html_view` crate           |
