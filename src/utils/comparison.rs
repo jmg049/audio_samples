@@ -24,9 +24,40 @@
 //! ```
 use crate::{
     AudioSampleError, AudioSampleResult, AudioSamples, AudioTypeConversion, LayoutError,
-    ParameterError, traits::StandardSample,
+    traits::StandardSample,
 };
 use ndarray::{Array1, ArrayView1};
+
+/// The error for two signals whose shapes differ, giving both shapes.
+fn shape_mismatch<T: StandardSample>(
+    metric: &str,
+    a: &AudioSamples<T>,
+    b: &AudioSamples<T>,
+) -> AudioSampleError {
+    LayoutError::dimension_mismatch(
+        format!(
+            "the first signal's shape ({} channels, {} samples)",
+            a.num_channels(),
+            a.samples_per_channel()
+        ),
+        format!(
+            "({} channels, {} samples)",
+            b.num_channels(),
+            b.samples_per_channel()
+        ),
+        metric,
+    )
+    .into()
+}
+
+/// The error for one mono signal compared with a one-channel multi-channel signal.
+fn layout_mismatch(metric: &str) -> AudioSampleError {
+    LayoutError::IncompatibleFormat {
+        operation: metric.to_string(),
+        reason: "one signal is mono and the other is one-channel multi-channel audio; give both the same layout".to_string(),
+    }
+    .into()
+}
 
 /// Computes the Pearson correlation coefficient between two audio signals.
 ///
@@ -93,10 +124,7 @@ where
     T: StandardSample,
 {
     if a.num_channels() != b.num_channels() || a.samples_per_channel() != b.samples_per_channel() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signals must have the same dimensions for correlation",
-        )));
+        return Err(shape_mismatch("correlation", a, b));
     }
 
     let a_f = a.as_f64();
@@ -107,26 +135,15 @@ where
             let corr = correlation_1d(&a_mono.view(), &b_mono.view())?;
             Ok(corr)
         }
-        (Some(_), None) | (None, Some(_)) => {
-            Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Signals must have the same channel configuration",
-            )))
-        }
+        (Some(_), None) | (None, Some(_)) => Err(layout_mismatch("correlation")),
         (None, None) => {
             // Multi-channel correlation - compute average correlation across channels
-            let a_multi = a_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
-            let b_multi = b_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let a_multi = a_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("correlation"))?;
+            let b_multi = b_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("correlation"))?;
 
             let mut correlations = Vec::new();
             for i in 0..a_multi.nrows().get() {
@@ -135,13 +152,13 @@ where
                 let corr = correlation_1d_slice(
                     a_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "correlation".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
                     b_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "correlation".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
@@ -217,10 +234,7 @@ where
     T: StandardSample,
 {
     if a.num_channels() != b.num_channels() || a.samples_per_channel() != b.samples_per_channel() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signals must have the same dimensions for MSE",
-        )));
+        return Err(shape_mismatch("MSE", a, b));
     }
 
     let a_f = a.as_f64();
@@ -228,26 +242,15 @@ where
 
     match (a_f.as_mono(), b_f.as_mono()) {
         (Some(a_mono), Some(b_mono)) => mse_1d(&a_mono.view(), &b_mono.view()),
-        (Some(_), None) | (None, Some(_)) => {
-            Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Signals must have the same channel configuration",
-            )))
-        }
+        (Some(_), None) | (None, Some(_)) => Err(layout_mismatch("mse")),
         (None, None) => {
             // Multi-channel MSE - compute average MSE across channels
-            let a_multi = a_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
-            let b_multi = b_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let a_multi = a_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("mse"))?;
+            let b_multi = b_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("mse"))?;
 
             let mut mses = Vec::new();
             for i in 0..a_multi.nrows().get() {
@@ -256,13 +259,13 @@ where
                 let mse = mse_1d_slice(
                     a_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "mse".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
                     b_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "mse".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
@@ -346,10 +349,7 @@ where
     if signal.num_channels() != noise.num_channels()
         || signal.samples_per_channel() != noise.samples_per_channel()
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signal and noise must have the same dimensions for SNR",
-        )));
+        return Err(shape_mismatch("SNR", signal, noise));
     }
 
     let signal_f = signal.as_f64();
@@ -359,12 +359,9 @@ where
     let signal_power = if let Some(mono) = signal_f.as_mono() {
         mono.iter().map(|&x| x * x).fold(0.0, |acc, x| acc + x) / mono.len().get() as f64
     } else {
-        let multi = signal_f.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Must be multi-channel audio",
-            ))
-        })?;
+        let multi = signal_f
+            .as_multi_channel()
+            .ok_or_else(|| layout_mismatch("snr"))?;
         multi.iter().map(|&x| x * x).fold(0.0, |acc, x| acc + x) / multi.len().get() as f64
     };
 
@@ -372,12 +369,9 @@ where
     let noise_power = if let Some(mono) = noise_f.as_mono() {
         mono.iter().map(|x| *x * *x).fold(0.0, |acc, x| acc + x) / mono.len().get() as f64
     } else {
-        let multi = noise_f.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Must be multi-channel audio",
-            ))
-        })?;
+        let multi = noise_f
+            .as_multi_channel()
+            .ok_or_else(|| layout_mismatch("snr"))?;
         multi.iter().map(|&x| x * x).fold(0.0, |acc, x| acc + x) / multi.len().get() as f64
     };
 
@@ -463,10 +457,7 @@ where
     if reference.num_channels() != test.num_channels()
         || reference.samples_per_channel() != test.samples_per_channel()
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signals must have the same dimensions for PSNR",
-        )));
+        return Err(shape_mismatch("PSNR", reference, test));
     }
 
     // Reuse the existing MSE logic for the error term.
@@ -480,12 +471,9 @@ where
     let peak = if let Some(mono) = ref_f.as_mono() {
         mono.iter().fold(0.0_f64, |acc, &x| acc.max(x.abs()))
     } else {
-        let multi = ref_f.as_multi_channel().ok_or_else(|| {
-            AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Must be multi-channel audio",
-            ))
-        })?;
+        let multi = ref_f
+            .as_multi_channel()
+            .ok_or_else(|| layout_mismatch("psnr"))?;
         multi.iter().fold(0.0_f64, |acc, &x| acc.max(x.abs()))
     };
 
@@ -579,10 +567,7 @@ where
     if signal.num_channels() != noise.num_channels()
         || signal.samples_per_channel() != noise.samples_per_channel()
     {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signal and noise must have the same dimensions for segmental SNR",
-        )));
+        return Err(shape_mismatch("segmental SNR", signal, noise));
     }
 
     let signal_f = signal.as_f64();
@@ -596,24 +581,15 @@ where
             n.iter().map(|&x| x * x).collect(),
         ),
         (Some(_), None) | (None, Some(_)) => {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Signals must have the same channel configuration",
-            )));
+            return Err(layout_mismatch("segmental_snr"));
         }
         (None, None) => {
-            let s_multi = signal_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
-            let n_multi = noise_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let s_multi = signal_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("segmental_snr"))?;
+            let n_multi = noise_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("segmental_snr"))?;
 
             let sig_sq: Vec<f64> = (0..s_multi.ncols().get())
                 .map(|i| s_multi.column(i).iter().map(|&x| x * x).sum())
@@ -785,10 +761,12 @@ where
     T: StandardSample,
 {
     if reference.num_channels() != signal.num_channels() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_channels",
-            "Signals must have the same number of channels for alignment",
-        )));
+        return Err(LayoutError::channel_count_unsupported(
+            "align_signals",
+            crate::ChannelRequirement::Exactly(reference.num_channels().get()),
+            signal.num_channels().get(),
+        )
+        .into());
     }
 
     let sample_rate = signal.sample_rate();
@@ -800,18 +778,12 @@ where
         (Some(ref_mono), Some(sig_mono)) => (ref_mono.to_vec(), sig_mono.to_vec()),
         (None, None) => {
             // Average across channels for multi-channel signals
-            let ref_multi = ref_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
-            let sig_multi = sig_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let ref_multi = ref_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("align_signals"))?;
+            let sig_multi = sig_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("align_signals"))?;
 
             let ref_avg: Vec<f64> = (0..ref_multi.ncols().get())
                 .map(|i| {
@@ -830,10 +802,7 @@ where
             (ref_avg, sig_avg)
         }
         _ => {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Signals must have the same channel configuration",
-            )));
+            return Err(layout_mismatch("align_signals"));
         }
     };
 
@@ -861,7 +830,7 @@ where
             aligned_data.extend_from_slice(
                 &mono.as_slice().ok_or_else(|| {
                     AudioSampleError::Layout(LayoutError::NonContiguous {
-                        operation: "signal alignment".to_string(),
+                        operation: "align_signals".to_string(),
                         layout_type: "non-contiguous mono samples".to_string(),
                     })
                 })?[..mono.len().get() - best_offset],
@@ -869,19 +838,16 @@ where
             let aligned_array = Array1::from_vec(aligned_data);
             AudioSamples::new_mono(aligned_array, sample_rate)?
         } else {
-            let multi = signal.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let multi = signal
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("align_signals"))?;
             let mut aligned_data = Vec::new();
             for i in 0..multi.nrows().get() {
                 let mut row = vec![T::default(); best_offset];
                 row.extend_from_slice(
                     &multi.row(i).as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal alignment".to_string(),
+                            operation: "align_signals".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?[..multi.ncols().get() - best_offset],
@@ -892,12 +858,7 @@ where
                 (aligned_data.len(), aligned_data[0].len()),
                 aligned_data.into_iter().flatten().collect(),
             )
-            .map_err(|e| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "array_shape",
-                    format!("Array shape error: {e}"),
-                ))
-            })?;
+            .map_err(|e| LayoutError::shape_error("align_signals", e))?;
             AudioSamples::new_multi_channel(aligned_array, sample_rate)?
         }
     } else {
@@ -988,10 +949,7 @@ where
     const EPS: f64 = 1e-10;
 
     if a.num_channels() != b.num_channels() || a.samples_per_channel() != b.samples_per_channel() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            "Signals must have the same dimensions for log-spectral distance",
-        )));
+        return Err(shape_mismatch("log-spectral distance", a, b));
     }
 
     // FFT length is the full signal length; `fft` returns one row per channel.
@@ -1213,10 +1171,7 @@ where
     F: Fn(&[f64], &[f64]) -> AudioSampleResult<f64>,
 {
     if a.num_channels() != b.num_channels() || a.samples_per_channel() != b.samples_per_channel() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "audio_signals",
-            format!("Signals must have the same dimensions for {metric_name}"),
-        )));
+        return Err(shape_mismatch(metric_name, a, b));
     }
 
     let a_f = a.as_f64();
@@ -1226,37 +1181,26 @@ where
         (Some(a_mono), Some(b_mono)) => {
             let av = a_mono.as_slice().ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "signal processing".to_string(),
+                    operation: "per_channel".to_string(),
                     layout_type: "non-contiguous mono samples".to_string(),
                 })
             })?;
             let bv = b_mono.as_slice().ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "signal processing".to_string(),
+                    operation: "per_channel".to_string(),
                     layout_type: "non-contiguous mono samples".to_string(),
                 })
             })?;
             Ok(vec![metric(av, bv)?])
         }
-        (Some(_), None) | (None, Some(_)) => {
-            Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_format",
-                "Signals must have the same channel configuration",
-            )))
-        }
+        (Some(_), None) | (None, Some(_)) => Err(layout_mismatch("per_channel")),
         (None, None) => {
-            let a_multi = a_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
-            let b_multi = b_f.as_multi_channel().ok_or_else(|| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "audio_format",
-                    "Must be multi-channel audio",
-                ))
-            })?;
+            let a_multi = a_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("per_channel"))?;
+            let b_multi = b_f
+                .as_multi_channel()
+                .ok_or_else(|| layout_mismatch("per_channel"))?;
 
             let mut results = Vec::with_capacity(a_multi.nrows().get());
             for i in 0..a_multi.nrows().get() {
@@ -1265,13 +1209,13 @@ where
                 results.push(metric(
                     a_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "per_channel".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
                     b_channel.as_slice().ok_or_else(|| {
                         AudioSampleError::Layout(LayoutError::NonContiguous {
-                            operation: "signal processing".to_string(),
+                            operation: "per_channel".to_string(),
                             layout_type: "non-contiguous multi-channel samples".to_string(),
                         })
                     })?,
@@ -1287,13 +1231,13 @@ fn correlation_1d(a: &ArrayView1<f64>, b: &ArrayView1<f64>) -> AudioSampleResult
     correlation_1d_slice(
         a.as_slice().ok_or_else(|| {
             AudioSampleError::Layout(LayoutError::NonContiguous {
-                operation: "correlation calculation".to_string(),
+                operation: "correlation_1d".to_string(),
                 layout_type: "non-contiguous mono samples".to_string(),
             })
         })?,
         b.as_slice().ok_or_else(|| {
             AudioSampleError::Layout(LayoutError::NonContiguous {
-                operation: "correlation calculation".to_string(),
+                operation: "correlation_1d".to_string(),
                 layout_type: "non-contiguous mono samples".to_string(),
             })
         })?,
@@ -1302,10 +1246,12 @@ fn correlation_1d(a: &ArrayView1<f64>, b: &ArrayView1<f64>) -> AudioSampleResult
 
 fn correlation_1d_slice(a: &[f64], b: &[f64]) -> AudioSampleResult<f64> {
     if a.len() != b.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "array_length",
-            "Arrays must have the same length for correlation",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!("{} samples", a.len()),
+            format!("{} samples", b.len()),
+            "correlation",
+        )
+        .into());
     }
 
     let n = a.len();
@@ -1334,10 +1280,12 @@ fn correlation_1d_slice(a: &[f64], b: &[f64]) -> AudioSampleResult<f64> {
 
 fn mse_1d(a: &ArrayView1<f64>, b: &ArrayView1<f64>) -> AudioSampleResult<f64> {
     if a.len() != b.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "array_length",
-            "Arrays must have the same length for MSE",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!("{} samples", a.len()),
+            format!("{} samples", b.len()),
+            "MSE",
+        )
+        .into());
     }
 
     let n = a.len();
@@ -1352,10 +1300,12 @@ fn mse_1d(a: &ArrayView1<f64>, b: &ArrayView1<f64>) -> AudioSampleResult<f64> {
 
 fn mse_1d_slice(a: &[f64], b: &[f64]) -> AudioSampleResult<f64> {
     if a.len() != b.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "array_length",
-            "Arrays must have the same length for MSE",
-        )));
+        return Err(LayoutError::dimension_mismatch(
+            format!("{} samples", a.len()),
+            format!("{} samples", b.len()),
+            "MSE",
+        )
+        .into());
     }
     let n = a.len();
 

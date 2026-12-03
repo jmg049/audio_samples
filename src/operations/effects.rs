@@ -614,7 +614,10 @@ fn pitch_shift_rows<F: AudioFloat>(
 ) -> AudioSampleResult<Array2<F>> {
     config.validate()?;
     if !n_steps.is_finite() {
-        return Err(param_err("n_steps", "n_steps must be finite"));
+        return Err(param_err(
+            "n_steps",
+            format!("got {n_steps}; n_steps must be a finite number of steps"),
+        ));
     }
     let n = rows.ncols();
     let rate = 2.0f64.powf(-n_steps / config.bins_per_octave.get() as f64);
@@ -631,7 +634,10 @@ fn check_coef(coef: f64) -> AudioSampleResult<()> {
     if coef.is_finite() {
         Ok(())
     } else {
-        Err(param_err("coef", "the filter coefficient must be finite"))
+        Err(param_err(
+            "coef",
+            format!("got {coef}; the filter coefficient must be finite"),
+        ))
     }
 }
 
@@ -1009,11 +1015,17 @@ impl SilenceConfig {
     /// [`ParameterError`] if `top_db` is not finite or a `Value` reference is not finite.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !self.top_db.is_finite() {
-            return Err(param_err("top_db", "top_db must be finite"));
+            return Err(param_err(
+                "top_db",
+                format!("got {}; top_db must be finite", self.top_db),
+            ));
         }
         if let DbReference::Value(r) = self.reference {
             if !r.is_finite() {
-                return Err(param_err("reference", "reference value must be finite"));
+                return Err(param_err(
+                    "reference",
+                    format!("got {r}; the reference value must be finite"),
+                ));
             }
         }
         Ok(())
@@ -1552,7 +1564,10 @@ where
         return Err(param_err("x", "X and X_ref must be non-negative"));
     }
     if power.is_nan() || power <= 0.0 {
-        return Err(param_err("power", "power must be strictly positive"));
+        return Err(param_err(
+            "power",
+            format!("got {power}; power must be above 0"),
+        ));
     }
     let power_f = F::of(power);
     let zero_value = if split_zeros { F::of(0.5) } else { F::zero() };
@@ -1775,7 +1790,10 @@ impl HpssMaskConfig {
     /// [`ParameterError`] if `power` is not positive or a margin is below 1 or not finite.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if self.power.is_nan() || self.power <= 0.0 {
-            return Err(param_err("power", "power must be strictly positive"));
+            return Err(param_err(
+                "power",
+                format!("got {}; power must be above 0", self.power),
+            ));
         }
         for (name, m) in [
             ("margin_harmonic", self.margin_harmonic),
@@ -2226,7 +2244,10 @@ impl GriffinLimConfig {
             )));
         }
         if self.length == Some(0) {
-            return Err(param_err("length", "the output length must be positive"));
+            return Err(param_err(
+                "length",
+                "got 0; the output length must be 1 or more, or None",
+            ));
         }
         self.stft.validate()
     }
@@ -3213,19 +3234,28 @@ impl ClicksConfig {
                 if !(self.click_duration.is_finite() && self.click_duration > 0.0) {
                     return Err(param_err(
                         "click_duration",
-                        "click_duration must be strictly positive",
+                        format!(
+                            "got {} s; click_duration must be a finite time above 0",
+                            self.click_duration
+                        ),
                     ));
                 }
                 if !(self.click_freq.is_finite() && self.click_freq > 0.0) {
                     return Err(param_err(
                         "click_freq",
-                        "click_freq must be strictly positive",
+                        format!(
+                            "got {} Hz; click_freq must be a finite frequency above 0",
+                            self.click_freq
+                        ),
                     ));
                 }
             }
         }
         if self.length == Some(0) {
-            return Err(param_err("length", "length must be a positive integer"));
+            return Err(param_err(
+                "length",
+                "got 0; the length must be 1 or more, or None",
+            ));
         }
         Ok(())
     }

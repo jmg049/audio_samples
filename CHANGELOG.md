@@ -68,6 +68,10 @@ All notable changes to this project are documented here.
     mixed (both were `ParameterError::InvalidValue`). `trim` returns
     `ParameterError::OutOfRange` for an end time past the end of the audio. Errors name
     the argument instead of `parameter`.
+  - `utils::comparison`: signals of different shapes return `LayoutError::DimensionMismatch`
+    with both shapes, and `align_signals` returns `LayoutError::ChannelCountUnsupported`
+    (both were `ParameterError::InvalidValue`). Comparing mono with one-channel
+    multi-channel audio returns `LayoutError::IncompatibleFormat`.
 
 ### Fixed
 
