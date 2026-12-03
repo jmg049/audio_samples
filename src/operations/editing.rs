@@ -47,20 +47,25 @@ use rand::Rng;
 fn validate_time_bounds(start: f64, end: f64, duration: f64) -> AudioSampleResult<()> {
     if start < 0.0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "parameter",
-            format!("Start time cannot be negative: {start}"),
+            "start_seconds",
+            format!("got {start} s; the start time must be 0 or more"),
         )));
     }
     if end <= start {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "parameter",
-            format!("End time ({end}) must be greater than start time ({start})"),
+            "end_seconds",
+            format!(
+                "end time {end} s is not after start time {start} s; the end must be later than the start"
+            ),
         )));
     }
     if end > duration {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "parameter",
-            format!("End time ({end}) exceeds audio duration ({duration})"),
+        return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+            "end_seconds",
+            end,
+            start,
+            duration,
+            "the end time must not be past the end of the audio",
         )));
     }
     Ok(())
@@ -236,9 +241,9 @@ where
             AudioData::Mono(arr) => {
                 if end_sample > arr.len().get() {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
+                        "end_seconds",
                         format!(
-                            "End sample {} exceeds audio length {}",
+                            "end time {end_seconds} s falls at sample {}, past the last sample {}; use an earlier end time",
                             end_sample,
                             arr.len().get()
                         ),
@@ -250,9 +255,9 @@ where
             AudioData::Multi(arr) => {
                 if end_sample > arr.ncols().get() {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "parameter",
+                        "end_seconds",
                         format!(
-                            "End sample {} exceeds audio length {}",
+                            "end time {end_seconds} s falls at sample {}, past the last sample {}; use an earlier end time",
                             end_sample,
                             arr.ncols().get()
                         ),
@@ -316,8 +321,10 @@ where
     ) -> AudioSampleResult<AudioSamples<'b, T>> {
         if pad_start_seconds < 0.0 || pad_end_seconds < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "padding_durations",
-                "Padding durations cannot be negative",
+                "pad_start_seconds/pad_end_seconds",
+                format!(
+                    "got {pad_start_seconds} s and {pad_end_seconds} s; padding durations must be 0 or more"
+                ),
             )));
         }
 
@@ -578,8 +585,8 @@ where
     ) -> AudioSampleResult<Vec<AudioSamples<'static, T>>> {
         if segment_duration_seconds <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Segment duration must be positive",
+                "segment_duration_seconds",
+                format!("got {segment_duration_seconds} s; the segment duration must be above 0"),
             )));
         }
 
@@ -589,8 +596,10 @@ where
 
         if segment_samples > total_samples {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Segment duration exceeds audio length",
+                "segment_duration_seconds",
+                format!(
+                    "a segment of {segment_duration_seconds} s is {segment_samples} samples, longer than the audio ({total_samples} samples); use a shorter segment"
+                ),
             )));
         }
 
@@ -633,7 +642,9 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if any segment has a
-    ///   different sample rate or channel count from the first.
+    ///   different sample rate from the first.
+    /// - [`crate::AudioSampleError::Layout`] if any segment has a different
+    ///   channel count or layout from the first.
     ///
     /// # Examples
     /// ```
@@ -653,18 +664,23 @@ where
         // Validate all segments have the same sample rate and channel count
         let first_sample_rate = segments[0].sample_rate();
         let first_num_channels = segments[0].num_channels();
-        for segment in segments.iter().skip(1) {
+        for (idx, segment) in segments.iter().enumerate().skip(1) {
             if segment.sample_rate() != first_sample_rate {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All segments must have the same sample rate",
+                    "segments",
+                    format!(
+                        "segment {idx} has sample rate {} Hz, but segment 0 has {first_sample_rate} Hz; resample the segments to one rate first",
+                        segment.sample_rate()
+                    ),
                 )));
             }
             if segment.num_channels() != first_num_channels {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All segments must have the same number of channels",
-                )));
+                return Err(LayoutError::channel_count_unsupported(
+                    format!("concatenate (segment {idx})"),
+                    ChannelRequirement::Exactly(first_num_channels.get()),
+                    segment.num_channels().get(),
+                )
+                .into());
             }
         }
 
@@ -677,16 +693,16 @@ where
                 let owned_segment = segment.clone().into_owned();
 
                 let segment = owned_segment.as_mono().ok_or_else(|| {
-                    AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "input",
-                        "Expected mono audio data",
-                    ))
+                    AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                        operation: "concatenate".to_string(),
+                        reason: "segment 0 is mono but a later segment is one-channel multi-channel audio; give every segment the same layout".to_string(),
+                    })
                 })?;
                 all_samples.extend_from_slice(segment.as_slice().ok_or_else(|| {
-                    AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "input",
-                        "Mono samples must be contiguous",
-                    ))
+                    AudioSampleError::Layout(LayoutError::NonContiguous {
+                        operation: "concatenate".to_string(),
+                        layout_type: "non-contiguous mono data".to_string(),
+                    })
                 })?);
             }
 
@@ -711,18 +727,18 @@ where
                     let owned_segment = segment.clone().into_owned();
 
                     let segment_multi = owned_segment.as_multi_channel().ok_or_else(|| {
-                        AudioSampleError::Parameter(ParameterError::invalid_value(
-                            "input",
-                            "Expected multi-channel audio data",
-                        ))
+                        AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                            operation: "concatenate".to_string(),
+                            reason: "segment 0 is multi-channel but a later segment is mono; give every segment the same layout".to_string(),
+                        })
                     })?;
                     let channel_data = segment_multi.row(channel_idx);
                     concatenated_data.extend_from_slice(channel_data.as_slice().ok_or_else(
                         || {
-                            AudioSampleError::Parameter(ParameterError::invalid_value(
-                                "input",
-                                "Multi-channel samples must be contiguous",
-                            ))
+                            AudioSampleError::Layout(LayoutError::NonContiguous {
+                                operation: "concatenate".to_string(),
+                                layout_type: "non-contiguous channel data".to_string(),
+                            })
                         },
                     )?);
                 }
@@ -792,14 +808,22 @@ where
 
             if source.sample_rate() != first.sample_rate() {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All sources must have the same sample rate",
+                    "sources",
+                    format!(
+                        "source {idx} has sample rate {} Hz, but source 0 has {} Hz; resample the sources to one rate first",
+                        source.sample_rate(),
+                        first.sample_rate()
+                    ),
                 )));
             }
             if source.samples_per_channel() != first.samples_per_channel() {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All sources must have the same length",
+                    "sources",
+                    format!(
+                        "source {idx} has {} samples, but source 0 has {}; pad or trim the sources to the same length",
+                        source.samples_per_channel(),
+                        first.samples_per_channel()
+                    ),
                 )));
             }
         }
@@ -837,8 +861,10 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if the sources differ in
-    ///   sample rate, channel count, or length, or if the weights slice
-    ///   length does not match the sources.
+    ///   sample rate or length, or if the weights slice length does not
+    ///   match the sources.
+    /// - [`crate::AudioSampleError::Layout`] if the sources differ in
+    ///   channel count.
     ///
     /// # Examples
     /// ```
@@ -860,23 +886,33 @@ where
         // Validate all sources have the same properties
         let first: &AudioSamples<T> = &sources[0];
 
-        for source in sources.iter().skip(1) {
+        for (idx, source) in sources.iter().enumerate().skip(1) {
             if source.sample_rate() != first.sample_rate() {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All sources must have the same sample rate",
+                    "sources",
+                    format!(
+                        "source {idx} has sample rate {} Hz, but source 0 has {} Hz; resample the sources to one rate first",
+                        source.sample_rate(),
+                        first.sample_rate()
+                    ),
                 )));
             }
             if source.num_channels() != first.num_channels() {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All sources must have the same number of channels",
-                )));
+                return Err(LayoutError::channel_count_unsupported(
+                    format!("mix (source {idx})"),
+                    ChannelRequirement::Exactly(first.num_channels().get()),
+                    source.num_channels().get(),
+                )
+                .into());
             }
             if source.samples_per_channel() != first.samples_per_channel() {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All sources must have the same length",
+                    "sources",
+                    format!(
+                        "source {idx} has {} samples, but source 0 has {}; pad or trim the sources to the same length",
+                        source.samples_per_channel(),
+                        first.samples_per_channel()
+                    ),
                 )));
             }
         }
@@ -885,8 +921,12 @@ where
         let mix_weights = if let Some(w) = weights {
             if w.len() != sources.len() {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "Number of weights must match number of sources",
+                    "weights",
+                    format!(
+                        "got {} weights for {} sources; give one weight per source",
+                        w.len(),
+                        sources.len()
+                    ),
                 )));
             }
             w.as_slice()
@@ -1022,8 +1062,8 @@ where
     ) -> AudioSampleResult<()> {
         if duration_seconds <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Fade duration must be positive",
+                "duration_seconds",
+                format!("got {duration_seconds} s; the fade duration must be above 0"),
             )));
         }
 
@@ -1111,8 +1151,8 @@ where
     ) -> AudioSampleResult<()> {
         if duration_seconds <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Fade duration must be positive",
+                "duration_seconds",
+                format!("got {duration_seconds} s; the fade duration must be above 0"),
             )));
         }
 
@@ -1189,8 +1229,8 @@ where
     fn repeat(&self, count: usize) -> AudioSampleResult<AudioSamples<'static, T>> {
         if count == 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Repeat count must be greater than 0",
+                "count",
+                "got 0; the repeat count must be 1 or more",
             )));
         }
 
@@ -1477,7 +1517,7 @@ where
                 "threshold_db",
                 format!(
                     "trim_all_silence: every sample is at or below {threshold_db} dB, \
-                     so removing silence would leave no audio"
+                     so removing silence would leave no audio; lower threshold_db"
                 ),
             )));
         }
@@ -1542,7 +1582,9 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if any segment has a
-    ///   different sample rate or channel count from the first.
+    ///   different sample rate from the first.
+    /// - [`crate::AudioSampleError::Layout`] if any segment has a different
+    ///   channel count or layout from the first.
     ///
     /// [`concatenate`]: Self::concatenate
     ///
@@ -1567,18 +1609,23 @@ where
         // Validate all segments have the same sample rate and channel count
         let first_sample_rate = segments[0].sample_rate();
         let first_num_channels = segments[0].num_channels();
-        for segment in segments.iter().skip(1) {
+        for (idx, segment) in segments.iter().enumerate().skip(1) {
             if segment.sample_rate() != first_sample_rate {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All segments must have the same sample rate",
+                    "segments",
+                    format!(
+                        "segment {idx} has sample rate {} Hz, but segment 0 has {first_sample_rate} Hz; resample the segments to one rate first",
+                        segment.sample_rate()
+                    ),
                 )));
             }
             if segment.num_channels() != first_num_channels {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    "All segments must have the same number of channels",
-                )));
+                return Err(LayoutError::channel_count_unsupported(
+                    format!("concatenate_owned (segment {idx})"),
+                    ChannelRequirement::Exactly(first_num_channels.get()),
+                    segment.num_channels().get(),
+                )
+                .into());
             }
         }
 
@@ -1591,16 +1638,16 @@ where
                 let owned_segment = segment.clone().into_owned();
 
                 let segment = owned_segment.as_mono().ok_or_else(|| {
-                    AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "input",
-                        "Expected mono audio data",
-                    ))
+                    AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                        operation: "concatenate_owned".to_string(),
+                        reason: "segment 0 is mono but a later segment is one-channel multi-channel audio; give every segment the same layout".to_string(),
+                    })
                 })?;
                 all_samples.extend_from_slice(segment.as_slice().ok_or_else(|| {
-                    AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "input",
-                        "Mono samples must be contiguous",
-                    ))
+                    AudioSampleError::Layout(LayoutError::NonContiguous {
+                        operation: "concatenate_owned".to_string(),
+                        layout_type: "non-contiguous mono data".to_string(),
+                    })
                 })?);
             }
 
@@ -1625,18 +1672,18 @@ where
                     let owned_segment = segment.clone().into_owned();
 
                     let segment_multi = owned_segment.as_multi_channel().ok_or_else(|| {
-                        AudioSampleError::Parameter(ParameterError::invalid_value(
-                            "input",
-                            "Expected multi-channel audio data",
-                        ))
+                        AudioSampleError::Layout(LayoutError::IncompatibleFormat {
+                            operation: "concatenate_owned".to_string(),
+                            reason: "segment 0 is multi-channel but a later segment is mono; give every segment the same layout".to_string(),
+                        })
                     })?;
                     let channel_data = segment_multi.row(channel_idx);
                     concatenated_data.extend_from_slice(channel_data.as_slice().ok_or_else(
                         || {
-                            AudioSampleError::Parameter(ParameterError::invalid_value(
-                                "input",
-                                "Multi-channel samples must be contiguous",
-                            ))
+                            AudioSampleError::Layout(LayoutError::NonContiguous {
+                                operation: "concatenate_owned".to_string(),
+                                layout_type: "non-contiguous channel data".to_string(),
+                            })
                         },
                     )?);
                 }
@@ -1646,12 +1693,7 @@ where
                 (num_channels.get() as usize, total_samples),
                 concatenated_data,
             )
-            .map_err(|e| {
-                AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "parameter",
-                    format!("Array shape error: {e}"),
-                ))
-            })?;
+            .map_err(|e| LayoutError::shape_error("concatenate_owned", e))?;
 
             AudioSamples::new_multi_channel(concatenated, first_sample_rate)
         }

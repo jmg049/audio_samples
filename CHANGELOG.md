@@ -62,6 +62,12 @@ All notable changes to this project are documented here.
   - Configuration `validate` methods (VAD, EQ, side chain, compressor, limiter, gate,
     expander, adaptive threshold, onset, perturbation) name the field and give its value.
     Numeric bounds return `ParameterError::OutOfRange` (was `InvalidValue`).
+  - Editing: `concatenate` and `mix` return `LayoutError::ChannelCountUnsupported` when
+    the inputs differ in channel count, and `concatenate` returns
+    `LayoutError::IncompatibleFormat` when mono and one-channel multi-channel inputs are
+    mixed (both were `ParameterError::InvalidValue`). `trim` returns
+    `ParameterError::OutOfRange` for an end time past the end of the audio. Errors name
+    the argument instead of `parameter`.
 
 ### Fixed
 

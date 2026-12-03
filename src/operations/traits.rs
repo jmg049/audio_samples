@@ -5210,7 +5210,9 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if any segment has a
-    ///   different sample rate or channel count from the first.
+    ///   different sample rate from the first.
+    /// - [`crate::AudioSampleError::Layout`] if any segment has a different
+    ///   channel count or layout from the first.
     ///
     /// # Examples
     /// ```
@@ -5242,7 +5244,9 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if any segment has a
-    ///   different sample rate or channel count from the first.
+    ///   different sample rate from the first.
+    /// - [`crate::AudioSampleError::Layout`] if any segment has a different
+    ///   channel count or layout from the first.
     ///
     /// [`concatenate`]: Self::concatenate
     ///
@@ -5281,8 +5285,10 @@ where
     ///
     /// # Errors
     /// - [`crate::AudioSampleError::Parameter`] if the sources differ in
-    ///   sample rate, channel count, or length, or if the weights slice
-    ///   length does not match the sources.
+    ///   sample rate or length, or if the weights slice length does not
+    ///   match the sources.
+    /// - [`crate::AudioSampleError::Layout`] if the sources differ in
+    ///   channel count.
     ///
     /// # Examples
     /// ```
