@@ -288,7 +288,9 @@ fn mono<T: StandardSample>(samples: Vec<T>, sample_rate: NonZeroU32) -> AudioSam
     unsafe { AudioSamples::new_mono_unchecked(Array1::from_vec(samples), sample_rate) }
 }
 
-use crate::utils::checks::{finite, finite_non_negative, finite_positive};
+#[cfg(feature = "random-generation")]
+use crate::utils::checks::finite_positive;
+use crate::utils::checks::{finite, finite_non_negative};
 
 /// Generates a sine wave with the specified parameters.
 ///

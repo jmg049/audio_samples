@@ -158,10 +158,10 @@ use crate::operations::traits::AudioStatistics;
 use crate::operations::types::ChannelReduction;
 use crate::repr::AudioData;
 use crate::traits::StandardSample;
-use crate::{AudioSampleResult, AudioSamples, ParameterError};
+use crate::{AudioSampleResult, AudioSamples};
 
 #[cfg(feature = "transforms")]
-use crate::{AudioSampleError, ProcessingError};
+use crate::{AudioSampleError, ParameterError, ProcessingError};
 #[cfg(feature = "transforms")]
 use num_complex::Complex;
 

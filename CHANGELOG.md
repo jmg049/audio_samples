@@ -121,6 +121,10 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The crate builds without warnings when `statistics` is on and `transforms` is off, as
+  in `audio_samples_io`'s feature set. An unused import made Clippy with `-D warnings`
+  fail.
+
 - `example_clip` returns one sample for a duration shorter than one sample, like the
   generators. It panicked.
 
