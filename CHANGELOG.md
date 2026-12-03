@@ -169,6 +169,16 @@ All notable changes to this project are documented here.
   return silence at 0 Hz and the inverted wave at a negative frequency. At 0 Hz or below
   they never returned.
 
+- Band-limited square, sawtooth and triangle waves at very low frequencies no longer take
+  very long. They summed one `sin` per harmonic per sample, so a 0.01 Hz wave at 48 kHz
+  needed millions of `sin` calls per sample. Above harmonic number 2048 the sum is now
+  computed with FFTs (a chirp-z transform), whose cost grows with the number of samples
+  times the logarithm of the harmonic count. The result matches the term-by-term sum to
+  within 1e-9 times the amplitude. Waves with at most 2048 harmonics, which covers
+  fundamentals above about 12 Hz at 48 kHz, are bit-identical to before. Harmonics stop at
+  number 262144, so below `sample_rate / 524288` (about 0.09 Hz at 48 kHz) the highest
+  harmonic is below Nyquist.
+
 - Every signal generator returns `AudioSampleResult<AudioSamples>` and checks its
   arguments once per call. Callers need to handle the `Result`. This is a breaking change.
   The code in the API docs, the guide, the README, `examples/` and `benches/` handles it

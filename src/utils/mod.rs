@@ -34,6 +34,7 @@
 
 pub mod array_ops;
 pub mod audio_math;
+pub(crate) mod bandlimited;
 #[allow(dead_code)] // which checks are used depends on the enabled features
 pub(crate) mod checks;
 pub mod comparison;

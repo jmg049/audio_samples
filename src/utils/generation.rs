@@ -28,7 +28,7 @@ pub use crate::utils::example_clips::{
 #[cfg(feature = "editing")]
 use crate::AudioSampleResult;
 
-use crate::utils::fast_math;
+use crate::utils::{bandlimited, fast_math};
 use crate::{AudioSamples, ConvertTo, StandardSample};
 #[cfg(feature = "editing")]
 use non_empty_slice::NonEmptyVec;
@@ -1176,11 +1176,32 @@ fn expm1_series(x: f64) -> f64 {
 }
 
 /// Whether a band-limited wave at `frequency` has harmonics to sum. At 0 Hz every
-/// harmonic is 0 Hz and every term is zero, and a non-finite frequency has no harmonic
-/// below Nyquist, so in both cases the wave is silence.
+/// harmonic is 0 Hz and every term is zero, so the wave is silence.
 #[inline]
 fn has_harmonics(frequency: f64) -> bool {
     frequency != 0.0 && frequency.is_finite()
+}
+
+/// Whether to use [`bandlimited::harmonic_sum`] instead of the term-by-term sum, which
+/// costs one `sin` per harmonic per sample.
+#[inline]
+fn use_fast_sum(highest_harmonic: Option<f64>) -> bool {
+    highest_harmonic.is_some_and(|h| h > bandlimited::DIRECT_MAX_HARMONIC)
+}
+
+/// Sums `terms` with [`bandlimited::harmonic_sum`] and appends `scale` times each sum.
+fn push_fast_sum<T: StandardSample>(
+    samples: &mut Vec<T>,
+    num_samples: usize,
+    frequency: f64,
+    sample_rate: f64,
+    scale: f64,
+    terms: &[(usize, f64)],
+) {
+    let q = frequency / sample_rate;
+    bandlimited::harmonic_sum(num_samples, q, terms, |v| {
+        samples.push((scale * v).convert_to());
+    });
 }
 
 /// Generates a band-limited (alias-free) square wave via additive synthesis.
@@ -1189,6 +1210,12 @@ fn has_harmonics(frequency: f64) -> bool {
 /// Nyquist frequency that fold back as aliasing, this generator sums only the odd harmonics
 /// that lie strictly below Nyquist, producing an exactly band-limited signal:
 /// `(4/π) · Σ sin(2π(2k-1)f t)/(2k-1)` for every odd harmonic `(2k-1)·frequency < Nyquist`.
+///
+/// Up to harmonic number 2048 the harmonics are summed one by one. Above that the sum is
+/// computed with FFTs, so the cost grows with the number of samples times the logarithm of
+/// the harmonic count; the result matches the term-by-term sum to within `1e-9` times
+/// `amplitude`. Harmonics stop at number 262144, so for a fundamental below
+/// `sample_rate / 524288` (about 0.09 Hz at 48 kHz) the highest harmonic is below Nyquist.
 ///
 /// # Arguments
 ///
@@ -1242,9 +1269,18 @@ where
     // Collect odd harmonic numbers (1, 3, 5, ...) whose frequency is below Nyquist.
     let mut harmonics: Vec<f64> = Vec::new();
     let mut h = 1.0;
-    while has_harmonics(frequency) && h * frequency.abs() < nyquist {
+    while has_harmonics(frequency)
+        && h * frequency.abs() < nyquist
+        && h <= bandlimited::MAX_HARMONIC
+    {
         harmonics.push(h);
         h += 2.0;
+    }
+
+    if use_fast_sum(harmonics.last().copied()) {
+        let terms: Vec<(usize, f64)> = harmonics.iter().map(|&n| (n as usize, 1.0 / n)).collect();
+        push_fast_sum(&mut samples, num_samples, frequency, sr_f, scale, &terms);
+        return Ok(mono(samples, sample_rate));
     }
 
     for i in 0..num_samples {
@@ -1271,6 +1307,12 @@ where
 /// `−A` at `t = 0`; the two are half a period apart. Because the harmonics
 /// stop below Nyquist the peaks overshoot the ideal `±A` slightly (Gibbs
 /// phenomenon).
+///
+/// Up to harmonic number 2048 the harmonics are summed one by one. Above that the sum is
+/// computed with FFTs, so the cost grows with the number of samples times the logarithm of
+/// the harmonic count; the result matches the term-by-term sum to within `1e-9` times
+/// `amplitude`. Harmonics stop at number 262144, so for a fundamental below
+/// `sample_rate / 524288` (about 0.09 Hz at 48 kHz) the highest harmonic is below Nyquist.
 ///
 /// # Arguments
 ///
@@ -1325,10 +1367,22 @@ where
     // paired with their alternating sign (-1)^(k+1).
     let mut harmonics: Vec<(f64, f64)> = Vec::new();
     let mut k = 1.0;
-    while has_harmonics(frequency) && k * frequency.abs() < nyquist {
+    while has_harmonics(frequency)
+        && k * frequency.abs() < nyquist
+        && k <= bandlimited::MAX_HARMONIC
+    {
         let sign = if (k as i64) % 2 == 1 { 1.0 } else { -1.0 };
         harmonics.push((k, sign));
         k += 1.0;
+    }
+
+    if use_fast_sum(harmonics.last().map(|&(n, _)| n)) {
+        let terms: Vec<(usize, f64)> = harmonics
+            .iter()
+            .map(|&(n, sign)| (n as usize, sign / n))
+            .collect();
+        push_fast_sum(&mut samples, num_samples, frequency, sr_f, scale, &terms);
+        return Ok(mono(samples, sample_rate));
     }
 
     for i in 0..num_samples {
@@ -1355,6 +1409,12 @@ where
 /// quarter period, whereas [`triangle_wave`] starts at its minimum `−A` at
 /// `t = 0`; the band-limited wave leads it by a quarter period (equivalently,
 /// lags it by three quarters).
+///
+/// Up to harmonic number 2048 the harmonics are summed one by one. Above that the sum is
+/// computed with FFTs, so the cost grows with the number of samples times the logarithm of
+/// the harmonic count; the result matches the term-by-term sum to within `1e-9` times
+/// `amplitude`. Harmonics stop at number 262144, so for a fundamental below
+/// `sample_rate / 524288` (about 0.09 Hz at 48 kHz) the highest harmonic is below Nyquist.
 ///
 /// # Arguments
 ///
@@ -1411,12 +1471,24 @@ where
     let mut k: i64 = 0;
     loop {
         let n = (2 * k + 1) as f64;
-        if !has_harmonics(frequency) || n * frequency.abs() >= nyquist {
+        if !has_harmonics(frequency)
+            || n * frequency.abs() >= nyquist
+            || n > bandlimited::MAX_HARMONIC
+        {
             break;
         }
         let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
         harmonics.push((n, sign));
         k += 1;
+    }
+
+    if use_fast_sum(harmonics.last().map(|&(n, _)| n)) {
+        let terms: Vec<(usize, f64)> = harmonics
+            .iter()
+            .map(|&(n, sign)| (n as usize, sign / (n * n)))
+            .collect();
+        push_fast_sum(&mut samples, num_samples, frequency, sr_f, scale, &terms);
+        return Ok(mono(samples, sample_rate));
     }
 
     for i in 0..num_samples {
@@ -2627,6 +2699,120 @@ mod tests {
                 assert_eq!(*p, -*n);
             }
         }
+    }
+
+    /// Above harmonic 2048 the band-limited waves use the FFT sum; it matches the
+    /// term-by-term series.
+    #[test]
+    fn bandlimited_fast_sum_matches_the_series() {
+        let sr = sample_rate!(8000);
+        let d = Duration::from_millis(500);
+        let two_pi = 2.0 * std::f64::consts::PI;
+        for f in [1.5, -1.5] {
+            let nyq = 4000.0;
+            let series = |odd: bool, weight: &dyn Fn(f64, usize) -> f64, scale: f64| -> Vec<f64> {
+                let hs: Vec<f64> = (1..)
+                    .map(|k| k as f64)
+                    .filter(|h| !odd || (*h as usize) % 2 == 1)
+                    .take_while(|h| h * f64::abs(f) < nyq)
+                    .collect();
+                (0..4000)
+                    .map(|i| {
+                        let t = i as f64 / 8000.0;
+                        scale
+                            * hs.iter()
+                                .enumerate()
+                                .map(|(j, &h)| weight(h, j) * (two_pi * h * f * t).sin())
+                                .sum::<f64>()
+                    })
+                    .collect()
+            };
+            let pi = std::f64::consts::PI;
+            let cases: [(Vec<f64>, Vec<f64>); 3] = [
+                (
+                    square_wave_bandlimited::<f64>(f, d, sr, 0.8)
+                        .unwrap()
+                        .to_interleaved_vec()
+                        .to_vec(),
+                    series(true, &|h, _| 1.0 / h, 0.8 * 4.0 / pi),
+                ),
+                (
+                    sawtooth_wave_bandlimited::<f64>(f, d, sr, 0.8)
+                        .unwrap()
+                        .to_interleaved_vec()
+                        .to_vec(),
+                    series(
+                        false,
+                        &|h, j| if j % 2 == 0 { 1.0 / h } else { -1.0 / h },
+                        0.8 * 2.0 / pi,
+                    ),
+                ),
+                (
+                    triangle_wave_bandlimited::<f64>(f, d, sr, 0.8)
+                        .unwrap()
+                        .to_interleaved_vec()
+                        .to_vec(),
+                    series(
+                        true,
+                        &|h, j| {
+                            if j % 2 == 0 {
+                                1.0 / (h * h)
+                            } else {
+                                -1.0 / (h * h)
+                            }
+                        },
+                        0.8 * 8.0 / (pi * pi),
+                    ),
+                ),
+            ];
+            for (k, (fast, slow)) in cases.iter().enumerate() {
+                assert_eq!(fast.len(), slow.len());
+                let err = fast
+                    .iter()
+                    .zip(slow)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max);
+                assert!(err < 1e-9, "case {k}, {f} Hz: max error {err}");
+            }
+        }
+    }
+
+    /// A 0.1 Hz band-limited wave at 48 kHz has 240000 harmonics below Nyquist. The
+    /// work is bounded by the FFT plan, not by samples times harmonics.
+    #[test]
+    fn very_low_bandlimited_frequencies_have_bounded_work() {
+        let sr = sample_rate!(48000);
+        let n = 48_000;
+        let (block, l) = bandlimited::plan(n, 240_000);
+        let blocks = n.div_ceil(block);
+        // Butterflies of two FFTs per block plus the kernel FFT.
+        let butterflies = (2 * blocks + 1) * (l / 2) * l.trailing_zeros() as usize;
+        assert!(butterflies < 40_000_000, "{butterflies}");
+        assert!(
+            butterflies * 200 < n * 240_000,
+            "not far below the direct sum"
+        );
+
+        let saw = sawtooth_wave_bandlimited::<f32>(0.1, Duration::from_secs(1), sr, 1.0).unwrap();
+        assert_eq!(saw.samples_per_channel().get(), n);
+        assert!(
+            saw.to_interleaved_vec()
+                .iter()
+                .all(|x| x.is_finite() && x.abs() < 1.2)
+        );
+        // The wave starts at 0 and rises along the ramp 2·f·t (amplitude 1).
+        let v = saw.to_interleaved_vec();
+        let expected = 2.0 * 0.1 * 0.5;
+        assert!(
+            (f64::from(v[24_000]) - expected).abs() < 1e-3,
+            "{}",
+            v[24_000]
+        );
+
+        // Below the cap the harmonic count stops at 262144, so the work stays bounded.
+        let sq =
+            square_wave_bandlimited::<f32>(0.001, Duration::from_millis(100), sr, 1.0).unwrap();
+        assert!(sq.to_interleaved_vec().iter().all(|x| x.is_finite()));
     }
 
     #[test]
