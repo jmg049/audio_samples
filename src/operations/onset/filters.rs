@@ -53,7 +53,10 @@ pub fn median_filter(
     if filter_length.get().is_multiple_of(2) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "filter_length",
-            "Must be odd and > 0",
+            format!(
+                "got {filter_length}; the filter length must be odd, such as {}",
+                filter_length.get() + 1
+            ),
         )));
     }
 

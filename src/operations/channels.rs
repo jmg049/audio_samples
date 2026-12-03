@@ -14,7 +14,7 @@
 
 use crate::{
     AudioChannelOps, AudioData, AudioSample, AudioSampleError, AudioSampleResult, AudioSamples,
-    ConvertTo, LayoutError, ParameterError, SampleType, StandardSample,
+    ChannelRequirement, ConvertTo, LayoutError, ParameterError, SampleType, StandardSample,
     operations::types::{MonoConversionMethod, StereoConversionMethod},
     repr::MonoData,
 };
@@ -233,7 +233,7 @@ where
                                 ParameterError::invalid_value(
                                     "weights",
                                     format!(
-                                        "Weight count ({}) doesn't match channel count ({})",
+                                        "got {} weights for {} channels; give one weight per channel",
                                         weights.len(),
                                         multi.nrows()
                                     ),
@@ -496,7 +496,7 @@ where
         if n_channels == 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "n_channels",
-                "must be at least 1",
+                "got 0; ask for at least 1 channel",
             )));
         }
 
@@ -729,7 +729,7 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     ///
     /// # Examples
@@ -745,16 +745,20 @@ where
     /// ```
     fn pan_in_place(&mut self, pan_value: f64) -> AudioSampleResult<()> {
         match self.data_mut() {
-            AudioData::Mono(_) => Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Cannot pan mono audio",
-            ))),
+            AudioData::Mono(_) => {
+                Err(
+                    LayoutError::channel_count_unsupported("pan", ChannelRequirement::Stereo, 1)
+                        .into(),
+                )
+            }
             AudioData::Multi(data) => {
                 if data.shape()[0] != 2 {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "channels",
-                        "Panning requires stereo audio",
-                    )));
+                    return Err(LayoutError::channel_count_unsupported(
+                        "pan",
+                        ChannelRequirement::Stereo,
+                        data.shape()[0] as u32,
+                    )
+                    .into());
                 }
                 // left
                 {
@@ -797,7 +801,7 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     ///
     /// # Examples
@@ -813,16 +817,20 @@ where
     /// ```
     fn balance_in_place(&mut self, balance: f64) -> AudioSampleResult<()> {
         match self.data_mut() {
-            AudioData::Mono(_) => Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "audio_data",
-                "Cannot balance mono audio",
-            ))),
+            AudioData::Mono(_) => Err(LayoutError::channel_count_unsupported(
+                "balance",
+                ChannelRequirement::Stereo,
+                1,
+            )
+            .into()),
             AudioData::Multi(data) => {
                 if data.shape()[0] != 2 {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "channels",
-                        "Balancing requires stereo audio",
-                    )));
+                    return Err(LayoutError::channel_count_unsupported(
+                        "balance",
+                        ChannelRequirement::Stereo,
+                        data.shape()[0] as u32,
+                    )
+                    .into());
                 }
 
                 // left
@@ -997,11 +1005,14 @@ where
 {
     let num_channels = channels.len();
     let samples_per_channel = channels[0].samples_per_channel().get();
-    for ch in channels {
+    for (idx, ch) in channels.iter().enumerate() {
         if ch.samples_per_channel().get() != samples_per_channel {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "channels",
-                "All channels must have the same length",
+                format!(
+                    "channel {idx} has {} samples, but channel 0 has {samples_per_channel}; pad or trim the channels to the same length",
+                    ch.samples_per_channel()
+                ),
             )));
         }
     }
@@ -1013,8 +1024,8 @@ where
         for ch in channels {
             let slice = ch.data().as_slice().ok_or_else(|| {
                 AudioSampleError::Layout(LayoutError::NonContiguous {
-                    operation: "channel data access".to_string(),
-                    layout_type: "non-contiguous".to_string(),
+                    operation: "interleave_channels".to_string(),
+                    layout_type: "non-contiguous channel data".to_string(),
                 })
             })?;
             interleaved.push(slice[i]);
@@ -1079,24 +1090,21 @@ pub fn deinterleave<T: AudioSample + 'static>(
     num_channels: usize,
 ) -> AudioSampleResult<()> {
     if samples.is_empty() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "samples",
-            "Cannot deinterleave an empty sample buffer",
-        )));
+        return Err(AudioSampleError::empty_data("deinterleave"));
     }
 
     if num_channels == 0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "num_channels",
-            "Number of channels must be > 0",
+            "got 0; the buffer must have at least 1 channel",
         )));
     }
 
     if !samples.len().is_multiple_of(num_channels) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "samples",
-            "Sample buffer length must be a multiple of number of channels",
-        )));
+        return Err(AudioSampleError::invalid_number_of_samples(
+            samples.len(),
+            u32::try_from(num_channels).unwrap_or(u32::MAX),
+        ));
     }
 
     let num_frames = samples.len() / num_channels;

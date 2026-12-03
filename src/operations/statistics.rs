@@ -1073,10 +1073,11 @@ where
     ) -> AudioSampleResult<NonEmptyVec<f64>> {
         // Verify compatible signals
         if self.num_channels() != other.num_channels() {
-            return Err(crate::AudioSampleError::Parameter(
-                ParameterError::invalid_value(
-                    "channels",
-                    "Signals must have the same number of channels for cross-correlation",
+            return Err(crate::AudioSampleError::Layout(
+                crate::LayoutError::channel_count_unsupported(
+                    "cross_correlation",
+                    crate::ChannelRequirement::Exactly(self.num_channels().get()),
+                    other.num_channels().get(),
                 ),
             ));
         }

@@ -206,13 +206,16 @@ impl NmfConfig {
     /// for a divergence other than the Frobenius norm.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if self.n_components == 0 {
-            return invalid("n_components", "must be positive");
+            return invalid("n_components", "got 0; n_components must be 1 or more");
         }
         if !self.tol.is_finite() || self.tol < 0.0 {
-            return invalid("tol", "must be finite and non-negative");
+            return invalid(
+                "tol",
+                format!("got {}; tol must be finite and 0 or more", self.tol),
+            );
         }
         if !self.beta.is_finite() {
-            return invalid("beta", "must be finite");
+            return invalid("beta", format!("got {}; beta must be finite", self.beta));
         }
         if self.solver == NmfSolver::CoordinateDescent && self.beta != 2.0 {
             return invalid(
@@ -227,7 +230,10 @@ impl NmfConfig {
             return invalid("alpha", "must be finite and non-negative");
         }
         if !(0.0..=1.0).contains(&self.l1_ratio) {
-            return invalid("l1_ratio", "must lie in [0, 1]");
+            return invalid(
+                "l1_ratio",
+                format!("got {}; l1_ratio must lie in [0, 1]", self.l1_ratio),
+            );
         }
         Ok(())
     }

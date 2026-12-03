@@ -554,7 +554,7 @@ pub fn randomized_svd<F: AudioFloat>(
 /// ```
 pub fn pinv<F: AudioFloat>(a: ArrayView2<'_, F>, rcond: f64) -> AudioSampleResult<Array2<F>> {
     if rcond.is_nan() || rcond < 0.0 {
-        return invalid("rcond", "must not be negative");
+        return invalid("rcond", format!("got {rcond}; rcond must be 0 or more"));
     }
     let d = svd(a)?;
     let top = d.s.first().copied().unwrap_or(0.0);
@@ -917,7 +917,10 @@ impl NnlsConfig {
     /// [`ParameterError`] if `tol` is negative or not finite.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !self.tol.is_finite() || self.tol < 0.0 {
-            return invalid("tol", "must be finite and non-negative");
+            return invalid(
+                "tol",
+                format!("got {}; tol must be finite and 0 or more", self.tol),
+            );
         }
         Ok(())
     }

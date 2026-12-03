@@ -177,12 +177,12 @@ pub fn diagonal_filter(
     zero_mean: bool,
 ) -> AudioSampleResult<Array2<f64>> {
     if n == 0 {
-        return invalid("n", "must be positive");
+        return invalid("n", "got 0; n must be 1 or more");
     }
     crate::utils::check_derived_len("n", "a diagonal kernel", (n * n) as f64, 1e9)?;
     let angle = angle.unwrap_or_else(|| slope.atan());
     if !angle.is_finite() {
-        return invalid("angle", "must be finite");
+        return invalid("angle", format!("got {angle}; the angle must be finite"));
     }
     let w = get_window(window, n, false)?;
     let mut kernel = Array2::zeros((n, n));
@@ -424,13 +424,19 @@ pub fn path_enhance<F: AudioFloat>(
     config: &PathEnhanceConfig,
 ) -> AudioSampleResult<Array2<F>> {
     if config.n_filters == 0 {
-        return invalid("n_filters", "must be positive");
+        return invalid("n_filters", "got 0; n_filters must be 1 or more");
     }
     let min_ratio = match config.min_ratio {
         None => 1.0 / config.max_ratio,
         Some(m) => {
             if m > config.max_ratio {
-                return invalid("min_ratio", "cannot exceed max_ratio");
+                return invalid(
+                    "min_ratio",
+                    format!(
+                        "min_ratio {m} is larger than max_ratio {}; lower min_ratio",
+                        config.max_ratio
+                    ),
+                );
             }
             m
         }
@@ -726,7 +732,7 @@ pub fn subsegment<F: AudioFloat>(
     n_segments: usize,
 ) -> AudioSampleResult<Vec<usize>> {
     if n_segments == 0 {
-        return invalid("n_segments", "must be positive");
+        return invalid("n_segments", "got 0; n_segments must be 1 or more");
     }
     let n = data.ncols() as i64;
     let bounds = fix_frames(frames, Some(0), Some(n), true)?;

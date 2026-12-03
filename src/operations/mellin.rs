@@ -139,23 +139,45 @@ pub fn mellin_transform<F: AudioFloat>(
     axis: Axis,
 ) -> AudioSampleResult<ArrayD<Complex<F>>> {
     if axis.index() >= y.ndim() {
-        return invalid("axis", "is out of range");
+        return invalid(
+            "axis",
+            format!(
+                "axis {} is out of range for an array with {} axes",
+                axis.index(),
+                y.ndim()
+            ),
+        );
     }
     let n = y.len_of(axis);
     if n < 3 {
         return invalid("y", format!("{n} samples are fewer than 3"));
     }
     if !(config.t_min.is_finite() && config.t_min > 0.0) {
-        return invalid("t_min", "must be a positive number");
+        return invalid(
+            "t_min",
+            format!("got {}; t_min must be finite and above 0", config.t_min),
+        );
     }
     if !(config.over_sample.is_finite() && config.over_sample > 0.0) {
-        return invalid("over_sample", "must be positive and finite");
+        return invalid(
+            "over_sample",
+            format!(
+                "got {}; over_sample must be finite and above 0",
+                config.over_sample
+            ),
+        );
     }
     let nf = n as f64;
     let (n_fmt, log_base) = match config.n_fmt {
         None => {
             if config.over_sample < 1.0 {
-                return invalid("over_sample", "must be at least 1");
+                return invalid(
+                    "over_sample",
+                    format!(
+                        "got {}; over_sample must be at least 1 when n_fmt is not given",
+                        config.over_sample
+                    ),
+                );
             }
             let log_base = (nf - 1.0).ln() - (nf - 2.0).ln();
             let count =

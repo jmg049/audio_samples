@@ -123,10 +123,19 @@ impl MelInversionConfig {
     /// [`ParameterError`] if `power` or the sample rate is not positive and finite.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !(self.power.is_finite() && self.power > 0.0) {
-            return invalid("power", "must be positive and finite");
+            return invalid(
+                "power",
+                format!("got {}; power must be finite and above 0", self.power),
+            );
         }
         if !(self.sample_rate.is_finite() && self.sample_rate > 0.0) {
-            return invalid("sample_rate", "must be positive and finite");
+            return invalid(
+                "sample_rate",
+                format!(
+                    "got {}; the sample rate must be finite and above 0",
+                    self.sample_rate
+                ),
+            );
         }
         self.nnls.validate()
     }
@@ -328,10 +337,16 @@ impl MfccInversionConfig {
     /// finite, or DCT-I is asked for fewer than 2 bands.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !(self.lifter.is_finite() && self.lifter >= 0.0) {
-            return invalid("lifter", "must be a non-negative number");
+            return invalid(
+                "lifter",
+                format!("got {}; lifter must be finite and 0 or more", self.lifter),
+            );
         }
         if !self.reference.is_finite() {
-            return invalid("reference", "must be finite");
+            return invalid(
+                "reference",
+                format!("got {}; the reference must be finite", self.reference),
+            );
         }
         if matches!(self.dct_type, DctType::One) && self.n_mels.get() < 2 {
             return invalid("n_mels", "DCT-I needs at least 2 points");

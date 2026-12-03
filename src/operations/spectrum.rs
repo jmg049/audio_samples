@@ -1427,7 +1427,10 @@ impl DbConfig {
         }
         if let DbReference::Value(r) = self.reference {
             if !r.is_finite() {
-                return Err(param_err("reference", "reference value must be finite"));
+                return Err(param_err(
+                    "reference",
+                    format!("got {r}; the reference value must be finite"),
+                ));
             }
         }
         Ok(())

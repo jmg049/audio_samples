@@ -580,10 +580,16 @@ impl ChromaFilterbankConfig {
     /// not finite and positive, or `norm` is not a supported norm.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !self.tuning.is_finite() {
-            return Err(param_err("tuning", "tuning must be finite"));
+            return Err(param_err(
+                "tuning",
+                format!("got {}; tuning must be finite", self.tuning),
+            ));
         }
         if !self.ctroct.is_finite() {
-            return Err(param_err("ctroct", "ctroct must be finite"));
+            return Err(param_err(
+                "ctroct",
+                format!("got {}; ctroct must be finite", self.ctroct),
+            ));
         }
         if let Some(w) = self.octwidth
             && !(w.is_finite() && w > 0.0)

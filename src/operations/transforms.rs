@@ -1022,14 +1022,17 @@ where
         if self.samples_per_channel() < window_size {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "window_size",
-                "window_size must not exceed the signal length",
+                format!(
+                    "window_size {window_size} is longer than the audio ({} samples); use a shorter window",
+                    self.samples_per_channel()
+                ),
             )));
         }
         if window_size.get() < 2 {
             // A 1-point symmetric Hann window is 0/0 = NaN.
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "window_size",
-                "window_size must be at least 2",
+                format!("got {window_size}; window_size must be at least 2"),
             )));
         }
 
@@ -1700,12 +1703,10 @@ where
     let a_vec = mono_f64(a)?;
     let b_vec = mono_f64(b)?;
     // AudioSamples::new_mono rejects empty data, so this error path is unreachable for well-formed inputs.
-    let a_ne = non_empty_slice::NonEmptySlice::new(a_vec.as_slice()).ok_or_else(|| {
-        AudioSampleError::Parameter(ParameterError::invalid_value("self", "empty signal"))
-    })?;
-    let b_ne = non_empty_slice::NonEmptySlice::new(b_vec.as_slice()).ok_or_else(|| {
-        AudioSampleError::Parameter(ParameterError::invalid_value("other", "empty signal"))
-    })?;
+    let a_ne = non_empty_slice::NonEmptySlice::new(a_vec.as_slice())
+        .ok_or_else(|| AudioSampleError::empty_data("convolve/deconvolve (self)"))?;
+    let b_ne = non_empty_slice::NonEmptySlice::new(b_vec.as_slice())
+        .ok_or_else(|| AudioSampleError::empty_data("convolve/deconvolve (other)"))?;
     Ok(op(a_ne, b_ne)?.into_vec())
 }
 
@@ -1715,9 +1716,8 @@ fn from_f64_mono<T: StandardSample>(
     sample_rate: std::num::NonZeroU32,
 ) -> AudioSampleResult<AudioSamples<'static, T>> {
     use non_empty_slice::NonEmptyVec;
-    let ne_vec = NonEmptyVec::new(data).map_err(|_| {
-        AudioSampleError::Parameter(ParameterError::invalid_value("data", "empty result"))
-    })?;
+    let ne_vec = NonEmptyVec::new(data)
+        .map_err(|_| AudioSampleError::empty_data("convolve/deconvolve result"))?;
     Ok(AudioSamples::<T>::from_mono_vec::<f64>(ne_vec, sample_rate))
 }
 

@@ -218,12 +218,7 @@ pub fn pick_peaks(
     onset_strength: &NonEmptySlice<f64>,
     config: &PeakPickingConfig,
 ) -> AudioSampleResult<Vec<usize>> {
-    config.validate().map_err(|e| {
-        AudioSampleError::Parameter(ParameterError::invalid_value(
-            "peak_picking_config",
-            format!("Invalid peak picking config: {e}"),
-        ))
-    })?;
+    config.validate()?;
     // Adapt configuration for short signals
     let mut adjusted_config = *config;
     let signal_len = onset_strength.len().get();
@@ -327,9 +322,12 @@ pub fn apply_pre_emphasis(
     coeff: f64,
 ) -> AudioSampleResult<NonEmptyVec<f64>> {
     if !(0.0..=1.0).contains(&coeff) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "pre_emphasis_coefficient",
-            "Pre-emphasis coefficient must be between 0.0 and 1.0",
+        return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+            "coeff",
+            coeff,
+            0.0,
+            1.0,
+            "0 turns pre-emphasis off; 0.97 is a common value",
         )));
     }
 
@@ -391,7 +389,10 @@ pub fn apply_median_filter(
     if filter_length.get().is_multiple_of(2) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "filter_length",
-            "Median filter length must be odd and greater than 0",
+            format!(
+                "got {filter_length}; the median filter length must be odd, such as {}",
+                filter_length.get() + 1
+            ),
         )));
     }
 

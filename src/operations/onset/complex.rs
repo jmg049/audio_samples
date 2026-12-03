@@ -90,7 +90,7 @@ pub fn cqt_frames(
     if !(sample_rate.is_finite() && sample_rate > 0.0) {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "sample_rate",
-            "Sample rate must be finite and positive",
+            format!("got {sample_rate}; the sample rate must be finite and above 0"),
         )));
     }
     let n = window_size.get();

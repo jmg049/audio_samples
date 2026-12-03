@@ -49,7 +49,7 @@ use crate::operations::traits::AudioPitchAnalysis;
 use crate::operations::types::PitchDetectionMethod;
 use crate::{
     AudioSampleError, AudioSampleResult, AudioSamples, AudioTypeConversion, ChannelRequirement,
-    LayoutError, ParameterError, StandardSample,
+    LayoutError, ParameterError, ProcessingError, StandardSample,
 };
 
 use non_empty_slice::NonEmptySlice;
@@ -335,16 +335,21 @@ where
         }
 
         if !(0.0..=1.0).contains(&threshold) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "threshold",
-                "Threshold must be between 0.0 and 1.0",
+                threshold,
+                0.0,
+                1.0,
+                "the YIN threshold is a fraction; 0.1 to 0.2 is typical",
             )));
         }
 
         if min_frequency <= 0.0 || max_frequency <= min_frequency {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "frequency_range",
-                "Invalid frequency range",
+                "min_frequency/max_frequency",
+                format!(
+                    "got {min_frequency} Hz to {max_frequency} Hz; the range must satisfy 0 < min_frequency < max_frequency"
+                ),
             )));
         }
 
@@ -425,8 +430,10 @@ where
 
         if min_frequency <= 1.0 || max_frequency <= min_frequency {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "frequency_range",
-                format!("Invalid frequency range {min_frequency} - {max_frequency}"),
+                "min_frequency/max_frequency",
+                format!(
+                    "got {min_frequency} Hz to {max_frequency} Hz; the range must satisfy 1 < min_frequency < max_frequency"
+                ),
             )));
         }
 
@@ -487,9 +494,11 @@ where
     /// # Errors
     ///
     /// Returns [crate::AudioSampleError::Layout] for multi-channel audio.
-    /// Returns [crate::AudioSampleError::Parameter] if `window_size > signal length`,
-    /// `hop_size >= window_size`, the threshold or frequency range is invalid, or
-    /// `method` is [`PitchDetectionMethod::Cepstrum`] (not implemented).
+    /// Returns [crate::AudioSampleError::Parameter] if `hop_size >= window_size`
+    /// or the threshold or frequency range is invalid.
+    /// Returns [crate::AudioSampleError::Processing] if `window_size > signal length`.
+    /// Returns [crate::AudioSampleError::Unsupported] if `method` is
+    /// [`PitchDetectionMethod::Cepstrum`] (not implemented).
     ///
     /// # Example
     ///
@@ -538,16 +547,23 @@ where
 
         if window_size.get() <= hop_size.get() {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "window_hop_size",
-                "Window size must be greater than hop size",
+                "hop_size",
+                format!(
+                    "hop_size {hop_size} is not smaller than window_size {window_size}; use a hop shorter than the window"
+                ),
             )));
         }
 
         if self.len() < window_size {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "window_size",
-                "Window size cannot be larger than the total number of samples",
-            )));
+            return Err(AudioSampleError::Processing(
+                ProcessingError::insufficient_data(
+                    "track_pitch",
+                    format!(
+                        "the audio has {} samples, fewer than window_size {window_size}; use a shorter window",
+                        self.len()
+                    ),
+                ),
+            ));
         }
 
         // Unsupported methods are rejected once, before the analysis loop.
@@ -557,10 +573,12 @@ where
                 | PitchDetectionMethod::Autocorrelation
                 | PitchDetectionMethod::HarmonicProduct
         ) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "method",
-                format!("Pitch detection method {method:?} is not supported by track_pitch"),
-            )));
+            return Err(AudioSampleError::unsupported(
+                "track_pitch",
+                format!(
+                    "method {method:?} is not supported; use Yin, Autocorrelation or HarmonicProduct"
+                ),
+            ));
         }
 
         // Validate the per-frame detector parameters once, up front. They are
@@ -570,15 +588,20 @@ where
         match method {
             PitchDetectionMethod::Yin => {
                 if !(0.0..=1.0).contains(&threshold) {
-                    return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+                    return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                         "threshold",
-                        "Threshold must be between 0.0 and 1.0",
+                        threshold,
+                        0.0,
+                        1.0,
+                        "the YIN threshold is a fraction; 0.1 to 0.2 is typical",
                     )));
                 }
                 if min_frequency <= 0.0 || max_frequency <= min_frequency {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                        "frequency_range",
-                        "Invalid frequency range",
+                        "min_frequency/max_frequency",
+                        format!(
+                            "got {min_frequency} Hz to {max_frequency} Hz; the range must satisfy 0 < min_frequency < max_frequency"
+                        ),
                     )));
                 }
             }
@@ -586,8 +609,10 @@ where
                 if (min_frequency <= 1.0 || max_frequency <= min_frequency) =>
             {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "frequency_range",
-                    format!("Invalid frequency range {min_frequency} - {max_frequency}"),
+                    "min_frequency/max_frequency",
+                    format!(
+                        "got {min_frequency} Hz to {max_frequency} Hz; the range must satisfy 1 < min_frequency < max_frequency"
+                    ),
                 )));
             }
             // Unsupported methods are rejected before this point.
@@ -740,8 +765,8 @@ where
 
         if fundamental_freq <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "harmonics_config",
-                "Invalid fundamental frequency",
+                "fundamental_freq",
+                format!("got {fundamental_freq} Hz; the fundamental frequency must be above 0"),
             )));
         }
         let sample_rate = self.sample_rate_hz();
@@ -856,15 +881,18 @@ where
 
         if fundamental_freq <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "harmonics_config",
-                "Invalid fundamental frequency",
+                "fundamental_freq",
+                format!("got {fundamental_freq} Hz; the fundamental frequency must be above 0"),
             )));
         }
 
         if !(0.0..=1.0).contains(&tolerance) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "tolerance",
-                "Tolerance must be between 0.0 and 1.0",
+                tolerance,
+                0.0,
+                1.0,
+                "the tolerance is the search width around each harmonic, as a fraction",
             )));
         }
 

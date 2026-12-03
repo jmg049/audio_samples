@@ -292,8 +292,12 @@ impl HpssConfig {
         // Validate window size
         if !self.stft_params.n_fft().is_power_of_two() {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "win_size",
-                "Window size must be a positive power of 2",
+                "n_fft",
+                format!(
+                    "got {}; the FFT size must be a power of 2, such as {}",
+                    self.stft_params.n_fft(),
+                    self.stft_params.n_fft().get().next_power_of_two()
+                ),
             )));
         }
 
@@ -301,7 +305,11 @@ impl HpssConfig {
         if self.stft_params.hop_size() > self.stft_params.n_fft() {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "hop_size",
-                "Hop size must be positive and not larger than window size",
+                format!(
+                    "hop_size {} is larger than n_fft {}; use a hop no larger than the FFT size",
+                    self.stft_params.hop_size(),
+                    self.stft_params.n_fft()
+                ),
             )));
         }
 
@@ -309,37 +317,46 @@ impl HpssConfig {
         if self.median_filter_harmonic == 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "median_filter_harmonic",
-                "Harmonic median filter size must be greater than 0",
+                "got 0; the harmonic median filter size must be 1 or more",
             )));
         }
 
         if self.median_filter_percussive == 0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "median_filter_percussive",
-                "Percussive median filter size must be greater than 0",
+                "got 0; the percussive median filter size must be 1 or more",
             )));
         }
 
         // Validate mask softness
         if self.mask_softness < 0.0 || self.mask_softness > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "mask_softness",
-                "Mask softness must be between 0.0 and 1.0",
+                self.mask_softness,
+                0.0,
+                1.0,
+                "0 gives a hard mask and 1 the softest mask",
             )));
         }
 
         // Check reasonable parameter ranges
         if self.stft_params.n_fft() > crate::nzu!(163_840) {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "win_size",
-                "Window size should not exceed 163840 samples for practical processing",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "n_fft",
+                self.stft_params.n_fft(),
+                1,
+                163_840,
+                "larger FFT sizes are not supported",
             )));
         }
 
         if self.median_filter_harmonic > 101 || self.median_filter_percussive > 101 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "median_filter_size",
-                "Median filter sizes should not exceed 101 for practical processing",
+                "median_filter_harmonic/median_filter_percussive",
+                format!(
+                    "got {} and {}; median filter sizes must not exceed 101",
+                    self.median_filter_harmonic, self.median_filter_percussive
+                ),
             )));
         }
 
@@ -347,9 +364,10 @@ impl HpssConfig {
         let freq_resolution = self.freq_resolution(sample_rate);
         if freq_resolution > 50.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "win_size",
+                "n_fft",
                 format!(
-                    "Window too small, frequency resolution ({freq_resolution:.1} Hz) is too low"
+                    "the FFT size {} gives {freq_resolution:.1} Hz per bin, coarser than the 50 Hz limit; use a larger n_fft",
+                    self.stft_params.n_fft()
                 ),
             )));
         }

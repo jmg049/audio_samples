@@ -253,12 +253,10 @@ where
 
     let x: Vec<f64> = input.iter().map(|&s| -> f64 { s.convert_to() }).collect();
 
-    let x_ne = NonEmptySlice::new(x.as_slice()).ok_or_else(|| {
-        AudioSampleError::Parameter(ParameterError::invalid_value("audio", "empty signal"))
-    })?;
-    let h_ne = NonEmptySlice::new(coeffs).ok_or_else(|| {
-        AudioSampleError::Parameter(ParameterError::invalid_value("filter", "empty filter"))
-    })?;
+    let x_ne = NonEmptySlice::new(x.as_slice())
+        .ok_or_else(|| AudioSampleError::empty_data("apply_filter (audio)"))?;
+    let h_ne = NonEmptySlice::new(coeffs)
+        .ok_or_else(|| AudioSampleError::empty_data("apply_filter (filter coefficients)"))?;
 
     // Full linear convolution, length x.len() + coeffs.len() - 1.
     let full = spectrograms::fft_convolve(x_ne, h_ne)?.into_vec();
@@ -528,10 +526,11 @@ where
                 // statistic of the sorted values; mean of the two central ones
                 // for an even count) to center around zero.
                 let mono = self.as_mono().ok_or_else(|| {
-                    AudioSampleError::Parameter(ParameterError::InvalidValue {
-                        parameter: "self".to_string(),
-                        reason: "Self is not mono".to_string(),
-                    })
+                    AudioSampleError::Layout(crate::LayoutError::channel_count_unsupported(
+                        "normalize (Median)",
+                        crate::ChannelRequirement::Mono,
+                        self.num_channels().get(),
+                    ))
                 })?;
                 let mut sorted: Vec<f64> = mono.iter().map(|&x| -> f64 { x.cast_into() }).collect();
                 sorted.sort_unstable_by(f64::total_cmp);

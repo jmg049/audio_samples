@@ -868,8 +868,11 @@ impl SpectralFluxConfig {
         self.peak_picking.validate()?;
         if self.log_compression < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Log compression factor must be non-negative",
+                "log_compression",
+                format!(
+                    "got {}; the log compression factor must be 0 or more",
+                    self.log_compression
+                ),
             )));
         }
 
@@ -1151,31 +1154,40 @@ impl ComplexOnsetConfig {
         self.peak_picking.validate()?;
 
         if self.magnitude_weight < 0.0 || self.magnitude_weight > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Magnitude weight must be between 0.0 and 1.0",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "magnitude_weight",
+                self.magnitude_weight,
+                0.0,
+                1.0,
+                "the weight is a fraction",
             )));
         }
 
         if self.phase_weight < 0.0 || self.phase_weight > 1.0 {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Phase weight must be between 0.0 and 1.0",
+            return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
+                "phase_weight",
+                self.phase_weight,
+                0.0,
+                1.0,
+                "the weight is a fraction",
             )));
         }
 
         // Both weights cannot be zero
         if self.magnitude_weight == 0.0 && self.phase_weight == 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "At least one of magnitude or phase weight must be greater than 0",
+                "magnitude_weight/phase_weight",
+                "both weights are 0; set at least one of them above 0",
             )));
         }
 
         if self.log_compression < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "parameter",
-                "Log compression factor must be non-negative",
+                "log_compression",
+                format!(
+                    "got {}; the log compression factor must be 0 or more",
+                    self.log_compression
+                ),
             )));
         }
 

@@ -72,6 +72,19 @@ All notable changes to this project are documented here.
     with both shapes, and `align_signals` returns `LayoutError::ChannelCountUnsupported`
     (both were `ParameterError::InvalidValue`). Comparing mono with one-channel
     multi-channel audio returns `LayoutError::IncompatibleFormat`.
+  - `pan` and `balance` on audio that is not stereo, `cross_correlation` on signals with
+    different channel counts, and `Median` normalisation of multi-channel audio return
+    `LayoutError::ChannelCountUnsupported` (was `ParameterError::InvalidValue`).
+  - `track_pitch` returns `AudioSampleError::Unsupported` for a method it does not
+    implement, and `ProcessingError::InsufficientData` when the audio is shorter than
+    the window (both were `ParameterError::InvalidValue`).
+  - `deinterleave` returns `AudioSampleError::EmptyData` for an empty buffer and
+    `AudioSampleError::InvalidNumberOfSamples` when the length does not divide by the
+    channel count.
+  - `pick_peaks` returns the configuration's own validation error instead of wrapping
+    it in `ParameterError::InvalidValue`.
+  - IIR filter design reports a numerically degenerate specification as
+    `ProcessingError::AlgorithmFailure`.
 
 ### Fixed
 

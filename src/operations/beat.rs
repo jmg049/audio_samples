@@ -475,7 +475,7 @@ pub fn track_beats_core(
     if tempo_bpm <= 0.0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "tempo_bpm",
-            tempo_bpm,
+            format!("got {tempo_bpm}; the tempo must be above 0 BPM"),
         )));
     }
 
@@ -491,7 +491,9 @@ pub fn track_beats_core(
     if ibi_frames <= 0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "tempo_bpm",
-            "Inter-beat interval too small",
+            format!(
+                "a tempo of {tempo_bpm} BPM puts beats less than one frame apart ({hop_time} s per frame); lower the tempo or the hop size"
+            ),
         )));
     }
 

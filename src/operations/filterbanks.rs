@@ -185,9 +185,12 @@ pub fn get_window(window: &Window, n: usize, periodic: bool) -> AudioSampleResul
 /// Checks the parameters of a window (lengths are checked by the callers).
 fn validate_window(window: &Window) -> AudioSampleResult<()> {
     match window {
-        Window::Kaiser { beta } if !beta.is_finite() => Err(AudioSampleError::Parameter(
-            ParameterError::invalid_value("beta", "Kaiser beta must be finite"),
-        )),
+        Window::Kaiser { beta } if !beta.is_finite() => {
+            Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+                "beta",
+                format!("got {beta}; the Kaiser beta must be finite"),
+            )))
+        }
         Window::Gaussian { std } if !(std.is_finite() && *std > 0.0) => {
             Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "std",
@@ -464,7 +467,7 @@ pub fn window_sumsquare_as<F: AudioFloat>(
     if n_frames == 0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "n_frames",
-            "must be at least 1",
+            "got 0; n_frames must be 1 or more",
         )));
     }
     check_derived_len(
@@ -789,7 +792,7 @@ impl MelFilterbankConfig {
             if p.is_nan() || (p.is_finite() && p < 0.0) {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                     "norm",
-                    "Lp norm exponent must be > 0, 0, +inf or -inf",
+                    format!("got Lp({p}); the norm exponent must be 0, above 0, +inf or -inf"),
                 )));
             }
         }

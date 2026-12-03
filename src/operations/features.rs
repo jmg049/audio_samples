@@ -418,7 +418,10 @@ impl SpectralBandwidthConfig {
     /// invalid.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if !(self.p.is_finite() && self.p != 0.0) {
-            return Err(param_err("p", "p must be finite and non-zero"));
+            return Err(param_err(
+                "p",
+                format!("got {}; p must be finite and not 0", self.p),
+            ));
         }
         self.stft.validate()
     }
@@ -1122,7 +1125,10 @@ pub fn spectral_bandwidth_from_spectrogram<F: AudioFloat>(
     config: &SpectralBandwidthConfig,
 ) -> AudioSampleResult<Array3<F>> {
     if !(config.p.is_finite() && config.p != 0.0) {
-        return Err(param_err("p", "p must be finite and non-zero"));
+        return Err(param_err(
+            "p",
+            format!("got {}; p must be finite and not 0", config.p),
+        ));
     }
     check_spectrogram("spectral_bandwidth", &s)?;
     let (n_ch, n_bins, n_frames) = s.dim();
@@ -1238,7 +1244,10 @@ pub fn spectral_bandwidth_from_spectrogram_with_freqs<F: AudioFloat>(
     config: &SpectralBandwidthConfig,
 ) -> AudioSampleResult<Array3<F>> {
     if !(config.p.is_finite() && config.p != 0.0) {
-        return Err(param_err("p", "p must be finite and non-zero"));
+        return Err(param_err(
+            "p",
+            format!("got {}; p must be finite and not 0", config.p),
+        ));
     }
     check_spectrogram("spectral_bandwidth", &s)?;
     let (n_ch, n_bins, n_frames) = s.dim();

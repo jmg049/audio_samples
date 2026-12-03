@@ -1707,10 +1707,16 @@ pub fn vqt_with_intervals<T: StandardSample>(
     ratios: &[f64],
 ) -> AudioSampleResult<Array3<Complex<T::Float>>> {
     let Some(bins_per_octave) = NonZeroUsize::new(ratios.len()) else {
-        return Err(param_err("ratios", "must not be empty"));
+        return Err(param_err(
+            "ratios",
+            "got an empty list; give at least one frequency ratio",
+        ));
     };
     if ratios.iter().any(|r| !r.is_finite() || *r <= 0.0) {
-        return Err(param_err("ratios", "must be finite and positive"));
+        return Err(param_err(
+            "ratios",
+            format!("got {ratios:?}; every ratio must be a finite number above 0"),
+        ));
     }
     let mut cfg = config.cqt.clone();
     cfg.bins_per_octave = bins_per_octave;
@@ -1959,7 +1965,12 @@ fn icqt_rows<F: AudioFloat>(
             }
         }
         let stft_cfg = StftConfig::new()
-            .with_n_fft(NonZeroUsize::new(n_fft).ok_or_else(|| param_err("n_fft", "zero"))?)
+            .with_n_fft(NonZeroUsize::new(n_fft).ok_or_else(|| {
+                param_err(
+                    "n_fft",
+                    "got 0; the FFT size for this octave must be at least 1",
+                )
+            })?)
             .with_hop_length(NonZeroUsize::new(my_hop))
             .with_window(Window::Rectangular);
         let y_oct = istft(d.view(), &stft_cfg, None)?;

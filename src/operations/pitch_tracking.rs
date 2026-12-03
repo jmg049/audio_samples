@@ -237,7 +237,13 @@ impl YinConfig {
         check_yin_params(sample_rate, self.fmin, self.fmax, self.frame_length)?;
         self.effective_hop_length()?;
         if !self.trough_threshold.is_finite() {
-            return Err(param_err("trough_threshold", "must be finite"));
+            return Err(param_err(
+                "trough_threshold",
+                format!(
+                    "got {}; trough_threshold must be finite",
+                    self.trough_threshold
+                ),
+            ));
         }
         Ok(())
     }
@@ -528,7 +534,13 @@ impl PyinConfig {
             ));
         }
         if !(self.boltzmann_parameter.is_finite() && self.boltzmann_parameter > 0.0) {
-            return Err(param_err("boltzmann_parameter", "must be finite and > 0"));
+            return Err(param_err(
+                "boltzmann_parameter",
+                format!(
+                    "got {}; boltzmann_parameter must be finite and above 0",
+                    self.boltzmann_parameter
+                ),
+            ));
         }
         if !(self.resolution > 0.0 && self.resolution < 1.0) {
             return Err(ParameterError::out_of_range(
@@ -551,7 +563,13 @@ impl PyinConfig {
             crate::utils::MAX_TABLE_ELEMENTS,
         )?;
         if !(self.max_transition_rate.is_finite() && self.max_transition_rate > 0.0) {
-            return Err(param_err("max_transition_rate", "must be finite and > 0"));
+            return Err(param_err(
+                "max_transition_rate",
+                format!(
+                    "got {}; max_transition_rate must be finite and above 0",
+                    self.max_transition_rate
+                ),
+            ));
         }
         for (name, p) in [
             ("switch_prob", self.switch_prob),
@@ -641,7 +659,10 @@ fn check_yin_params(
     frame_length: NonZeroUsize,
 ) -> AudioSampleResult<()> {
     if !(sr.is_finite() && sr > 0.0) {
-        return Err(param_err("sample_rate", "must be finite and > 0"));
+        return Err(param_err(
+            "sample_rate",
+            format!("got {sr}; the sample rate must be finite and above 0"),
+        ));
     }
     if !(fmin.is_finite() && fmax.is_finite()) {
         return Err(param_err("fmin", "fmin and fmax must be finite"));
@@ -663,7 +684,10 @@ fn check_yin_params(
         ));
     }
     if fmin <= 0.0 {
-        return Err(param_err("fmin", "must be strictly positive"));
+        return Err(param_err(
+            "fmin",
+            format!("got {fmin} Hz; fmin must be above 0"),
+        ));
     }
     let fl = frame_length.get();
     if sr / fmin >= fl as f64 - 1.0 {

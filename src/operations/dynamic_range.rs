@@ -734,8 +734,12 @@ where
     if let Some((ext, _)) = external {
         if ext.samples_per_channel() != main.samples_per_channel() {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "signal_lengths",
-                "Main signal and sidechain signal must have the same length",
+                "sidechain_signal",
+                format!(
+                    "the side-chain signal has {} samples, but the main signal has {}; pad or trim it to the same length",
+                    ext.samples_per_channel(),
+                    main.samples_per_channel()
+                ),
             )));
         }
         if matches!(ext, AudioData::Multi(_)) && ext.num_channels() != main.num_channels() {

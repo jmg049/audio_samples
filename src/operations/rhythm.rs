@@ -1002,13 +1002,16 @@ impl PeakPickConfig {
     /// not finite.
     pub fn validate(&self) -> AudioSampleResult<()> {
         if self.post_max == 0 {
-            return Err(param_err("post_max", "post_max must be positive"));
+            return Err(param_err("post_max", "got 0; post_max must be 1 or more"));
         }
         if self.post_avg == 0 {
-            return Err(param_err("post_avg", "post_avg must be positive"));
+            return Err(param_err("post_avg", "got 0; post_avg must be 1 or more"));
         }
         if !(self.delta.is_finite() && self.delta >= 0.0) {
-            return Err(param_err("delta", "delta must be finite and non-negative"));
+            return Err(param_err(
+                "delta",
+                format!("got {}; delta must be finite and 0 or more", self.delta),
+            ));
         }
         Ok(())
     }
@@ -3460,7 +3463,10 @@ pub fn hybrid_tempogram_from_envelope<F: AudioFloat>(
     require_positive("sample_rate", sample_rate)?;
     let win = config.win_length;
     if win.get() < 3 {
-        return Err(param_err("win_length", "win_length must be at least 3"));
+        return Err(param_err(
+            "win_length",
+            format!("got {win}; win_length must be at least 3"),
+        ));
     }
     let ft = fourier_tempogram_from_envelope(
         envelope,

@@ -18,7 +18,7 @@ use std::f64::consts::PI;
 use num_complex::Complex;
 
 use crate::operations::types::{BesselNorm, FilterResponse, IirFilterDesign, IirFilterType};
-use crate::{AudioSampleError, AudioSampleResult, ParameterError};
+use crate::{AudioSampleError, AudioSampleResult, ParameterError, ProcessingError};
 
 type C64 = Complex<f64>;
 
@@ -567,7 +567,9 @@ pub(crate) fn ellipap(n: usize, rp: f64, rs: f64) -> AudioSampleResult<Zpk> {
     if ck1_sq == 0.0 {
         return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
             "stopband_attenuation",
-            "cannot design an elliptic filter with the given passband ripple and stopband attenuation",
+            format!(
+                "cannot design an elliptic filter with passband ripple {rp} dB and stopband attenuation {rs} dB; raise the stopband attenuation or lower the ripple"
+            ),
         )));
     }
     let k1 = ellipk(ck1_sq);
@@ -727,10 +729,12 @@ fn cplxreal(roots: &[C64]) -> AudioSampleResult<(Vec<C64>, Vec<f64>)> {
     let mut zp: Vec<C64> = zc_all.iter().copied().filter(|r| r.im > 0.0).collect();
     let mut zn: Vec<C64> = zc_all.iter().copied().filter(|r| r.im < 0.0).collect();
     if zp.len() != zn.len() {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "filter_design",
-            "internal error: complex root without a matching conjugate",
-        )));
+        return Err(AudioSampleError::Processing(
+            ProcessingError::algorithm_failure(
+                "filter design",
+                "a complex root has no matching conjugate; the filter specification is numerically degenerate",
+            ),
+        ));
     }
     // Runs of (approximately) equal real part are sorted by |imag|.
     let mut start = 0;
@@ -747,10 +751,12 @@ fn cplxreal(roots: &[C64]) -> AudioSampleResult<(Vec<C64>, Vec<f64>)> {
     }
     for (p, n) in zp.iter().zip(zn.iter()) {
         if (p - n.conj()).norm() > tol * n.norm() {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "filter_design",
-                "internal error: complex root without a matching conjugate",
-            )));
+            return Err(AudioSampleError::Processing(
+                ProcessingError::algorithm_failure(
+                    "filter design",
+                    "a complex root has no matching conjugate; the filter specification is numerically degenerate",
+                ),
+            ));
         }
     }
     let zc = zp
@@ -957,7 +963,9 @@ pub(crate) fn iirfilter_sos(
         _ => {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "response",
-                "critical frequencies do not match the response type",
+                format!(
+                    "{response:?} does not fit the critical frequencies {wn:?}; low-pass and high-pass take one frequency, band-pass and band-stop take two"
+                ),
             )));
         }
     };

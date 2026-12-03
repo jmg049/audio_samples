@@ -3371,9 +3371,11 @@ where
     /// # Errors
     ///
     /// Returns [crate::AudioSampleError::Layout] for multi-channel audio.
-    /// Returns [crate::AudioSampleError::Parameter] if `window_size > signal length`,
-    /// `hop_size >= window_size`, the threshold or frequency range is invalid, or
-    /// `method` is [`PitchDetectionMethod::Cepstrum`] (not implemented).
+    /// Returns [crate::AudioSampleError::Parameter] if `hop_size >= window_size`
+    /// or the threshold or frequency range is invalid.
+    /// Returns [crate::AudioSampleError::Processing] if `window_size > signal length`.
+    /// Returns [crate::AudioSampleError::Unsupported] if `method` is
+    /// [`PitchDetectionMethod::Cepstrum`] (not implemented).
     ///
     /// # Example
     ///
@@ -6007,7 +6009,7 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     ///
     /// # Examples
@@ -6036,7 +6038,7 @@ where
     /// The panned audio samples.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     #[inline]
     fn pan(&self, pan_value: f64) -> AudioSampleResult<Self>
@@ -6070,7 +6072,7 @@ where
     /// `Ok(())` on success.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     ///
     /// # Examples
@@ -6099,7 +6101,7 @@ where
     /// The balance-adjusted audio samples.
     ///
     /// # Errors
-    /// - [crate::AudioSampleError::Parameter] - if the audio is mono or
+    /// - [crate::AudioSampleError::Layout] - if the audio is mono or
     ///   has a channel count other than 2.
     #[inline]
     fn balance(&self, balance: f64) -> AudioSampleResult<Self>

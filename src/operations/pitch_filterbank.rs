@@ -164,11 +164,17 @@ impl MultirateFilterConfig {
             ("stopband_attenuation", self.stopband_attenuation),
         ] {
             if !(v.is_finite() && v > 0.0) {
-                return invalid(name, "must be positive and finite");
+                return invalid(name, format!("got {v}; {name} must be finite and above 0"));
             }
         }
         if self.stopband_attenuation <= self.passband_ripple {
-            return invalid("stopband_attenuation", "must exceed the ripple");
+            return invalid(
+                "stopband_attenuation",
+                format!(
+                    "stopband attenuation {} dB is not above passband ripple {} dB; raise the attenuation",
+                    self.stopband_attenuation, self.passband_ripple
+                ),
+            );
         }
         Ok(())
     }
