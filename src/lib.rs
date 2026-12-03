@@ -918,7 +918,7 @@ pub use crate::operations::types::{
 pub use crate::operations::traits::AudioIirFiltering;
 
 #[cfg(feature = "iir-filtering")]
-pub use crate::operations::iir_filtering::{IirFilter, SosFilter};
+pub use crate::operations::iir_filtering::{IirFilter, MultiChannelSosFilter, SosFilter};
 
 #[cfg(feature = "parametric-eq")]
 pub use crate::operations::traits::AudioParametricEq;

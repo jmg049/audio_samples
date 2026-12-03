@@ -2,7 +2,9 @@
 //! in low-pass, high-pass, band-pass and band-stop form, applied causally or with
 //! zero phase (`filtfilt`), as the methods of [`AudioIirFiltering`]. For
 //! block-by-block processing with state carried between blocks, design once into
-//! a [`SosFilter`]; [`IirFilter`] runs arbitrary `(b, a)` coefficients.
+//! a [`SosFilter`]; [`IirFilter`] runs arbitrary `(b, a)` coefficients. To
+//! filter [`AudioSamples`] chunk by chunk, with state carried for every channel,
+//! use a [`MultiChannelSosFilter`].
 //!
 //! ```
 //! use audio_samples::{AudioIirFiltering, nzu, sample_rate, sine_wave};
@@ -62,7 +64,7 @@
 //!
 //! [`IirFilterDesign`]: crate::operations::types::IirFilterDesign
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use crate::operations::iir_design::{self, Sos};
 use crate::operations::traits::AudioIirFiltering;
@@ -70,7 +72,9 @@ use crate::operations::types::{FilterResponse, IirFilterDesign};
 
 use crate::repr::AudioData;
 use crate::traits::StandardSample;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ConvertTo, ParameterError};
+use crate::{
+    AudioSampleError, AudioSampleResult, AudioSamples, ConvertTo, LayoutError, ParameterError,
+};
 
 use ndarray::Axis;
 use num_complex::Complex;
@@ -649,6 +653,27 @@ fn filter_df1(sections: &mut [IirFilter], signal: &mut [f64]) {
     }
 }
 
+/// Check rows of `[b0, b1, b2, a0, a1, a2]`: at least one row, every
+/// coefficient finite, every `a0` non-zero.
+fn check_sos_rows(sos: &[[f64; 6]]) -> AudioSampleResult<()> {
+    if sos.is_empty() {
+        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            "sos",
+            "at least one second-order section is required",
+        )));
+    }
+    if sos
+        .iter()
+        .any(|row| row.iter().any(|v| !v.is_finite()) || row[3] == 0.0)
+    {
+        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+            "sos",
+            "coefficients must be finite and a0 must be non-zero",
+        )));
+    }
+    Ok(())
+}
+
 /// A second-order sections (SOS) cascade filter.
 ///
 /// Represents an IIR filter as a cascade of second-order (biquad) sections.
@@ -741,20 +766,9 @@ impl SosFilter {
     /// assert_eq!(sos.sections.len(), 1);
     /// ```
     pub fn from_sos_coefficients(sos: &[[f64; 6]]) -> AudioSampleResult<Self> {
-        if sos.is_empty() {
-            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                "sos",
-                "at least one second-order section is required",
-            )));
-        }
+        check_sos_rows(sos)?;
         let mut sections = Vec::with_capacity(sos.len());
         for row in sos {
-            if row.iter().any(|v| !v.is_finite()) || row[3] == 0.0 {
-                return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-                    "sos",
-                    "coefficients must be finite and a0 must be non-zero",
-                )));
-            }
             let a0 = row[3];
             sections.push(IirFilter::new(
                 vec![row[0] / a0, row[1] / a0, row[2] / a0],
@@ -1251,6 +1265,219 @@ pub(crate) fn apply_sos_to_audio<T: StandardSample>(audio: &mut AudioSamples<'_,
                 }
             }
         }
+    }
+}
+
+/// An IIR filter for audio that arrives in chunks, with its own state for each
+/// channel.
+///
+/// Filtering each chunk with [`AudioIirFiltering::apply_iir_filter_in_place`]
+/// starts from silence every time, which clicks at every chunk boundary. A
+/// `MultiChannelSosFilter` remembers where each channel left off, so filtering
+/// a signal chunk by chunk gives the same samples, bit for bit, as filtering
+/// the whole signal at once with
+/// [`apply_iir_filter`](AudioIirFiltering::apply_iir_filter).
+///
+/// Chunks may have any length, but every chunk must have the channel count the
+/// filter was made for. Each chunk is filtered in place in its own sample type,
+/// with no heap allocation. As elsewhere in this module, samples are filtered
+/// in `f64`; integer samples are converted to full scale and back, and clamped.
+///
+/// The filter does not know the sample rate of the audio. Design it for the
+/// rate of the chunks you pass in.
+///
+/// # Examples
+/// ```
+/// use audio_samples::{AudioIirFiltering, MultiChannelSosFilter, channels, nzu, sample_rate};
+/// use audio_samples::AudioSamples;
+/// use audio_samples::operations::types::IirFilterDesign;
+/// use ndarray::Array2;
+///
+/// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+/// let mut filter = MultiChannelSosFilter::from_design(&design, 44100.0, channels!(2)).unwrap();
+///
+/// // A stereo step, one second long, filtered in chunks of 512 frames.
+/// let whole = AudioSamples::new_multi_channel(Array2::<f32>::ones((2, 44100)), sample_rate!(44100))
+///     .unwrap();
+/// let mut chunks = Vec::new();
+/// for start in (0..44100).step_by(512) {
+///     let end = (start + 512).min(44100);
+///     let mut chunk = whole.slice_samples(start..end).unwrap().into_owned();
+///     filter.process_in_place(&mut chunk).unwrap();
+///     chunks.push(chunk);
+/// }
+///
+/// // The chunks match filtering the whole signal at once.
+/// let reference = whole.apply_iir_filter(&design).unwrap();
+/// let tail = reference.slice_samples(44032..44100).unwrap();
+/// assert_eq!(chunks.last().unwrap().to_interleaved_vec(), tail.to_interleaved_vec());
+///
+/// // A chunk with another channel count is an error.
+/// let mut mono = AudioSamples::new_mono(ndarray::Array1::<f32>::ones(64), sample_rate!(44100))
+///     .unwrap();
+/// assert!(filter.process_in_place(&mut mono).is_err());
+///
+/// // Start again from silence, for example at the start of a new stream.
+/// filter.reset();
+/// ```
+#[derive(Debug, Clone)]
+pub struct MultiChannelSosFilter {
+    /// The sections with zero state, copied into `state` on reset.
+    sections: Vec<Biquad>,
+    /// One copy of `sections` per channel, holding that channel's state:
+    /// channel `c` is `state[c * sections.len()..(c + 1) * sections.len()]`.
+    state: Vec<Biquad>,
+    channels: NonZeroU32,
+}
+
+impl MultiChannelSosFilter {
+    /// Build a filter for `channels` channels from second-order-section
+    /// coefficients, each row `[b0, b1, b2, a0, a1, a2]` as in
+    /// [`SosFilter::from_sos_coefficients`]. Every channel starts from silence.
+    ///
+    /// # Errors
+    /// - [crate::AudioSampleError::Parameter] - if `sos` is empty, any
+    ///   coefficient is not finite, or any `a0` is zero.
+    ///
+    /// # Examples
+    /// ```
+    /// use audio_samples::{MultiChannelSosFilter, channels};
+    ///
+    /// // Second-order Butterworth low-pass at 1 kHz, fs 48 kHz.
+    /// let sos = [[
+    ///     0.00391612666054737, 0.00783225332109474, 0.00391612666054737,
+    ///     1.0, -1.815341082704568, 0.8310055893467575,
+    /// ]];
+    /// let filter = MultiChannelSosFilter::new(&sos, channels!(2)).unwrap();
+    /// assert_eq!(filter.channels().get(), 2);
+    /// ```
+    pub fn new(sos: &[[f64; 6]], channels: NonZeroU32) -> AudioSampleResult<Self> {
+        check_sos_rows(sos)?;
+        let sections = biquads(sos);
+        let mut state = Vec::with_capacity(sections.len() * channels.get() as usize);
+        for _ in 0..channels.get() {
+            state.extend_from_slice(&sections);
+        }
+        Ok(Self {
+            sections,
+            state,
+            channels,
+        })
+    }
+
+    /// Design a filter for audio at `sample_rate` Hz with `channels` channels.
+    /// The coefficients are those of [`IirFilterDesign::sos_coefficients`].
+    ///
+    /// # Errors
+    /// - [crate::AudioSampleError::Parameter] - if the design is not valid at
+    ///   this sample rate, for example a cutoff at or above half of it.
+    ///
+    /// # Examples
+    /// ```
+    /// use audio_samples::{MultiChannelSosFilter, channels, nzu};
+    /// use audio_samples::operations::types::IirFilterDesign;
+    ///
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let filter = MultiChannelSosFilter::from_design(&design, 48000.0, channels!(6)).unwrap();
+    /// assert_eq!(filter.channels().get(), 6);
+    /// ```
+    pub fn from_design(
+        design: &IirFilterDesign,
+        sample_rate: f64,
+        channels: NonZeroU32,
+    ) -> AudioSampleResult<Self> {
+        Self::new(&iir_design::design_sos(design, sample_rate)?, channels)
+    }
+
+    /// Build a filter for `channels` channels with the coefficients of
+    /// `filter`. Every channel starts from silence; the state of `filter` is
+    /// not used.
+    ///
+    /// # Errors
+    /// - [crate::AudioSampleError::Parameter] - if a section of `filter` is
+    ///   not a biquad (see [`SosFilter::sos_coefficients`]) or its
+    ///   coefficients are not valid (see [`Self::new`]).
+    ///
+    /// # Examples
+    /// ```
+    /// use audio_samples::{MultiChannelSosFilter, SosFilter, channels, nzu};
+    /// use audio_samples::operations::types::IirFilterDesign;
+    ///
+    /// let design = IirFilterDesign::butterworth_highpass(nzu!(2), 80.0);
+    /// let sos = SosFilter::from_design(&design, 48000.0).unwrap();
+    /// let filter = MultiChannelSosFilter::from_sos_filter(&sos, channels!(2)).unwrap();
+    /// assert_eq!(filter.channels().get(), 2);
+    /// ```
+    pub fn from_sos_filter(filter: &SosFilter, channels: NonZeroU32) -> AudioSampleResult<Self> {
+        Self::new(&filter.sos_coefficients()?, channels)
+    }
+
+    /// The number of channels every chunk must have.
+    #[inline]
+    #[must_use]
+    pub const fn channels(&self) -> NonZeroU32 {
+        self.channels
+    }
+
+    /// Forget the audio seen so far, as if the next chunk were the start of
+    /// the signal.
+    #[inline]
+    pub fn reset(&mut self) {
+        for channel in self.state.chunks_exact_mut(self.sections.len()) {
+            channel.copy_from_slice(&self.sections);
+        }
+    }
+
+    /// Filter `chunk` in place, carrying on from the previous chunk.
+    ///
+    /// # Errors
+    /// - [crate::AudioSampleError::Layout] - if `chunk` does not have
+    ///   [`Self::channels`] channels. The chunk and the filter state are left
+    ///   unchanged.
+    pub fn process_in_place<T: StandardSample>(
+        &mut self,
+        chunk: &mut AudioSamples<'_, T>,
+    ) -> AudioSampleResult<()> {
+        if chunk.num_channels() != self.channels {
+            return Err(AudioSampleError::Layout(LayoutError::dimension_mismatch(
+                format!("{} channels", self.channels),
+                format!("{} channels", chunk.num_channels()),
+                "MultiChannelSosFilter::process_in_place",
+            )));
+        }
+        let k = self.sections.len();
+        match chunk.data_mut() {
+            AudioData::Mono(samples) => filter_samples(&mut self.state[..k], samples.iter_mut()),
+            AudioData::Multi(data) => {
+                let n = data.dim().1.get();
+                if let Some(flat) = data.as_slice_mut() {
+                    for (row, st) in flat.chunks_exact_mut(n).zip(self.state.chunks_exact_mut(k)) {
+                        filter_samples(st, row.iter_mut());
+                    }
+                } else {
+                    for (ch, st) in self.state.chunks_exact_mut(k).enumerate() {
+                        let mut channel = data.index_axis_mut(Axis(0), ch);
+                        filter_samples(st, channel.iter_mut());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Filter `chunk`, carrying on from the previous chunk, and return the
+    /// result as new audio. `chunk` is not changed.
+    ///
+    /// # Errors
+    /// - [crate::AudioSampleError::Layout] - if `chunk` does not have
+    ///   [`Self::channels`] channels. The filter state is left unchanged.
+    pub fn process<T: StandardSample>(
+        &mut self,
+        chunk: &AudioSamples<'_, T>,
+    ) -> AudioSampleResult<AudioSamples<'static, T>> {
+        let mut out = chunk.clone().into_owned();
+        self.process_in_place(&mut out)?;
+        Ok(out)
     }
 }
 
@@ -3227,6 +3454,139 @@ mod tests {
                 assert_eq!(a.to_bits(), b.to_bits(), "order {order}, sample {i}");
             }
         }
+    }
+
+    /// A test signal of `channels` channels and `n` frames in sample type `T`:
+    /// a low sine that differs per channel plus a 6 kHz sine.
+    fn chunk_test_data<T: StandardSample>(channels: usize, n: usize) -> ndarray::Array2<T> {
+        ndarray::Array2::from_shape_fn((channels, n), |(c, i)| {
+            let t = i as f64 / FS;
+            let v = 0.5 * (2.0 * PI * (200.0 + 150.0 * c as f64) * t).sin()
+                + 0.4 * (2.0 * PI * 6000.0 * t).sin();
+            let v: T = (0.9 * v).convert_to();
+            v
+        })
+    }
+
+    /// The same signal as audio.
+    fn chunk_test_signal<T: StandardSample>(channels: usize, n: usize) -> AudioSamples<'static, T> {
+        let data = chunk_test_data::<T>(channels, n);
+        if channels == 1 {
+            AudioSamples::new_mono(data.row(0).to_owned(), sample_rate!(44100)).unwrap()
+        } else {
+            AudioSamples::new_multi_channel(data, sample_rate!(44100)).unwrap()
+        }
+    }
+
+    /// Filter `whole` in chunks of `chunk` frames and check every chunk equals
+    /// the same frames of `whole` filtered in one call.
+    fn check_chunked_equals_whole<T: StandardSample>(channels: usize, chunk: usize) {
+        let n = 1000;
+        let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(5).unwrap(), 1500.0);
+        let whole = chunk_test_signal::<T>(channels, n);
+        let reference = whole.apply_iir_filter(&design).unwrap();
+        let mut filter = MultiChannelSosFilter::from_design(
+            &design,
+            FS,
+            NonZeroU32::new(channels as u32).unwrap(),
+        )
+        .unwrap();
+
+        for pass in 0..2 {
+            for start in (0..n).step_by(chunk) {
+                let end = (start + chunk).min(n);
+                let input = whole.slice_samples(start..end).unwrap();
+                let out = if start % (2 * chunk) == 0 {
+                    filter.process(&input).unwrap()
+                } else {
+                    let mut c = input.into_owned();
+                    filter.process_in_place(&mut c).unwrap();
+                    c
+                };
+                let expected = reference.slice_samples(start..end).unwrap();
+                assert_eq!(out.num_channels(), expected.num_channels());
+                assert!(
+                    out.to_interleaved_vec() == expected.to_interleaved_vec(),
+                    "{} x{channels}, chunk {chunk}, pass {pass}, frames {start}..{end}",
+                    std::any::type_name::<T>()
+                );
+            }
+            // After a reset the second pass must repeat the first.
+            filter.reset();
+        }
+    }
+
+    #[test]
+    fn test_multichannel_sos_chunked_equals_whole() {
+        for channels in [1, 2, 3, 5] {
+            for chunk in [1, 37, 256, 1000] {
+                check_chunked_equals_whole::<u8>(channels, chunk);
+                check_chunked_equals_whole::<i16>(channels, chunk);
+                check_chunked_equals_whole::<crate::I24>(channels, chunk);
+                check_chunked_equals_whole::<i32>(channels, chunk);
+                check_chunked_equals_whole::<f32>(channels, chunk);
+                check_chunked_equals_whole::<f64>(channels, chunk);
+            }
+        }
+    }
+
+    /// Multi-channel audio whose samples are not one contiguous block is
+    /// filtered the same as contiguous audio.
+    #[test]
+    fn test_multichannel_sos_non_contiguous() {
+        let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1500.0);
+        let whole = chunk_test_signal::<f32>(2, 500);
+        let reference = whole.apply_iir_filter(&design).unwrap();
+
+        // Column-major storage: each channel's samples are strided.
+        let data = chunk_test_data::<f32>(2, 500);
+        let mut fortran = ndarray::Array2::<f32>::zeros(ndarray::ShapeBuilder::f(data.raw_dim()));
+        fortran.assign(&data);
+        let mut audio = AudioSamples::new_multi_channel(fortran, sample_rate!(44100)).unwrap();
+        assert!(audio.as_multi_channel().unwrap().as_slice().is_none());
+
+        let mut filter =
+            MultiChannelSosFilter::from_design(&design, FS, NonZeroU32::new(2).unwrap()).unwrap();
+        filter.process_in_place(&mut audio).unwrap();
+        assert!(audio.to_interleaved_vec() == reference.to_interleaved_vec());
+    }
+
+    /// A chunk with another channel count is an error that leaves the chunk
+    /// and the filter state unchanged.
+    #[test]
+    fn test_multichannel_sos_channel_mismatch() {
+        let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1500.0);
+        let mut filter =
+            MultiChannelSosFilter::from_design(&design, FS, NonZeroU32::new(2).unwrap()).unwrap();
+        let stereo = chunk_test_signal::<f32>(2, 300);
+        let mut fresh = filter.clone();
+        let expected = fresh.process(&stereo).unwrap();
+
+        for channels in [1, 3] {
+            let original = chunk_test_signal::<f32>(channels, 300);
+            let mut chunk = original.clone();
+            let err = filter.process_in_place(&mut chunk).unwrap_err();
+            assert!(matches!(
+                err,
+                AudioSampleError::Layout(LayoutError::DimensionMismatch { .. })
+            ));
+            assert!(chunk.to_interleaved_vec() == original.to_interleaved_vec());
+            assert!(filter.process(&original).is_err());
+        }
+        // The state is still the initial one.
+        assert!(
+            filter.process(&stereo).unwrap().to_interleaved_vec() == expected.to_interleaved_vec()
+        );
+    }
+
+    #[test]
+    fn test_multichannel_sos_invalid_coefficients() {
+        let two = NonZeroU32::new(2).unwrap();
+        assert!(MultiChannelSosFilter::new(&[], two).is_err());
+        assert!(MultiChannelSosFilter::new(&[[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]], two).is_err());
+        assert!(MultiChannelSosFilter::new(&[[f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0]], two).is_err());
+        let non_biquad = SosFilter::new(vec![IirFilter::new(vec![1.0; 4], vec![1.0])]);
+        assert!(MultiChannelSosFilter::from_sos_filter(&non_biquad, two).is_err());
     }
 
     /// Zero phase: a symmetric input stays symmetric after filtfilt, and the

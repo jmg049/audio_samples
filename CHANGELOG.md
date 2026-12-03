@@ -23,6 +23,12 @@ All notable changes to this project are documented here.
   requested sample type, that is not in CPU memory, or that is not 1-D or 2-D is an error.
   `I24` audio has no DLPack type and is an error.
 
+- `MultiChannelSosFilter` (feature `iir-filtering`) filters `AudioSamples` chunk by
+  chunk, keeping the state of every channel between chunks, so the result equals filtering
+  the whole signal with `apply_iir_filter`, bit for bit. It works in place in every sample
+  type without allocating. `reset` starts again from silence, and a chunk with another
+  channel count is an error.
+
 ### Changed
 
 - The teaching codec is renamed so that it cannot be mistaken for Opus: the module
