@@ -127,6 +127,12 @@ All notable changes to this project are documented here.
   `as_slice_mut` returns `None` for it. They panicked. Reversing and fading also work on
   such multi-channel audio.
 
+- Parameter checks reject NaN, and infinity where it is out of range, with the error an
+  out-of-range value gets. A check like `x < lo || x > hi` is false for NaN, so NaN passed.
+  This covers the VAD, compressor, limiter, gate, expander, three-band EQ, adaptive
+  threshold, peak picking, perturbation, HPSS and complex onset configurations, `pad`,
+  `spectral_rolloff`, `detect_pitch_yin`, `detect_pitch_autocorr` and `track_pitch`.
+
 ## 3.0.0
 
 A breaking release. Code written for 2.0 needs the changes listed under

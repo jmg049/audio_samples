@@ -841,7 +841,10 @@ impl VadConfig {
                 ),
             )));
         }
-        if self.zcr_min < 0.0 || self.zcr_max > 1.0 || self.zcr_min > self.zcr_max {
+        if !(0.0..=1.0).contains(&self.zcr_min)
+            || !(0.0..=1.0).contains(&self.zcr_max)
+            || self.zcr_min > self.zcr_max
+        {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "zcr_min/zcr_max",
                 format!(
@@ -850,8 +853,9 @@ impl VadConfig {
                 ),
             )));
         }
-        if self.speech_band_low_hz <= 0.0
-            || self.speech_band_high_hz <= 0.0
+        if !self.speech_band_low_hz.is_finite()
+            || !self.speech_band_high_hz.is_finite()
+            || self.speech_band_low_hz <= 0.0
             || self.speech_band_low_hz >= self.speech_band_high_hz
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
@@ -862,7 +866,7 @@ impl VadConfig {
                 ),
             )));
         }
-        if self.spectral_ratio_threshold < 0.0 || self.spectral_ratio_threshold > 1.0 {
+        if !(0.0..=1.0).contains(&self.spectral_ratio_threshold) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "spectral_ratio_threshold",
                 self.spectral_ratio_threshold,
@@ -974,7 +978,7 @@ impl VadConfig {
     #[inline]
     pub fn with_zcr_min(self, zcr_min: f64) -> AudioSampleResult<Self> {
         let updated = Self { zcr_min, ..self };
-        if updated.zcr_min < 0.0 || updated.zcr_min > 1.0 || updated.zcr_min > updated.zcr_max {
+        if !(0.0..=1.0).contains(&updated.zcr_min) || updated.zcr_min > updated.zcr_max {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "zcr_min",
                 format!(
@@ -997,7 +1001,7 @@ impl VadConfig {
     #[inline]
     pub fn with_zcr_max(self, zcr_max: f64) -> AudioSampleResult<Self> {
         let updated = Self { zcr_max, ..self };
-        if updated.zcr_max < 0.0 || updated.zcr_max > 1.0 || updated.zcr_min > updated.zcr_max {
+        if !(0.0..=1.0).contains(&updated.zcr_max) || updated.zcr_min > updated.zcr_max {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "zcr_max",
                 format!(
@@ -1071,7 +1075,8 @@ impl VadConfig {
             speech_band_low_hz,
             ..self
         };
-        if updated.speech_band_low_hz <= 0.0
+        if !updated.speech_band_low_hz.is_finite()
+            || updated.speech_band_low_hz <= 0.0
             || updated.speech_band_low_hz >= updated.speech_band_high_hz
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
@@ -1099,7 +1104,8 @@ impl VadConfig {
             speech_band_high_hz,
             ..self
         };
-        if updated.speech_band_high_hz <= 0.0
+        if !updated.speech_band_high_hz.is_finite()
+            || updated.speech_band_high_hz <= 0.0
             || updated.speech_band_low_hz >= updated.speech_band_high_hz
         {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
@@ -1130,7 +1136,7 @@ impl VadConfig {
             spectral_ratio_threshold,
             ..self
         };
-        if updated.spectral_ratio_threshold < 0.0 || updated.spectral_ratio_threshold > 1.0 {
+        if !(0.0..=1.0).contains(&updated.spectral_ratio_threshold) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "spectral_ratio_threshold",
                 updated.spectral_ratio_threshold,
@@ -2979,7 +2985,10 @@ impl ThreeBandEqConfig {
     /// here; that is validated when the EQ is applied.
     #[inline]
     pub fn validate(&self) -> AudioSampleResult<()> {
-        if self.low_freq <= 0.0 || self.mid_freq <= 0.0 || self.high_freq <= 0.0 {
+        if [self.low_freq, self.mid_freq, self.high_freq]
+            .iter()
+            .any(|f| !f.is_finite() || *f <= 0.0)
+        {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "frequency",
                 format!(
@@ -2999,7 +3008,7 @@ impl ThreeBandEqConfig {
             )));
         }
 
-        if self.mid_q <= 0.0 {
+        if !self.mid_q.is_finite() || self.mid_q <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "mid_q",
                 format!("got {}; the mid Q factor must be above 0", self.mid_q),
@@ -3602,7 +3611,7 @@ impl CompressorConfig {
     /// width, lookahead, or side-chain).
     #[inline]
     pub fn validate(self, sample_rate: f64) -> AudioSampleResult<Self> {
-        if self.threshold_db > 0.0 {
+        if self.threshold_db.is_nan() || self.threshold_db > 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "threshold_db",
                 format!(
@@ -3612,7 +3621,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.ratio < 1.0 {
+        if self.ratio.is_nan() || self.ratio < 1.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
                 format!(
@@ -3622,7 +3631,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
+        if !(0.01..=1000.0).contains(&self.attack_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
                 self.attack_ms,
@@ -3632,7 +3641,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.release_ms < 1.0 || self.release_ms > 10000.0 {
+        if !(1.0..=10000.0).contains(&self.release_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
                 self.release_ms,
@@ -3642,7 +3651,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.makeup_gain_db.abs() > 40.0 {
+        if !(-40.0..=40.0).contains(&self.makeup_gain_db) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "makeup_gain_db",
                 self.makeup_gain_db,
@@ -3652,7 +3661,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.knee_width_db < 0.0 || self.knee_width_db > 20.0 {
+        if !(0.0..=20.0).contains(&self.knee_width_db) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "knee_width_db",
                 self.knee_width_db,
@@ -3662,7 +3671,7 @@ impl CompressorConfig {
             )));
         }
 
-        if self.lookahead_ms < 0.0 || self.lookahead_ms > 20.0 {
+        if !(0.0..=20.0).contains(&self.lookahead_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "lookahead_ms",
                 self.lookahead_ms,
@@ -3932,7 +3941,7 @@ impl LimiterConfig {
     /// side-chain).
     #[inline]
     pub fn validate(self, sample_rate: f64) -> AudioSampleResult<Self> {
-        if self.ceiling_db > 0.0 {
+        if self.ceiling_db.is_nan() || self.ceiling_db > 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ceiling_db",
                 format!(
@@ -3942,7 +3951,7 @@ impl LimiterConfig {
             )));
         }
 
-        if self.attack_ms < 0.001 || self.attack_ms > 100.0 {
+        if !(0.001..=100.0).contains(&self.attack_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
                 self.attack_ms,
@@ -3952,7 +3961,7 @@ impl LimiterConfig {
             )));
         }
 
-        if self.release_ms < 1.0 || self.release_ms > 10000.0 {
+        if !(1.0..=10000.0).contains(&self.release_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
                 self.release_ms,
@@ -3962,7 +3971,7 @@ impl LimiterConfig {
             )));
         }
 
-        if self.knee_width_db < 0.0 || self.knee_width_db > 10.0 {
+        if !(0.0..=10.0).contains(&self.knee_width_db) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "knee_width_db",
                 self.knee_width_db,
@@ -3972,7 +3981,7 @@ impl LimiterConfig {
             )));
         }
 
-        if self.lookahead_ms < 0.0 || self.lookahead_ms > 20.0 {
+        if !(0.0..=20.0).contains(&self.lookahead_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "lookahead_ms",
                 self.lookahead_ms,
@@ -4139,14 +4148,14 @@ impl GateConfig {
         // A ratio of zero (or negative) is meaningless for a 1:R expander
         // (it would turn the attenuation into a boost of at least the
         // undershoot), so reject it.
-        if self.ratio <= 0.0 {
+        if self.ratio.is_nan() || self.ratio <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
                 format!("got {}; the gate ratio must be above 0", self.ratio),
             )));
         }
 
-        if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
+        if !(0.01..=1000.0).contains(&self.attack_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
                 self.attack_ms,
@@ -4156,7 +4165,7 @@ impl GateConfig {
             )));
         }
 
-        if self.release_ms < 1.0 || self.release_ms > 10000.0 {
+        if !(1.0..=10000.0).contains(&self.release_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
                 self.release_ms,
@@ -4312,14 +4321,14 @@ impl ExpanderConfig {
         // Guard against a zero/negative ratio. The valid expansion domain is
         // `ratio > 0.0`; values <= 0.0 are nonsensical and mirror the gate's
         // division-by-zero hazard, so reject them rather than produce garbage.
-        if self.ratio <= 0.0 {
+        if self.ratio.is_nan() || self.ratio <= 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "ratio",
                 format!("got {}; the expander ratio must be above 0", self.ratio),
             )));
         }
 
-        if self.attack_ms < 0.01 || self.attack_ms > 1000.0 {
+        if !(0.01..=1000.0).contains(&self.attack_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "attack_ms",
                 self.attack_ms,
@@ -4329,7 +4338,7 @@ impl ExpanderConfig {
             )));
         }
 
-        if self.release_ms < 1.0 || self.release_ms > 10000.0 {
+        if !(1.0..=10000.0).contains(&self.release_ms) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "release_ms",
                 self.release_ms,
@@ -4650,14 +4659,14 @@ impl AdaptiveThresholdConfig {
     /// `window_size == 0`, `min_threshold < 0`, or `max_threshold ≤ min_threshold`.
     #[inline]
     pub fn validate(self) -> AudioSampleResult<Self> {
-        if self.delta < 0.0 {
+        if self.delta.is_nan() || self.delta < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "delta",
                 format!("got {}; delta must be 0 or more", self.delta),
             )));
         }
 
-        if self.percentile < 0.0 || self.percentile > 1.0 {
+        if !(0.0..=1.0).contains(&self.percentile) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "percentile",
                 self.percentile,
@@ -4674,7 +4683,7 @@ impl AdaptiveThresholdConfig {
             )));
         }
 
-        if self.min_threshold < 0.0 {
+        if self.min_threshold.is_nan() || self.min_threshold < 0.0 {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "min_threshold",
                 format!(
@@ -4684,7 +4693,7 @@ impl AdaptiveThresholdConfig {
             )));
         }
 
-        if self.max_threshold <= self.min_threshold {
+        if self.max_threshold.is_nan() || self.max_threshold <= self.min_threshold {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "max_threshold",
                 format!(
@@ -5058,7 +5067,7 @@ impl PeakPickingConfig {
     pub fn validate(self) -> AudioSampleResult<Self> {
         self.adaptive_threshold.validate()?;
 
-        if self.pre_emphasis_coeff < 0.0 || self.pre_emphasis_coeff > 1.0 {
+        if !(0.0..=1.0).contains(&self.pre_emphasis_coeff) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "pre_emphasis_coeff",
                 self.pre_emphasis_coeff,
@@ -5462,7 +5471,8 @@ impl PerturbationMethod {
                         ),
                     )));
                 }
-                if min_gain_db < -40.0 || max_gain_db > 20.0 {
+                if !(-40.0..=20.0).contains(&min_gain_db) || !(-40.0..=20.0).contains(&max_gain_db)
+                {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                         "min_gain_db/max_gain_db",
                         format!(
@@ -5480,7 +5490,7 @@ impl PerturbationMethod {
                 slope_db_per_octave,
             } => {
                 let nyquist = sample_rate / 2.0;
-                if cutoff_hz <= 0.0 || cutoff_hz >= nyquist {
+                if cutoff_hz.is_nan() || cutoff_hz <= 0.0 || cutoff_hz >= nyquist {
                     return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                         "cutoff_hz",
                         cutoff_hz,
@@ -5502,7 +5512,7 @@ impl PerturbationMethod {
                 }
             }
             Self::PitchShift { semitones, .. } => {
-                if semitones.abs() > 12.0 {
+                if !(-12.0..=12.0).contains(&semitones) {
                     return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                         "semitones",
                         semitones,

@@ -329,7 +329,7 @@ impl HpssConfig {
         }
 
         // Validate mask softness
-        if self.mask_softness < 0.0 || self.mask_softness > 1.0 {
+        if !(0.0..=1.0).contains(&self.mask_softness) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "mask_softness",
                 self.mask_softness,

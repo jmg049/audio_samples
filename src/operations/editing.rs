@@ -319,7 +319,11 @@ where
         pad_end_seconds: f64,
         pad_value: T,
     ) -> AudioSampleResult<AudioSamples<'b, T>> {
-        if pad_start_seconds < 0.0 || pad_end_seconds < 0.0 {
+        if !pad_start_seconds.is_finite()
+            || !pad_end_seconds.is_finite()
+            || pad_start_seconds < 0.0
+            || pad_end_seconds < 0.0
+        {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "pad_start_seconds/pad_end_seconds",
                 format!(

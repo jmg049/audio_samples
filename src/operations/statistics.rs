@@ -1290,7 +1290,7 @@ where
         rolloff_percent: f64,
         reduction: ChannelReduction,
     ) -> AudioSampleResult<f64> {
-        if rolloff_percent <= 0.0 || rolloff_percent >= 1.0 {
+        if rolloff_percent.is_nan() || rolloff_percent <= 0.0 || rolloff_percent >= 1.0 {
             return Err(crate::AudioSampleError::Parameter(
                 ParameterError::out_of_range(
                     "rolloff_percent",

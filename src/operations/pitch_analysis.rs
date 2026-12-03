@@ -344,7 +344,11 @@ where
             )));
         }
 
-        if min_frequency <= 0.0 || max_frequency <= min_frequency {
+        if !min_frequency.is_finite()
+            || !max_frequency.is_finite()
+            || min_frequency <= 0.0
+            || max_frequency <= min_frequency
+        {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "min_frequency/max_frequency",
                 format!(
@@ -428,7 +432,11 @@ where
             ));
         }
 
-        if min_frequency <= 1.0 || max_frequency <= min_frequency {
+        if !min_frequency.is_finite()
+            || !max_frequency.is_finite()
+            || min_frequency <= 1.0
+            || max_frequency <= min_frequency
+        {
             return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                 "min_frequency/max_frequency",
                 format!(
@@ -596,7 +604,11 @@ where
                         "the YIN threshold is a fraction; 0.1 to 0.2 is typical",
                     )));
                 }
-                if min_frequency <= 0.0 || max_frequency <= min_frequency {
+                if !min_frequency.is_finite()
+                    || !max_frequency.is_finite()
+                    || min_frequency <= 0.0
+                    || max_frequency <= min_frequency
+                {
                     return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                         "min_frequency/max_frequency",
                         format!(
@@ -606,7 +618,10 @@ where
                 }
             }
             PitchDetectionMethod::Autocorrelation | PitchDetectionMethod::HarmonicProduct
-                if (min_frequency <= 1.0 || max_frequency <= min_frequency) =>
+                if (!min_frequency.is_finite()
+                    || !max_frequency.is_finite()
+                    || min_frequency <= 1.0
+                    || max_frequency <= min_frequency) =>
             {
                 return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
                     "min_frequency/max_frequency",

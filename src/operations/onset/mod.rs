@@ -1153,7 +1153,7 @@ impl ComplexOnsetConfig {
     pub fn validate(&self) -> AudioSampleResult<()> {
         self.peak_picking.validate()?;
 
-        if self.magnitude_weight < 0.0 || self.magnitude_weight > 1.0 {
+        if !(0.0..=1.0).contains(&self.magnitude_weight) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "magnitude_weight",
                 self.magnitude_weight,
@@ -1163,7 +1163,7 @@ impl ComplexOnsetConfig {
             )));
         }
 
-        if self.phase_weight < 0.0 || self.phase_weight > 1.0 {
+        if !(0.0..=1.0).contains(&self.phase_weight) {
             return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
                 "phase_weight",
                 self.phase_weight,
