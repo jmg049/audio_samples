@@ -6,7 +6,7 @@ use std::time::Duration;
 use audio_samples::educational::{Explain, ExplainContext};
 use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms, nzu, sample_rate, sine_wave};
 use guide_figures::*;
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 
 fn main() -> Result {
     let mut figs = Figures::new("ch03")?;
@@ -22,7 +22,7 @@ fn nz(n: usize) -> Result<NonZeroUsize> {
 
 /// The chapter's measurement: a 512-sample tone at 16 kHz, windowed, rfft.
 fn spectrum(f: f64, wt: WindowType) -> Result<Vec<f64>> {
-    let w = make_window::<f64>(wt, nzu!(512));
+    let w = try_make_window::<f64>(wt, nzu!(512))?;
     Ok(
         sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0)?
             .apply_window_f64(&w)?
@@ -153,7 +153,7 @@ fn windows(figs: &mut Figures) -> Result {
             0.01,
         );
 
-        let w = make_window::<f64>(wt, nz(n)?);
+        let w = try_make_window::<f64>(wt, nz(n)?)?;
         let wv: Vec<f64> = w.iter().copied().collect();
         shapes.push(Series::line(
             name,
@@ -235,7 +235,7 @@ fn zero_padding(figs: &mut Figures) -> Result {
             .zip(b.as_slice().ok_or("mono slice")?)
             .map(|(p, q)| p + q)
             .collect();
-        let w = make_window::<f64>(WindowType::Hanning, nz(v.len())?);
+        let w = try_make_window::<f64>(WindowType::Hanning, nz(v.len())?)?;
         let m = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000))?
             .apply_window_f64(&w)?
             .rfft(nz(n_fft)?)?

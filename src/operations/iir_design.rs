@@ -802,14 +802,13 @@ enum Which {
 }
 
 /// Coefficients (highest degree first, real part) of the monic polynomial
-/// with the given (at most two) roots; returns the
-/// coefficient array and its length.
+/// with the given roots; returns the coefficient array and its length.
+/// Second-order sections have at most two roots, so callers pass at most two.
 fn poly2(roots: &[C64]) -> ([f64; 3], usize) {
     match roots {
         [] => ([1.0, 0.0, 0.0], 1),
         [r] => ([1.0, -r.re, 0.0], 2),
-        [r1, r2] => ([1.0, (-*r1 - *r2).re, (*r1 * *r2).re], 3),
-        _ => unreachable!("second-order sections have at most two roots"),
+        [r1, r2, ..] => ([1.0, (-*r1 - *r2).re, (*r1 * *r2).re], 3),
     }
 }
 

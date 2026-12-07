@@ -18,7 +18,7 @@
 //! use ndarray::array;
 //!
 //! let data = array![1.0f32, -1.0, 0.5, -0.5];
-//! let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+//! let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
 //!
 //! let peak = audio.peak();
 //! let rms  = audio.rms();
@@ -27,6 +27,7 @@
 //! assert_eq!(peak, 1.0);
 //! assert!((rms - 0.625f64.sqrt()).abs() < 1e-12); // sqrt((1 + 1 + 0.25 + 0.25) / 4)
 //! assert_eq!(mean, 0.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ```rust
@@ -398,8 +399,9 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -3.0, 2.5, -1.5];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.peak(), 3.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn peak(&self) -> T {
@@ -457,8 +459,9 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -3.0, 2.5, -1.5];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.min_sample(), -3.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn min_sample(&self) -> T {
@@ -485,8 +488,9 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -3.0, 2.5, -1.5];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.max_sample(), 2.5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn max_sample(&self) -> T {
@@ -518,8 +522,9 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 2.0, -2.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.mean(), 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn mean(&self) -> f64 {
@@ -557,9 +562,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, 3.0, 5.0, 7.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Central indices 1 and 2: (3.0 + 5.0) / 2.0 = 4.0
     /// assert_eq!(audio.midpoint_sample(), Some(4.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn midpoint_sample(&self) -> Option<f64> {
@@ -597,9 +603,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 1.0, -1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let rms = audio.rms();
     /// assert!((rms - 1.0).abs() < 1e-6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn rms(&self) -> f64 {
@@ -807,9 +814,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, 2.0, 3.0, 4.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let variance = audio.variance();
     /// assert!((variance - 1.25).abs() < 1e-6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn variance(&self) -> f64 {
@@ -843,9 +851,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, 2.0, 3.0, 4.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let std_dev = audio.std_dev();
     /// assert!((std_dev - 1.25_f64.sqrt()).abs() < 1e-6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn std_dev(&self) -> f64 {
@@ -872,8 +881,9 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 1.0, -1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.zero_crossings(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn zero_crossings(&self) -> usize {
@@ -931,10 +941,11 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 1.0, -1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // 3 crossings in 4 samples = 4 / 44100 s.
     /// let zcr = audio.zero_crossing_rate();
     /// assert!((zcr - 3.0 * 44100.0 / 4.0).abs() < 1e-9);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn zero_crossing_rate(&self) -> f64 {
@@ -977,14 +988,16 @@ where
     /// use audio_samples::{AudioSamples, AudioStatistics, sample_rate};
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let data = array![1.0f32, 2.0, 3.0, 4.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// let r = audio.autocorrelation(NonZeroUsize::new(3).unwrap()).unwrap();
-    /// assert_eq!(r.len(), NonZeroUsize::new(4).unwrap()); // lags 0..=3
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// let r = audio.autocorrelation(nzu!(3)).ok_or("no autocorrelation for this lag")?;
+    /// assert_eq!(r.len(), nzu!(4)); // lags 0..=3
     /// // r[0] = (1 + 4 + 9 + 16) / 4, r[1] = (2 + 6 + 12) / 3
     /// assert!((r[0] - 7.5).abs() < 1e-9);
     /// assert!((r[1] - 20.0 / 3.0).abs() < 1e-9);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[cfg(feature = "transforms")]
     #[inline]
@@ -1055,16 +1068,18 @@ where
     /// use audio_samples::{AudioSamples, AudioStatistics, sample_rate};
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let data1 = array![1.0f32, 0.0, -1.0, 0.0];
     /// let data2 = array![0.0, 1.0, 0.0, -1.0]; // data1 delayed by one sample
-    /// let audio1 = AudioSamples::new_mono(data1, sample_rate!(44100)).unwrap();
-    /// let audio2 = AudioSamples::new_mono(data2, sample_rate!(44100)).unwrap();
-    /// let max_lag = NonZeroUsize::new(3).unwrap();
-    /// let xcorr = audio1.cross_correlation(&audio2, max_lag).unwrap();
-    /// assert_eq!(xcorr.len(), NonZeroUsize::new(4).unwrap()); // lags 0..=3
+    /// let audio1 = AudioSamples::new_mono(data1, sample_rate!(44100))?;
+    /// let audio2 = AudioSamples::new_mono(data2, sample_rate!(44100))?;
+    /// let max_lag = nzu!(3);
+    /// let xcorr = audio1.cross_correlation(&audio2, max_lag)?;
+    /// assert_eq!(xcorr.len(), nzu!(4)); // lags 0..=3
     /// // Peak at lag 1: (1·1 + 0·0 + (−1)·(−1)) / 3
     /// assert!((xcorr[1] - 2.0 / 3.0).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn cross_correlation(
@@ -1741,9 +1756,10 @@ fn bin_spacing_hz(sample_rate: f64, n_fft: usize) -> f64 {
 /// // query = reference delayed by 5 samples
 /// let mut query = vec![0.0; 5];
 /// query.extend_from_slice(&reference[..59]);
-/// let r = AudioSamples::new_mono(Array1::from(reference), sample_rate!(8000)).unwrap();
-/// let q = AudioSamples::new_mono(Array1::from(query), sample_rate!(8000)).unwrap();
+/// let r = AudioSamples::new_mono(Array1::from(reference), sample_rate!(8000))?;
+/// let q = AudioSamples::new_mono(Array1::from(query), sample_rate!(8000))?;
 /// assert_eq!(fft_alignment_lag(&r, &q, 16), Some(-5));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "transforms")]
 pub fn fft_alignment_lag<T: StandardSample>(

@@ -24,7 +24,7 @@ use audio_samples::{
     },
 };
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Audio Maths Utility Functions Demo");
     println!("==========================================");
 

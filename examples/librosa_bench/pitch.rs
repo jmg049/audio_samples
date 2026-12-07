@@ -11,7 +11,7 @@ use audio_samples::operations::pitch_tracking::{
 };
 use ndarray::Array1;
 
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 /// `note_to_hz('C2')`, `note_to_hz('C7')`: yin / pyin `fmin`, `fmax`.
 const FMIN: f64 = 65.406_391_325_149_66;
@@ -31,22 +31,20 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
     match case {
         "yin" => {
             let c = YinConfig::librosa(FMIN, FMAX);
-            thunk(move || x.audio.yin(&c).unwrap())
+            thunk(move || x.audio.yin(&c))
         }
         "pyin" => {
             let c = PyinConfig::librosa(FMIN, FMAX);
-            thunk(move || x.audio.pyin(&c).unwrap())
+            thunk(move || x.audio.pyin(&c))
         }
         "salience" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let freqs = fft_freqs(x);
             let c = SalienceConfig::librosa();
-            thunk(move || {
-                salience(s.view(), FrequencyGrid::Fixed(freqs.view()), &HARMONICS, &c).unwrap()
-            })
+            thunk(move || salience(s.view(), FrequencyGrid::Fixed(freqs.view()), &HARMONICS, &c))
         }
         "interp_harmonics" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let freqs = fft_freqs(x);
             thunk(move || {
                 interp_harmonics(
@@ -55,13 +53,12 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                     &HARMONICS,
                     0.0,
                 )
-                .unwrap()
             })
         }
         "f0_harmonics" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let freqs = fft_freqs(x);
-            let f0 = x.audio.yin(&YinConfig::librosa(FMIN, FMAX)).unwrap();
+            let f0 = x.audio.yin(&YinConfig::librosa(FMIN, FMAX)).or_report()?;
             thunk(move || {
                 f0_harmonics(
                     s.view(),
@@ -70,7 +67,6 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                     &HARMONICS,
                     0.0,
                 )
-                .unwrap()
             })
         }
         _ => None,

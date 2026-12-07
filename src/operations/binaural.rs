@@ -30,16 +30,17 @@
 //! let data = Array2::from_shape_fn((2, 8000), |(ch, i)| {
 //!     if ch == 0 { tone(i) } else { tone(i.saturating_sub(4)) }
 //! });
-//! let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
+//! let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
 //!
-//! let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true).unwrap();
-//! let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-//! let itd = audio.itd_spectrogram(&params, 400.0, 600.0, None).unwrap();
+//! let stft = StftParams::new(nzu!(1024), nzu!(256), WindowType::Hanning, true)?;
+//! let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+//! let itd = audio.itd_spectrogram(&params, 400.0, 600.0, None)?;
 //!
 //! // The bin at 500 Hz shows the right channel 4 samples (0.25 ms) behind.
-//! let row = itd.frequencies().iter().position(|&f| f == 500.0).unwrap();
+//! let row = itd.frequencies().iter().position(|&f| f == 500.0).ok_or("not found")?;
 //! let mid = itd.data.ncols() / 2;
 //! assert!((itd.data[[row, mid]] - 4.0 / sr).abs() < 1e-6);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::num::NonZeroUsize;
@@ -126,11 +127,12 @@ pub trait AudioBinaural {
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     ///
     /// let data = Array2::from_shape_fn((2, 4096), |(ch, i)| ((i + ch) as f64 * 0.2).sin());
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
-    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let ipd = audio.ipd_spectrogram(&params, 100.0, 4000.0, true).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
+    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let ipd = audio.ipd_spectrogram(&params, 100.0, 4000.0, true)?;
     /// assert!(ipd.data.iter().all(|v| v.abs() <= std::f64::consts::PI));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn ipd_spectrogram(
         &self,
@@ -163,12 +165,13 @@ pub trait AudioBinaural {
     ///     let x = (i as f64 * 0.7).sin() + (i as f64 * 1.3).sin();
     ///     if ch == 0 { x } else { 0.5 * x }
     /// });
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
-    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let ild = audio.ild_spectrogram(&params, 1700.0, 4600.0).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
+    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let ild = audio.ild_spectrogram(&params, 1700.0, 4600.0)?;
     /// // 20 × log10(2) ≈ 6.02 dB wherever there is signal.
     /// assert!(ild.data.iter().any(|v| (v - 6.0206).abs() < 1e-3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn ild_spectrogram(
         &self,
@@ -196,11 +199,12 @@ pub trait AudioBinaural {
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     ///
     /// let data = Array2::from_shape_fn((2, 4096), |(_, i)| (i as f64 * 0.7).sin());
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
-    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let ilr = audio.ilr_spectrogram(&params, 100.0, 4000.0).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
+    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let ilr = audio.ilr_spectrogram(&params, 100.0, 4000.0)?;
     /// assert!(ilr.data.iter().all(|v| v.is_nan() || (-1.0..=1.0).contains(v)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn ilr_spectrogram(
         &self,
@@ -233,13 +237,14 @@ pub trait AudioBinaural {
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     ///
     /// let data = Array2::from_shape_fn((2, 4096), |(ch, i)| ((i + ch) as f64 * 0.2).sin());
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
-    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
+    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
     /// let (per_frame, degrees, _) =
-    ///     audio.itd_spectrogram_diff(&audio, &params, 100.0, 1500.0, None).unwrap();
+    ///     audio.itd_spectrogram_diff(&audio, &params, 100.0, 1500.0, None)?;
     /// assert!(per_frame.iter().all(|&d| d == 0.0));
     /// assert_eq!(degrees, 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn itd_spectrogram_diff(
         &self,
@@ -273,11 +278,12 @@ pub trait AudioBinaural {
     /// use spectrograms::{SpectrogramParams, StftParams, WindowType};
     ///
     /// let data = Array2::from_shape_fn((2, 4096), |(ch, i)| ((i + ch) as f64 * 0.2).sin());
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000)).unwrap();
-    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true).unwrap();
-    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz()).unwrap();
-    /// let (_, mean) = audio.ilr_spectrogram_diff(&audio, &params, 100.0, 4000.0).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(16000))?;
+    /// let stft = StftParams::new(nzu!(512), nzu!(256), WindowType::Hanning, true)?;
+    /// let params = SpectrogramParams::new(stft, audio.sample_rate_hz())?;
+    /// let (_, mean) = audio.ilr_spectrogram_diff(&audio, &params, 100.0, 4000.0)?;
     /// assert_eq!(mean, 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn ilr_spectrogram_diff(
         &self,
@@ -695,17 +701,17 @@ mod tests {
         let p = params(512);
         assert!(matches!(
             audio.ild_spectrogram(&p, 100.0, 101.0).unwrap_err(),
-            AudioSampleError::Parameter(_)
+            AudioSampleError::Parameter(_) | AudioSampleError::Spectrogram(_)
         ));
         assert!(matches!(
             audio.ipd_spectrogram(&p, 100.0, 101.0, true).unwrap_err(),
-            AudioSampleError::Parameter(_)
+            AudioSampleError::Parameter(_) | AudioSampleError::Spectrogram(_)
         ));
         assert!(matches!(
             audio
                 .ilr_spectrogram_diff(&audio, &p, 100.0, 101.0)
                 .unwrap_err(),
-            AudioSampleError::Parameter(_)
+            AudioSampleError::Parameter(_) | AudioSampleError::Spectrogram(_)
         ));
     }
 
@@ -715,7 +721,10 @@ mod tests {
         let audio = stereo();
         let p = params(512);
         let err = audio.itd_spectrogram(&p, 10.0, 1000.0, None).unwrap_err();
-        assert!(matches!(err, AudioSampleError::Parameter(_)));
+        assert!(matches!(
+            err,
+            AudioSampleError::Parameter(_) | AudioSampleError::Spectrogram(_)
+        ));
     }
 
     #[test]

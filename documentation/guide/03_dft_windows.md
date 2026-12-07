@@ -72,31 +72,32 @@ let x: Vec<f64> = (0..64).map(|i| {
     let t = i as f64 / 64.0;
     0.25 + (2.0 * PI * 4.0 * t).sin() + 0.5 * (2.0 * PI * 9.0 * t).cos()
 }).collect();
-let audio = AudioSamples::new_mono(ndarray::Array1::from(x), sample_rate!(16000)).unwrap();
+let audio = AudioSamples::new_mono(ndarray::Array1::from(x), sample_rate!(16000))?;
 
-let spec = audio.fft(nzu!(64)).unwrap();
+let spec = audio.fft(nzu!(64))?;
 assert_eq!(spec.ncols(), 33); // N/2 + 1
 let close = |a: Complex<f64>, b: Complex<f64>| (a - b).norm() < 1e-9;
 assert!(close(spec[[0, 0]], Complex::new(16.0, 0.0)));   // N x 0.25
 assert!(close(spec[[0, 4]], Complex::new(0.0, -32.0)));  // -j A N / 2: negative exponent
 assert!(close(spec[[0, 9]], Complex::new(16.0, 0.0)));   // 0.5 N / 2
 
-let mags = audio.rfft(nzu!(64)).unwrap();
+let mags = audio.rfft(nzu!(64))?;
 assert!((mags[[0, 4]] - 32.0).abs() < 1e-9); // a real number: |X[4]|
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Measuring leakage: at $f_s = 16$ kHz and $N = 512$, $\Delta f = 31.25$ Hz, so
 1000 Hz is bin 32 and 1015.625 Hz is bin 32.5, the worst case. Window the tone
 with [`apply_window_f64`](crate::AudioProcessing::apply_window_f64) and the
-coefficients from `spectrograms::make_window`:
+coefficients from `spectrograms::try_make_window`:
 
 ```rust
 use audio_samples::{AudioProcessing, AudioTransforms, nzu, sample_rate, sine_wave};
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 use std::time::Duration;
 
 let spectrum = |f: f64, wt: WindowType| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-    let w = make_window::<f64>(wt, nzu!(512));
+    let w = try_make_window::<f64>(wt, nzu!(512))?;
     let tone = sine_wave::<f64>(f, Duration::from_millis(32), sample_rate!(16000), 1.0)?; // 512 samples
     Ok(tone.apply_window_f64(&w)?.rfft(nzu!(512))?.row(0).to_vec())
 };
@@ -126,7 +127,7 @@ Zero padding versus a longer signal: two tones 20 Hz apart, Hann window.
 
 ```rust
 use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms, sample_rate, sine_wave};
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
@@ -136,7 +137,7 @@ let peaks_near_1khz = |dur: Duration, n_fft: usize| -> Result<usize, Box<dyn std
     let a = a.as_slice().ok_or("audio is not contiguous")?;
     let b = b.as_slice().ok_or("audio is not contiguous")?;
     let v: Vec<f64> = a.iter().zip(b).map(|(p, q)| p + q).collect();
-    let w = make_window::<f64>(WindowType::Hanning, NonZeroUsize::new(v.len()).ok_or("empty signal")?);
+    let w = try_make_window::<f64>(WindowType::Hanning, NonZeroUsize::new(v.len()).ok_or("empty signal")?)?;
     let m = AudioSamples::new_mono(ndarray::Array1::from(v), sample_rate!(16000))?
         .apply_window_f64(&w)?
         .rfft(NonZeroUsize::new(n_fft).ok_or("n_fft is 0")?)?.row(0).to_vec();
@@ -162,7 +163,7 @@ form, and the rectangular window's scalloping loss.
 use audio_samples::{AudioSamples, AudioTransforms, nzu, sample_rate};
 use audio_samples::educational::topics;
 use num_complex::Complex;
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 use std::f64::consts::PI;
 
 // 1. The DFT as a double loop, against the library's FFT.
@@ -172,8 +173,8 @@ let naive: Vec<Complex<f64>> = (0..=32).map(|k| {
         .map(|(n, &v)| Complex::from_polar(v, -2.0 * PI * (k * n) as f64 / 64.0))
         .sum()
 }).collect();
-let lib = AudioSamples::new_mono(ndarray::Array1::from(x), sample_rate!(16000)).unwrap()
-    .fft(nzu!(64)).unwrap();
+let lib = AudioSamples::new_mono(ndarray::Array1::from(x), sample_rate!(16000))?
+    .fft(nzu!(64))?;
 // 64-term sums of O(1) values: rounding of order 1e-14.
 for k in 0..=32 {
     assert!((lib[[0, k]] - naive[k]).norm() < 1e-12);
@@ -182,7 +183,7 @@ for k in 0..=32 {
 // 2. Symmetric Hann: sum w = (N-1)/2 and sum w^2 = 3(N-1)/8, so
 //    CG = (N-1)/(2N) and ENBW = 1.5 N/(N-1). For N = 512: 0.4990 and 1.5029.
 let n = 512.0;
-let w = make_window::<f64>(WindowType::Hanning, nzu!(512));
+let w = try_make_window::<f64>(WindowType::Hanning, nzu!(512))?;
 let cg = w.iter().sum::<f64>() / n;
 let enbw = n * w.iter().map(|v| v * v).sum::<f64>() / w.iter().sum::<f64>().powi(2);
 assert!((cg - (n - 1.0) / (2.0 * n)).abs() < 1e-12);
@@ -194,8 +195,8 @@ assert!((w[256] - 0.999991).abs() < 1e-6);   // and no sample exactly at 1.0
 
 // The library's explainer measures the same numbers from the coefficients.
 let doc = topics::window(&WindowType::Hanning, 512, 16_000.0);
-assert!((doc.quantity("Coherent gain").unwrap().value - cg).abs() < 1e-12);
-assert!((doc.quantity("Equivalent noise bandwidth").unwrap().value - enbw).abs() < 1e-12);
+assert!((doc.quantity("Coherent gain").ok_or("missing quantity")?.value - cg).abs() < 1e-12);
+assert!((doc.quantity("Equivalent noise bandwidth").ok_or("missing quantity")?.value - enbw).abs() < 1e-12);
 
 // 3. Rectangular window: |W(f)| = |sin(pi f) / sin(pi f / N)|, so half a bin
 //    off, |W(1/2)/W(0)| = 1 / (N sin(pi / 2N)), i.e. 3.92 dB.
@@ -203,7 +204,8 @@ let ratio: f64 = 1.0 / (n * (PI / (2.0 * n)).sin());
 let loss = -20.0 * ratio.log10();
 assert!((loss - 3.92).abs() < 0.01);
 let rect = topics::window(&WindowType::Rectangular, 512, 16_000.0);
-assert!((rect.quantity("Scalloping loss").unwrap().value - loss).abs() < 0.01);
+assert!((rect.quantity("Scalloping loss").ok_or("missing quantity")?.value - loss).abs() < 0.01);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Ask the library to explain
@@ -218,8 +220,8 @@ use audio_samples::educational::{Explain, ExplainContext, topics};
 use spectrograms::WindowType;
 
 let dft = topics::dft(512, 16_000.0);
-assert_eq!(dft.quantity("Bin spacing").unwrap().value, 31.25);
-assert_eq!(dft.quantity("Non-redundant bins").unwrap().value, 257.0);
+assert_eq!(dft.quantity("Bin spacing").ok_or("missing quantity")?.value, 31.25);
+assert_eq!(dft.quantity("Non-redundant bins").ok_or("missing quantity")?.value, 257.0);
 
 // (window, coherent gain, ENBW in bins, peak side-lobe level in dB), N = 512
 for (wt, cg, enbw, psl) in [
@@ -229,13 +231,14 @@ for (wt, cg, enbw, psl) in [
     (WindowType::Blackman, 0.4192, 1.7301, -58.11),
 ] {
     let doc = wt.explain_with(&ExplainContext::new().with_n_fft(512).with_sample_rate(16_000.0));
-    assert!((doc.quantity("Coherent gain").unwrap().value - cg).abs() < 1e-4);
-    assert!((doc.quantity("Equivalent noise bandwidth").unwrap().value - enbw).abs() < 1e-4);
-    assert!((doc.quantity("Peak side-lobe level").unwrap().value - psl).abs() < 0.01);
+    assert!((doc.quantity("Coherent gain").ok_or("missing quantity")?.value - cg).abs() < 1e-4);
+    assert!((doc.quantity("Equivalent noise bandwidth").ok_or("missing quantity")?.value - enbw).abs() < 1e-4);
+    assert!((doc.quantity("Peak side-lobe level").ok_or("missing quantity")?.value - psl).abs() < 0.01);
 }
 let hann = WindowType::Hanning.explain_with(&ExplainContext::new().with_n_fft(512));
 assert!(hann.has_warning_containing("symmetric"));
 println!("{hann}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The table shows the standard trade-off: lower side lobes (less leakage from
@@ -260,7 +263,7 @@ bin.
 
 ```rust
 use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms, sample_rate, sine_wave};
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
@@ -268,7 +271,7 @@ let hann_mag = |v: Vec<f64>, fs: u32, n_fft: usize| -> Result<Vec<f64>, Box<dyn 
     let len = NonZeroUsize::new(v.len()).ok_or("empty signal")?;
     let n_fft = NonZeroUsize::new(n_fft).ok_or("n_fft is 0")?;
     let fs = std::num::NonZeroU32::new(fs).ok_or("sample rate is 0")?;
-    let w = make_window::<f64>(WindowType::Hanning, len);
+    let w = try_make_window::<f64>(WindowType::Hanning, len)?;
     Ok(AudioSamples::new_mono(ndarray::Array1::from(v), fs)?
         .apply_window_f64(&w)?.rfft(n_fft)?.row(0).to_vec())
 };

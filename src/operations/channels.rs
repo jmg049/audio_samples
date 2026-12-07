@@ -6,10 +6,11 @@
 //! use audio_samples::{AudioChannelOps, AudioSamples, sample_rate};
 //! use non_empty_slice::NonEmptyVec;
 //!
-//! let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0]).unwrap();
+//! let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0])?;
 //! let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-//! let stereo = audio.duplicate_to_channels(2).unwrap();
+//! let stereo = audio.duplicate_to_channels(2)?;
 //! assert_eq!(stereo.num_channels().get(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use crate::{
@@ -96,134 +97,119 @@ where
     /// use audio_samples::operations::types::MonoConversionMethod;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let stereo = audio.duplicate_to_channels(2).unwrap();
-    /// let mono = stereo.to_mono(MonoConversionMethod::Average).unwrap();
+    /// let stereo = audio.duplicate_to_channels(2)?;
+    /// let mono = stereo.to_mono(MonoConversionMethod::Average)?;
     /// assert!(mono.is_mono());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn to_mono(
         &self,
         method: MonoConversionMethod,
     ) -> AudioSampleResult<AudioSamples<'static, Self::Sample>> {
-        if self.num_channels().get() == 1 {
-            // return a borrowed version of self to avoid cloning
-            return Ok(AudioSamples::from_borrowed(
-                self.data().clone().into_owned(),
-                self.sample_rate(),
-            ));
-        }
+        let data = match self.data() {
+            AudioData::Multi(data) if data.dim().0.get() > 1 => data,
+            // One channel: already mono.
+            _ => {
+                return Ok(AudioSamples::from_borrowed(
+                    self.data().clone().into_owned(),
+                    self.sample_rate(),
+                ));
+            }
+        };
 
         match method {
-            MonoConversionMethod::Average => match self.data() {
-                AudioData::Mono(_) => {
-                    unreachable!("We check for mono at the start of the function")
-                }
-                AudioData::Multi(data) => {
-                    if data.dim().0.get() == 2
-                        && (T::BITS <= 24 || T::SAMPLE_TYPE == SampleType::F32)
-                    {
-                        // Stereo fast path: (L+R)*0.5 with f32 arithmetic so
-                        // LLVM can emit vaddps+vmulps (8-wide) rather than the
-                        // 4-wide f64 vaddpd+vmulpd path. Only used where it is
-                        // exact: f32 samples (an f32 sum is what f32 averaging
-                        // means) and integers of at most 24 bits, whose sum
-                        // fits the 24-bit f32 mantissa. f64 and i32 samples
-                        // take the f64 path below.
-                        let left = data.index_axis(Axis(0), 0);
-                        let right = data.index_axis(Axis(0), 1);
-                        let n = left.len();
-                        let mut mono_vec: Vec<T> = Vec::with_capacity(n);
-                        // SAFETY: we write exactly n elements before set_len.
-                        let dst = mono_vec.as_mut_ptr();
-                        if let (Some(ls), Some(rs)) = (left.as_slice(), right.as_slice()) {
-                            // Contiguous path: direct slice loop - vectorisable.
-                            for i in 0..n {
-                                let lf: f32 = ls[i].cast_into();
-                                let rf: f32 = rs[i].cast_into();
-                                let avg: f64 = ((lf + rf) * 0.5f32) as f64;
-                                // SAFETY: i < n and mono_vec was allocated with
-                                // capacity n, so dst.add(i) is in bounds and the
-                                // slot is uninitialised until this write.
-                                unsafe {
-                                    dst.add(i).write(raw_f64_to_sample::<T>(avg));
-                                }
-                            }
-                        } else if let Some(pairs) = interleaved_stereo(data.as_view()) {
-                            // Interleaved frames, as files decode: one pass over
-                            // memory in order.
-                            for (i, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
-                                let lf: f32 = pair[0].cast_into();
-                                let rf: f32 = pair[1].cast_into();
-                                let avg: f64 = ((lf + rf) * 0.5f32) as f64;
-                                // SAFETY: `pairs` holds n frames, so i < n and
-                                // mono_vec was allocated with capacity n.
-                                unsafe {
-                                    dst.add(i).write(raw_f64_to_sample::<T>(avg));
-                                }
-                            }
-                        } else {
-                            // Non-contiguous fallback: iterator path.
-                            for (i, (&l, &r)) in left.iter().zip(right.iter()).enumerate() {
-                                let lf: f32 = l.cast_into();
-                                let rf: f32 = r.cast_into();
-                                let avg: f64 = ((lf + rf) * 0.5f32) as f64;
-                                // SAFETY: the enumerate runs at most n iterations
-                                // and mono_vec was allocated with capacity n, so
-                                // dst.add(i) is in bounds for every write.
-                                unsafe {
-                                    dst.add(i).write(raw_f64_to_sample::<T>(avg));
-                                }
+            MonoConversionMethod::Average => {
+                if data.dim().0.get() == 2 && (T::BITS <= 24 || T::SAMPLE_TYPE == SampleType::F32) {
+                    // Stereo fast path: (L+R)*0.5 with f32 arithmetic so
+                    // LLVM can emit vaddps+vmulps (8-wide) rather than the
+                    // 4-wide f64 vaddpd+vmulpd path. Only used where it is
+                    // exact: f32 samples (an f32 sum is what f32 averaging
+                    // means) and integers of at most 24 bits, whose sum
+                    // fits the 24-bit f32 mantissa. f64 and i32 samples
+                    // take the f64 path below.
+                    let left = data.index_axis(Axis(0), 0);
+                    let right = data.index_axis(Axis(0), 1);
+                    let n = left.len();
+                    let mut mono_vec: Vec<T> = Vec::with_capacity(n);
+                    // SAFETY: we write exactly n elements before set_len.
+                    let dst = mono_vec.as_mut_ptr();
+                    if let (Some(ls), Some(rs)) = (left.as_slice(), right.as_slice()) {
+                        // Contiguous path: direct slice loop - vectorisable.
+                        for i in 0..n {
+                            let lf: f32 = ls[i].cast_into();
+                            let rf: f32 = rs[i].cast_into();
+                            let avg: f64 = ((lf + rf) * 0.5f32) as f64;
+                            // SAFETY: i < n and mono_vec was allocated with
+                            // capacity n, so dst.add(i) is in bounds and the
+                            // slot is uninitialised until this write.
+                            unsafe {
+                                dst.add(i).write(raw_f64_to_sample::<T>(avg));
                             }
                         }
-                        // SAFETY: both branches above write exactly n elements
-                        // into the first n slots of mono_vec, so all n are now
-                        // initialised and within the allocated capacity.
-                        unsafe {
-                            mono_vec.set_len(n);
+                    } else if let Some(pairs) = interleaved_stereo(data.as_view()) {
+                        // Interleaved frames, as files decode: one pass over
+                        // memory in order.
+                        for (i, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
+                            let lf: f32 = pair[0].cast_into();
+                            let rf: f32 = pair[1].cast_into();
+                            let avg: f64 = ((lf + rf) * 0.5f32) as f64;
+                            // SAFETY: `pairs` holds n frames, so i < n and
+                            // mono_vec was allocated with capacity n.
+                            unsafe {
+                                dst.add(i).write(raw_f64_to_sample::<T>(avg));
+                            }
                         }
-                        let mono = Array1::from(mono_vec);
-                        Ok(AudioSamples::new_mono(mono, self.sample_rate())?)
                     } else {
-                        // General path: sum the raw values in f64 and divide by
-                        // the channel count (no overflow for integer samples,
-                        // full precision for f64 and i32).
-                        let n_ch = data.dim().0.get() as f64;
-                        let mut sums = vec![0.0f64; data.ncols().get()];
-                        for row in data.as_view().outer_iter() {
-                            for (acc, &x) in sums.iter_mut().zip(row.iter()) {
-                                let v: f64 = x.cast_into();
-                                *acc += v;
+                        // Non-contiguous fallback: iterator path.
+                        for (i, (&l, &r)) in left.iter().zip(right.iter()).enumerate() {
+                            let lf: f32 = l.cast_into();
+                            let rf: f32 = r.cast_into();
+                            let avg: f64 = ((lf + rf) * 0.5f32) as f64;
+                            // SAFETY: the enumerate runs at most n iterations
+                            // and mono_vec was allocated with capacity n, so
+                            // dst.add(i) is in bounds for every write.
+                            unsafe {
+                                dst.add(i).write(raw_f64_to_sample::<T>(avg));
                             }
                         }
-                        let mono_data: Array1<T> = sums
-                            .into_iter()
-                            .map(|s| raw_f64_to_sample(s / n_ch))
-                            .collect();
-                        Ok(AudioSamples::new_mono(mono_data, self.sample_rate())?)
                     }
+                    // SAFETY: both branches above write exactly n elements
+                    // into the first n slots of mono_vec, so all n are now
+                    // initialised and within the allocated capacity.
+                    unsafe {
+                        mono_vec.set_len(n);
+                    }
+                    let mono = Array1::from(mono_vec);
+                    Ok(AudioSamples::new_mono(mono, self.sample_rate())?)
+                } else {
+                    // General path: sum the raw values in f64 and divide by
+                    // the channel count (no overflow for integer samples,
+                    // full precision for f64 and i32).
+                    let n_ch = data.dim().0.get() as f64;
+                    let mut sums = vec![0.0f64; data.ncols().get()];
+                    for row in data.as_view().outer_iter() {
+                        for (acc, &x) in sums.iter_mut().zip(row.iter()) {
+                            let v: f64 = x.cast_into();
+                            *acc += v;
+                        }
+                    }
+                    let mono_data: Array1<T> = sums
+                        .into_iter()
+                        .map(|s| raw_f64_to_sample(s / n_ch))
+                        .collect();
+                    Ok(AudioSamples::new_mono(mono_data, self.sample_rate())?)
                 }
-            },
-            MonoConversionMethod::Left => match self.data() {
-                AudioData::Mono(_) => {
-                    // This should not happen as we check for mono above
-                    unreachable!("We check for mono at the start of the function")
-                }
-                AudioData::Multi(data) => {
-                    let left_channel = data.index_axis(Axis(0), 0).to_owned();
-                    Ok(AudioSamples::new_mono(left_channel, self.sample_rate())?)
-                }
-            },
-            MonoConversionMethod::Right => match self.data() {
-                AudioData::Mono(_) => {
-                    // This should not happen as we check for mono above
-                    unreachable!("We check for mono at the start of the function")
-                }
-                AudioData::Multi(data) => {
-                    let right_channel = data.index_axis(Axis(0), 1).to_owned();
-                    Ok(AudioSamples::new_mono(right_channel, self.sample_rate())?)
-                }
-            },
+            }
+            MonoConversionMethod::Left => {
+                let left_channel = data.index_axis(Axis(0), 0).to_owned();
+                Ok(AudioSamples::new_mono(left_channel, self.sample_rate())?)
+            }
+            MonoConversionMethod::Right => {
+                let right_channel = data.index_axis(Axis(0), 1).to_owned();
+                Ok(AudioSamples::new_mono(right_channel, self.sample_rate())?)
+            }
             MonoConversionMethod::Weighted(weights) => {
                 match self.data() {
                     AudioData::Mono(_) => Ok(self.clone().into_owned()),
@@ -359,10 +345,11 @@ where
     /// use audio_samples::operations::types::StereoConversionMethod;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let stereo = audio.to_stereo(StereoConversionMethod::Duplicate).unwrap();
+    /// let stereo = audio.to_stereo(StereoConversionMethod::Duplicate)?;
     /// assert_eq!(stereo.num_channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn to_stereo(
         &self,
@@ -484,10 +471,11 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let quad = audio.duplicate_to_channels(4).unwrap();
+    /// let quad = audio.duplicate_to_channels(4)?;
     /// assert_eq!(quad.num_channels().get(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn duplicate_to_channels(
         &self,
@@ -558,11 +546,12 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let stereo = audio.duplicate_to_channels(2).unwrap();
-    /// let ch0 = stereo.extract_channel(0).unwrap();
+    /// let stereo = audio.duplicate_to_channels(2)?;
+    /// let ch0 = stereo.extract_channel(0)?;
     /// assert!(ch0.is_mono());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn extract_channel(&self, channel_index: usize) -> AudioSampleResult<AudioSamples<'static, T>> {
         if channel_index >= self.num_channels().get() as usize {
@@ -608,11 +597,12 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let stereo = audio.duplicate_to_channels(2).unwrap();
-    /// let ch1 = stereo.borrow_channel(1).unwrap();
+    /// let stereo = audio.duplicate_to_channels(2)?;
+    /// let ch1 = stereo.borrow_channel(1)?;
     /// assert!(ch1.is_mono());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn borrow_channel(&self, channel_index: usize) -> AudioSampleResult<AudioSamples<'_, T>> {
         if channel_index >= self.num_channels().get() as usize {
@@ -665,10 +655,11 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let mut stereo = audio.duplicate_to_channels(2).unwrap();
+    /// let mut stereo = audio.duplicate_to_channels(2)?;
     /// assert!(stereo.swap_channels_in_place(0, 1).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn swap_channels_in_place(
         &mut self,
@@ -738,10 +729,11 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let mut stereo = audio.duplicate_to_channels(2).unwrap();
-    /// stereo.pan_in_place(0.5).unwrap();
+    /// let mut stereo = audio.duplicate_to_channels(2)?;
+    /// stereo.pan_in_place(0.5)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn pan_in_place(&mut self, pan_value: f64) -> AudioSampleResult<()> {
         match self.data_mut() {
@@ -810,10 +802,11 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let mut stereo = audio.duplicate_to_channels(2).unwrap();
-    /// stereo.balance_in_place(-0.3).unwrap();
+    /// let mut stereo = audio.duplicate_to_channels(2)?;
+    /// stereo.balance_in_place(-0.3)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn balance_in_place(&mut self, balance: f64) -> AudioSampleResult<()> {
         match self.data_mut() {
@@ -878,10 +871,11 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let mut stereo = audio.duplicate_to_channels(2).unwrap();
-    /// stereo.apply_to_channel_in_place(1, |s| s * 0.5).unwrap();
+    /// let mut stereo = audio.duplicate_to_channels(2)?;
+    /// stereo.apply_to_channel_in_place(1, |s| s * 0.5)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_to_channel_in_place<F>(
         &mut self,
@@ -940,14 +934,15 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::{NonEmptySlice, NonEmptyVec};
     ///
-    /// let s0 = NonEmptyVec::new(vec![1.0f32, 0.5]).unwrap();
-    /// let s1 = NonEmptyVec::new(vec![-1.0f32, -0.5]).unwrap();
+    /// let s0 = NonEmptyVec::new(vec![1.0f32, 0.5])?;
+    /// let s1 = NonEmptyVec::new(vec![-1.0f32, -0.5])?;
     /// let ch0: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(s0, sample_rate!(44100));
     /// let ch1: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(s1, sample_rate!(44100));
     /// let arr = [ch0, ch1];
-    /// let channels = NonEmptySlice::new(&arr).unwrap();
-    /// let stereo = <AudioSamples<'_, f32> as AudioChannelOps>::interleave_channels(channels).unwrap();
+    /// let channels = NonEmptySlice::new(&arr).ok_or("the input is empty")?;
+    /// let stereo = <AudioSamples<'_, f32> as AudioChannelOps>::interleave_channels(channels)?;
     /// assert_eq!(stereo.num_channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn interleave_channels(
         channels: &NonEmptySlice<AudioSamples<'_, T>>,
@@ -979,12 +974,13 @@ where
     /// use audio_samples::operations::traits::AudioChannelOps;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5])?;
     /// let audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let stereo = audio.duplicate_to_channels(2).unwrap();
-    /// let channels = stereo.deinterleave_channels().unwrap();
+    /// let stereo = audio.duplicate_to_channels(2)?;
+    /// let channels = stereo.deinterleave_channels()?;
     /// assert_eq!(channels.len(), 2);
     /// assert!(channels[0].is_mono());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn deinterleave_channels(&self) -> AudioSampleResult<Vec<AudioSamples<'static, T>>> {
         let num_channels = self.num_channels().get();
@@ -1090,9 +1086,10 @@ where
 ///
 /// // Stereo interleaved: [L0, R0, L1, R1, L2, R2]
 /// let mut buf = vec![1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0];
-/// deinterleave(&mut buf, 2).unwrap();
+/// deinterleave(&mut buf, 2)?;
 /// // Planar: [L0, L1, L2, R0, R1, R2]
 /// assert_eq!(buf, [1.0, 3.0, 5.0, 2.0, 4.0, 6.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn deinterleave<T: AudioSample + 'static>(

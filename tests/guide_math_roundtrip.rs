@@ -7,6 +7,14 @@
 //! `tests/reference/hooks/check_guide_rustdoc_math.py` makes the same check on
 //! the HTML that `cargo doc` actually produces.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 #[path = "../build_support/rustdoc_math.rs"]
 #[allow(dead_code)]
 mod rustdoc_math;

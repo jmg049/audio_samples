@@ -1,6 +1,14 @@
 #![cfg(all(feature = "statistics", feature = "transforms", feature = "processing"))]
 //! Regression tests for statistics, signal comparison and sample-rate detection.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::f64::consts::PI;
 use std::num::NonZeroUsize;
 

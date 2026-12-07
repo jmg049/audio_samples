@@ -81,7 +81,8 @@ use crate::operations::spectrum::{
 use crate::utils::layout::{col, for_each_col_tile, for_each_row_tile, row};
 use crate::utils::vmath::{ln_in_place, log10_f64};
 use crate::{
-    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample,
+    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, LayoutError, ParameterError,
+    StandardSample,
 };
 
 // =============================================================================
@@ -186,10 +187,10 @@ fn all_finite<F: AudioFloat>(s: &ArrayView3<'_, F>) -> bool {
 }
 
 /// The `(1, frames)` output row of channel `c` as a slice.
-fn out_row<F: AudioFloat>(out: &mut Array3<F>, c: usize) -> &mut [F] {
+fn out_row<F: AudioFloat>(out: &mut Array3<F>, c: usize) -> AudioSampleResult<&mut [F]> {
     out.index_axis_mut(Axis(0), c)
         .into_slice()
-        .expect("a fresh (channels, 1, frames) array")
+        .ok_or_else(|| LayoutError::non_contiguous("feature output row").into())
 }
 
 fn check_freq(what: &str, freq: &[f64], n_bins: usize) -> AudioSampleResult<()> {
@@ -218,30 +219,12 @@ fn pow_exact<F: AudioFloat>(x: F, p: f64) -> F {
     }
 }
 
-/// Source index into a signal of length `len` for padded position `i` (`None` =
-/// constant zero). The mirror modes repeat periodically.
-fn pad_source_index(i: isize, len: usize, mode: StftPadMode) -> Option<usize> {
+/// The sample of a length-`len` signal that symmetric padding places at index `i`.
+fn symmetric_source_index(i: isize, len: usize) -> usize {
     let n = len as isize;
-    if (0..n).contains(&i) {
-        return Some(i as usize);
-    }
-    match mode {
-        StftPadMode::Constant => None,
-        StftPadMode::Edge => Some(if i < 0 { 0 } else { len - 1 }),
-        StftPadMode::Reflect => {
-            if len == 1 {
-                return Some(0);
-            }
-            let period = 2 * (n - 1);
-            let m = i.rem_euclid(period);
-            Some(if m < n { m } else { period - m } as usize)
-        }
-        StftPadMode::Symmetric => {
-            let period = 2 * n;
-            let m = i.rem_euclid(period);
-            Some(if m < n { m } else { period - 1 - m } as usize)
-        }
-    }
+    let period = 2 * n;
+    let m = i.rem_euclid(period);
+    (if m < n { m } else { period - 1 - m }) as usize
 }
 
 /// Number of whole frames in a signal of length `len`, or an error if the (padded)
@@ -925,9 +908,10 @@ impl PolyFeaturesConfig {
 /// let mut s = Array3::<f64>::zeros((1, 5, 2));
 /// s[[0, 1, 0]] = 1.0;
 /// s[[0, 3, 0]] = 1.0;
-/// let c = spectral_centroid_from_spectrogram(s.view(), &[0.0, 100.0, 200.0, 300.0, 400.0]).unwrap();
+/// let c = spectral_centroid_from_spectrogram(s.view(), &[0.0, 100.0, 200.0, 300.0, 400.0])?;
 /// assert_eq!(c[[0, 0, 0]], 200.0);
 /// assert_eq!(c[[0, 0, 1]], 0.0); // silent frame
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -939,7 +923,7 @@ pub fn spectral_centroid_from_spectrogram<F: AudioFloat>(
 ) -> AudioSampleResult<Array3<F>> {
     check_spectrogram("spectral_centroid", &s)?;
     check_freq("spectral_centroid", freq, s.dim().1)?;
-    Ok(centroid_unchecked(&s, freq))
+    centroid_unchecked(&s, freq)
 }
 
 /// The sum over the bins of each frame of a tile (rows contiguous, see
@@ -964,13 +948,16 @@ fn freq_as<F: AudioFloat>(freq: &[f64]) -> Vec<F> {
     freq.iter().map(|&f| F::of(f)).collect()
 }
 
-fn centroid_unchecked<F: AudioFloat>(s: &ArrayView3<'_, F>, freq: &[f64]) -> Array3<F> {
+fn centroid_unchecked<F: AudioFloat>(
+    s: &ArrayView3<'_, F>,
+    freq: &[f64],
+) -> AudioSampleResult<Array3<F>> {
     let freq = freq_as::<F>(freq);
     let (n_ch, _, n_frames) = s.dim();
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     let mut len = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let len = &mut len[..w];
@@ -983,7 +970,7 @@ fn centroid_unchecked<F: AudioFloat>(s: &ArrayView3<'_, F>, freq: &[f64]) -> Arr
             }
         });
     }
-    out
+    Ok(out)
 }
 
 /// [`spectral_centroid_from_spectrogram`] with a frequency for every bin of every
@@ -1011,10 +998,11 @@ fn centroid_unchecked<F: AudioFloat>(s: &ArrayView3<'_, F>, freq: &[f64]) -> Arr
 /// use ndarray::Array3;
 ///
 /// let s = Array3::<f64>::ones((1, 2, 2));
-/// let f = Array3::from_shape_vec((1, 2, 2), vec![100.0, 200.0, 300.0, 400.0]).unwrap();
-/// let c = spectral_centroid_from_spectrogram_with_freqs(s.view(), f.view()).unwrap();
+/// let f = Array3::from_shape_vec((1, 2, 2), vec![100.0, 200.0, 300.0, 400.0])?;
+/// let c = spectral_centroid_from_spectrogram_with_freqs(s.view(), f.view())?;
 /// assert_eq!(c[[0, 0, 0]], 200.0);
 /// assert_eq!(c[[0, 0, 1]], 300.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn spectral_centroid_from_spectrogram_with_freqs<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1022,7 +1010,7 @@ pub fn spectral_centroid_from_spectrogram_with_freqs<F: AudioFloat>(
 ) -> AudioSampleResult<Array3<F>> {
     check_spectrogram("spectral_centroid", &s)?;
     check_freq_matrix("spectral_centroid", &freq, &s)?;
-    Ok(centroid_varying(&s, &freq))
+    centroid_varying(&s, &freq)
 }
 
 fn check_freq_matrix<F: AudioFloat>(
@@ -1045,39 +1033,46 @@ fn check_freq_matrix<F: AudioFloat>(
 
 /// The frequencies of channel `c` in bin `k` for frames `t0..t0 + len`, in a
 /// standard-layout `freq`.
-fn freq_row<'a, F: AudioFloat>(
-    freq: &'a ndarray::ArrayBase<ndarray::CowRepr<'_, F>, ndarray::Ix3>,
+fn freq_row<F: AudioFloat>(
+    freq: &[F],
+    (n_ch, n_bins, n_frames): (usize, usize, usize),
     c: usize,
     k: usize,
     t0: usize,
     len: usize,
-) -> &'a [F] {
-    let (n_ch, n_bins, n_frames) = freq.dim();
+) -> &[F] {
     let start = (if n_ch == 1 { 0 } else { c } * n_bins + k) * n_frames + t0;
-    &freq.as_slice().expect("standard layout")[start..start + len]
+    &freq[start..start + len]
 }
 
-fn centroid_varying<F: AudioFloat>(s: &ArrayView3<'_, F>, freq: &ArrayView3<'_, F>) -> Array3<F> {
+fn centroid_varying<F: AudioFloat>(
+    s: &ArrayView3<'_, F>,
+    freq: &ArrayView3<'_, F>,
+) -> AudioSampleResult<Array3<F>> {
     let freq = freq.as_standard_layout();
+    let freq_dims = freq.dim();
+    let freq = freq
+        .as_slice()
+        .ok_or_else(|| LayoutError::non_contiguous("spectral_centroid frequencies"))?;
     let (n_ch, n_bins, n_frames) = s.dim();
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     let mut len = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let len = &mut len[..w];
             l1_lengths_tile(&tile, len);
             let o = &mut o[t0..t0 + w];
             for k in 0..n_bins {
-                let fk = freq_row(&freq, c, k, t0, w);
+                let fk = freq_row(freq, freq_dims, c, k, t0, w);
                 for (((o, &v), &l), &f) in o.iter_mut().zip(row(&tile, k)).zip(len.iter()).zip(fk) {
                     *o += f * (v / l);
                 }
             }
         });
     }
-    out
+    Ok(out)
 }
 
 /// Computes the order-`p` spectral bandwidth of every frame.
@@ -1116,8 +1111,9 @@ fn centroid_varying<F: AudioFloat>(s: &ArrayView3<'_, F>, freq: &ArrayView3<'_, 
 /// s[[0, 2, 0]] = 1.0;
 /// let bw = spectral_bandwidth_from_spectrogram(
 ///     s.view(), &[0.0, 50.0, 100.0], None, &SpectralBandwidthConfig::default(),
-/// ).unwrap();
+/// )?;
 /// assert!((bw[[0, 0, 0]] - 50.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn spectral_bandwidth_from_spectrogram<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1149,7 +1145,7 @@ pub fn spectral_bandwidth_from_spectrogram<F: AudioFloat>(
             c
         }
         None => {
-            computed = centroid_unchecked(&s, freq);
+            computed = centroid_unchecked(&s, freq)?;
             computed.view()
         }
     };
@@ -1159,7 +1155,7 @@ pub fn spectral_bandwidth_from_spectrogram<F: AudioFloat>(
     let mut len = vec![F::one(); n_frames];
     let mut cent = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let len = &mut len[..w];
@@ -1232,11 +1228,12 @@ pub fn spectral_bandwidth_from_spectrogram<F: AudioFloat>(
 /// use ndarray::Array3;
 ///
 /// let s = Array3::<f64>::ones((1, 2, 1));
-/// let f = Array3::from_shape_vec((1, 2, 1), vec![0.0, 100.0]).unwrap();
+/// let f = Array3::from_shape_vec((1, 2, 1), vec![0.0, 100.0])?;
 /// let bw = spectral_bandwidth_from_spectrogram_with_freqs(
 ///     s.view(), f.view(), None, &SpectralBandwidthConfig::default(),
-/// ).unwrap();
+/// )?;
 /// assert!((bw[[0, 0, 0]] - 50.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn spectral_bandwidth_from_spectrogram_with_freqs<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1268,17 +1265,21 @@ pub fn spectral_bandwidth_from_spectrogram_with_freqs<F: AudioFloat>(
             c
         }
         None => {
-            computed = centroid_varying(&s, &freq);
+            computed = centroid_varying(&s, &freq)?;
             computed.view()
         }
     };
     let p = config.p;
     let freq = freq.as_standard_layout();
+    let freq_dims = freq.dim();
+    let freq = freq
+        .as_slice()
+        .ok_or_else(|| LayoutError::non_contiguous("spectral_bandwidth frequencies"))?;
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     let mut len = vec![F::one(); n_frames];
     let mut cent = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let len = &mut len[..w];
@@ -1291,7 +1292,7 @@ pub fn spectral_bandwidth_from_spectrogram_with_freqs<F: AudioFloat>(
             }
             let o = &mut o[t0..t0 + w];
             for k in 0..n_bins {
-                let fk = freq_row(&freq, c, k, t0, w);
+                let fk = freq_row(freq, freq_dims, c, k, t0, w);
                 let terms = o
                     .iter_mut()
                     .zip(row(&tile, k))
@@ -1356,11 +1357,12 @@ pub fn spectral_bandwidth_from_spectrogram_with_freqs<F: AudioFloat>(
 /// };
 /// use ndarray::Array3;
 ///
-/// let s = Array3::from_shape_vec((1, 4, 1), vec![1.0, 1.0, 1.0, 1.0]).unwrap();
+/// let s = Array3::from_shape_vec((1, 4, 1), vec![1.0, 1.0, 1.0, 1.0])?;
 /// let r = spectral_rolloff_from_spectrogram(
 ///     s.view(), &[0.0, 10.0, 20.0, 30.0], &SpectralRolloffConfig::new().with_roll_percent(0.5),
-/// ).unwrap();
+/// )?;
 /// assert_eq!(r[[0, 0, 0]], 10.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn spectral_rolloff_from_spectrogram<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1382,19 +1384,23 @@ pub fn spectral_rolloff_from_spectrogram<F: AudioFloat>(
     check_freq("spectral_rolloff", freq, n_bins)?;
     let freq = freq_as::<F>(freq);
     let rp = F::of(rp);
-    Ok(rolloff_body(s, &freq, rp))
+    rolloff_body(s, &freq, rp)
 }
 
 /// The roll-off frequencies of a checked spectrogram, `rp` the roll-off
 /// fraction and `freq` the bin frequencies.
-fn rolloff_body<F: AudioFloat>(s: ArrayView3<'_, F>, freq: &[F], rp: F) -> Array3<F> {
+fn rolloff_body<F: AudioFloat>(
+    s: ArrayView3<'_, F>,
+    freq: &[F],
+    rp: F,
+) -> AudioSampleResult<Array3<F>> {
     let (n_ch, _, n_frames) = s.dim();
     let n_bins = freq.len();
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     let mut acc = vec![F::zero(); n_frames];
     let mut threshold = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let (acc, threshold) = (&mut acc[..w], &mut threshold[..w]);
@@ -1429,7 +1435,7 @@ fn rolloff_body<F: AudioFloat>(s: ArrayView3<'_, F>, freq: &[F], rp: F) -> Array
             }
         });
     }
-    out
+    Ok(out)
 }
 
 /// [`spectral_rolloff_from_spectrogram`] with a frequency for every bin of every frame,
@@ -1462,12 +1468,13 @@ fn rolloff_body<F: AudioFloat>(s: ArrayView3<'_, F>, freq: &[F], rp: F) -> Array
 /// };
 /// use ndarray::Array3;
 ///
-/// let s = Array3::from_shape_vec((1, 4, 1), vec![1.0, 1.0, 1.0, 1.0]).unwrap();
-/// let f = Array3::from_shape_vec((1, 4, 1), vec![0.0, 15.0, 20.0, 30.0]).unwrap();
+/// let s = Array3::from_shape_vec((1, 4, 1), vec![1.0, 1.0, 1.0, 1.0])?;
+/// let f = Array3::from_shape_vec((1, 4, 1), vec![0.0, 15.0, 20.0, 30.0])?;
 /// let r = spectral_rolloff_from_spectrogram_with_freqs(
 ///     s.view(), f.view(), &SpectralRolloffConfig::new().with_roll_percent(0.5),
-/// ).unwrap();
+/// )?;
 /// assert_eq!(r[[0, 0, 0]], 15.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn spectral_rolloff_from_spectrogram_with_freqs<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1488,12 +1495,16 @@ pub fn spectral_rolloff_from_spectrogram_with_freqs<F: AudioFloat>(
     let (n_ch, n_bins, n_frames) = s.dim();
     check_freq_matrix("spectral_rolloff", &freq, &s)?;
     let freq = freq.as_standard_layout();
+    let freq_dims = freq.dim();
+    let freq = freq
+        .as_slice()
+        .ok_or_else(|| LayoutError::non_contiguous("spectral_rolloff frequencies"))?;
     let rp = F::of(rp);
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     let mut acc = vec![F::zero(); n_frames];
     let mut threshold = vec![F::zero(); n_frames];
     for c in 0..n_ch {
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         for_each_row_tile(s.index_axis(Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             let (acc, threshold) = (&mut acc[..w], &mut threshold[..w]);
@@ -1510,7 +1521,7 @@ pub fn spectral_rolloff_from_spectrogram_with_freqs<F: AudioFloat>(
             let o = &mut o[t0..t0 + w];
             o.fill(F::nan());
             for k in 0..n_bins {
-                let fk = freq_row(&freq, c, k, t0, w);
+                let fk = freq_row(freq, freq_dims, c, k, t0, w);
                 for (((a, o), &v), (&th, &f)) in acc
                     .iter_mut()
                     .zip(o.iter_mut())
@@ -1557,8 +1568,9 @@ pub fn spectral_rolloff_from_spectrogram_with_freqs<F: AudioFloat>(
 /// use ndarray::Array3;
 ///
 /// let flat = Array3::<f64>::ones((1, 8, 1));
-/// let f = spectral_flatness_from_spectrogram(flat.view(), &SpectralFlatnessConfig::default()).unwrap();
+/// let f = spectral_flatness_from_spectrogram(flat.view(), &SpectralFlatnessConfig::default())?;
 /// assert!((f[[0, 0, 0]] - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1585,7 +1597,7 @@ pub fn spectral_flatness_from_spectrogram<F: AudioFloat>(
     let mut p_row = vec![F::zero(); n_frames];
     for c in 0..n_ch {
         let sc = s.index_axis(Axis(0), c);
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         if n_frames > 1 && sc.strides()[0] == 1 {
             flatness_columns(sc, o, amin, power, n);
             continue;
@@ -1636,16 +1648,12 @@ fn flatness_columns<F: AudioFloat>(sc: ArrayView2<'_, F>, o: &mut [F], amin: F, 
         let g = G.min(n_frames - t);
         for j in 0..g {
             let column = sc.column(t + j);
-            let column = column.to_slice().expect("unit row stride");
             let pj = &mut p[j * n_bins..(j + 1) * n_bins];
-            if power == 2.0 {
-                for (p, &v) in pj.iter_mut().zip(column) {
-                    *p = amin.max(v * v);
-                }
-            } else {
-                for (p, &v) in pj.iter_mut().zip(column) {
-                    *p = amin.max(pow_exact(v, power));
-                }
+            // The caller passes columns with unit row stride, so the slice path is
+            // the one taken.
+            match column.to_slice() {
+                Some(c) => clamped_powers(pj, c, amin, power),
+                None => clamped_powers(pj, column.iter(), amin, power),
             }
         }
         let mut su = [F::zero(); G];
@@ -1657,6 +1665,43 @@ fn flatness_columns<F: AudioFloat>(sc: ArrayView2<'_, F>, o: &mut [F], amin: F, 
             o[t + j] = (ls[j] / n).exp() / (su[j] / n);
         }
         t += g;
+    }
+}
+
+/// `sum_k x[k]^2`, with the bins where `edge(k)` holds counted half.
+#[inline(always)]
+fn edge_weighted_energy<'v, F: AudioFloat>(
+    values: impl IntoIterator<Item = &'v F>,
+    edge: &impl Fn(usize) -> bool,
+    half: F,
+) -> F {
+    let mut a = F::zero();
+    for (k, &v) in values.into_iter().enumerate() {
+        let mut x = v * v;
+        if edge(k) {
+            x *= half;
+        }
+        a += x;
+    }
+    a
+}
+
+/// `p[k] = max(amin, |v[k]|^power)` for the values of one column.
+#[inline(always)]
+fn clamped_powers<'v, F: AudioFloat>(
+    p: &mut [F],
+    values: impl IntoIterator<Item = &'v F>,
+    amin: F,
+    power: f64,
+) {
+    if power == 2.0 {
+        for (p, &v) in p.iter_mut().zip(values) {
+            *p = amin.max(v * v);
+        }
+    } else {
+        for (p, &v) in p.iter_mut().zip(values) {
+            *p = amin.max(pow_exact(v, power));
+        }
     }
 }
 
@@ -1725,9 +1770,10 @@ fn lockstep_sums<F: AudioFloat>(p: &[F], n: usize, g: usize, acc: &mut [F; 8]) {
 /// let freqs = fft_frequencies(2048, 22050.0);
 /// let c = spectral_contrast_from_spectrogram(
 ///     s.view(), &freqs, 22050.0, &SpectralContrastConfig::default(),
-/// ).unwrap();
+/// )?;
 /// assert_eq!(c.dim(), (1, 7, 3));
 /// assert!(c.iter().all(|&v| v.abs() < 1e-12)); // a flat spectrum has no contrast
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1911,9 +1957,10 @@ fn empty_band(k: usize, f_low: f64, f_high: f64) -> AudioSampleError {
 ///
 /// let freq = [0.0, 1.0, 2.0, 3.0];
 /// let s = Array3::from_shape_fn((1, 4, 1), |(_, k, _)| 2.0 * freq[k] + 1.0);
-/// let p = poly_features_from_spectrogram(s.view(), &freq, &PolyFeaturesConfig::default()).unwrap();
+/// let p = poly_features_from_spectrogram(s.view(), &freq, &PolyFeaturesConfig::default())?;
 /// assert!((p[[0, 0, 0]] - 2.0).abs() < 1e-12); // slope
 /// assert!((p[[0, 1, 0]] - 1.0).abs() < 1e-12); // intercept
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn poly_features_from_spectrogram<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -1978,11 +2025,12 @@ pub fn poly_features_from_spectrogram<F: AudioFloat>(
 /// };
 /// use ndarray::Array3;
 ///
-/// let s = Array3::from_shape_vec((1, 3, 2), vec![1.0_f64, 1.0, 3.0, 2.0, 5.0, 3.0]).unwrap();
-/// let f = Array3::from_shape_vec((1, 3, 2), vec![0.0, 0.0, 1.0, 10.0, 2.0, 20.0]).unwrap();
-/// let p = poly_features_from_spectrogram_with_freqs(s.view(), f.view(), &PolyFeaturesConfig::default()).unwrap();
+/// let s = Array3::from_shape_vec((1, 3, 2), vec![1.0_f64, 1.0, 3.0, 2.0, 5.0, 3.0])?;
+/// let f = Array3::from_shape_vec((1, 3, 2), vec![0.0, 0.0, 1.0, 10.0, 2.0, 20.0])?;
+/// let p = poly_features_from_spectrogram_with_freqs(s.view(), f.view(), &PolyFeaturesConfig::default())?;
 /// assert!((p[[0, 0, 0]] - 2.0).abs() < 1e-12); // frame 0: slope 2
 /// assert!((p[[0, 0, 1]] - 0.1).abs() < 1e-12); // frame 1: slope 0.1
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn poly_features_from_spectrogram_with_freqs<F: AudioFloat, G: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -2427,8 +2475,9 @@ fn rms_rows<F: AudioFloat>(
 /// // A DC frame of ones (length 8) has DFT bin 0 = 8.
 /// let mut s = Array3::<f64>::zeros((1, 5, 1));
 /// s[[0, 0, 0]] = 8.0;
-/// let r = rms_from_spectrogram(s.view(), nzu!(8)).unwrap();
+/// let r = rms_from_spectrogram(s.view(), nzu!(8))?;
 /// assert!((r[[0, 0, 0]] - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn rms_from_spectrogram<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -2453,15 +2502,20 @@ pub fn rms_from_spectrogram<F: AudioFloat>(
     let mut acc = vec![F::zero(); n_frames];
     for c in 0..n_ch {
         let sc = s.index_axis(Axis(0), c);
-        let o = out_row(&mut out, c);
+        let o = out_row(&mut out, c)?;
         if n_frames > 1 && sc.strides()[0] == 1 {
             // Contiguous frames (Fortran order): 8 frames at a time, each
             // summed over the bins in ascending order as below.
             const G: usize = 8;
             let mut t = 0;
             while t + G <= n_frames {
-                let cols: [&[F]; G] =
-                    std::array::from_fn(|j| sc.column(t + j).to_slice().expect("unit row stride"));
+                let mut cols: [&[F]; G] = [&[]; G];
+                for (j, col) in cols.iter_mut().enumerate() {
+                    *col = sc
+                        .column(t + j)
+                        .to_slice()
+                        .ok_or_else(|| LayoutError::non_contiguous("rms"))?;
+                }
                 let mut a = [F::zero(); G];
                 let add_edge = |a: &mut [F; G], k: usize| {
                     for j in 0..G {
@@ -2491,15 +2545,11 @@ pub fn rms_from_spectrogram<F: AudioFloat>(
             }
             for (tt, o) in o.iter_mut().enumerate().skip(t) {
                 let column = sc.column(tt);
-                let column = column.to_slice().expect("unit row stride");
-                let mut a = F::zero();
-                for (k, &v) in column.iter().enumerate() {
-                    let mut x = v * v;
-                    if edge(k) {
-                        x *= half;
-                    }
-                    a += x;
-                }
+                // Unit row stride (checked above): the slice path is the one taken.
+                let a = match column.to_slice() {
+                    Some(c) => edge_weighted_energy(c, &edge, half),
+                    None => edge_weighted_energy(column.iter(), &edge, half),
+                };
                 *o = finish(a);
             }
             continue;
@@ -2723,8 +2773,11 @@ fn zcr_rows<F: AudioFloat>(
     let signal = signal.as_standard_layout();
     let rows: Vec<&[F]> = signal
         .outer_iter()
-        .map(|row| row.to_slice().expect("rows of a standard-layout array"))
-        .collect();
+        .map(|row| {
+            row.to_slice()
+                .ok_or_else(|| LayoutError::non_contiguous("zero_crossing_rate").into())
+        })
+        .collect::<AudioSampleResult<_>>()?;
     let threshold = match config.ref_magnitude {
         ZeroCrossingReference::None => F::of(config.threshold),
         ZeroCrossingReference::Value(v) => F::of(config.threshold * v),
@@ -2764,15 +2817,17 @@ fn zcr_rows<F: AudioFloat>(
         bounds.push(clamp(t * hop + 1));
         bounds.push(clamp(t * hop + fl));
     }
-    let mut sorted = bounds.clone();
-    sorted.sort_unstable();
-    sorted.dedup();
-    let mut d_at = vec![0_usize; sorted.len()];
+    // The positions of `bounds` in ascending order of bound.
+    let mut order: Vec<usize> = (0..bounds.len()).collect();
+    order.sort_unstable_by_key(|&i| bounds[i]);
+    // `d_of_bound[i]` is D(bounds[i]).
+    let mut d_of_bound = vec![0_usize; bounds.len()];
     let mut out = Array3::<F>::zeros((n_ch, 1, n_frames));
     for (c, x) in rows.iter().enumerate() {
         let mut total = 0_usize;
         let mut prev = 1_usize; // pairs start at m = 1
-        for (d, &j) in d_at.iter_mut().zip(&sorted) {
+        for &i in &order {
+            let j = bounds[i];
             if j > prev {
                 total += x[prev - 1..j]
                     .windows(2)
@@ -2780,15 +2835,10 @@ fn zcr_rows<F: AudioFloat>(
                     .sum::<usize>();
                 prev = j;
             }
-            *d = total;
+            d_of_bound[i] = total;
         }
-        let d_of = |j: usize| {
-            d_at[sorted
-                .binary_search(&j)
-                .expect("bound is in the sorted list")]
-        };
         for t in 0..n_frames {
-            let count = usize::from(config.pad) + d_of(bounds[2 * t + 1]) - d_of(bounds[2 * t]);
+            let count = usize::from(config.pad) + d_of_bound[2 * t + 1] - d_of_bound[2 * t];
             out[[c, 0, t]] = F::of_usize(count) / F::of_usize(fl);
         }
     }
@@ -2834,9 +2884,10 @@ fn zcr_rows<F: AudioFloat>(
 ///
 /// let cfg = PcenConfig::new(nzu!(512)).with_power(0.25);
 /// // b from the time constant: 0.4 s at 22050 Hz / 512 hop.
-/// let b = cfg.smoothing_coefficient(22050.0).unwrap();
+/// let b = cfg.smoothing_coefficient(22050.0)?;
 /// assert!((b - 0.0573).abs() < 1e-3);
 /// assert_eq!(PcenConfig::librosa().hop_length.get(), 512);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PcenConfig {
@@ -3031,9 +3082,10 @@ impl PcenConfig {
 /// use ndarray::Array3;
 ///
 /// let s = Array3::<f64>::from_elem((1, 4, 10), 1e3);
-/// let p = pcen(s.view(), 22050.0, &PcenConfig::librosa()).unwrap();
+/// let p = pcen(s.view(), 22050.0, &PcenConfig::librosa())?;
 /// assert_eq!(p.dim(), (1, 4, 10));
 /// assert!(p.iter().all(|v| v.is_finite() && *v >= 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -3094,12 +3146,13 @@ pub fn pcen<F: AudioFloat>(
 ///
 /// let x = Array3::from_shape_fn((1, 3, 20), |(_, k, t)| 1.0 + (k + t) as f64);
 /// let cfg = PcenConfig::new(nzu!(512));
-/// let whole = pcen(x.view(), 22050.0, &cfg).unwrap();
+/// let whole = pcen(x.view(), 22050.0, &cfg)?;
 /// // Streaming in two blocks gives the same result.
-/// let (a, zf) = pcen_with_state(x.slice(s![.., .., ..8]), 22050.0, &cfg, None, None).unwrap();
-/// let (b, _) = pcen_with_state(x.slice(s![.., .., 8..]), 22050.0, &cfg, None, Some(zf.view())).unwrap();
+/// let (a, zf) = pcen_with_state(x.slice(s![.., .., ..8]), 22050.0, &cfg, None, None)?;
+/// let (b, _) = pcen_with_state(x.slice(s![.., .., 8..]), 22050.0, &cfg, None, Some(zf.view()))?;
 /// assert!((a[[0, 1, 7]] - whole[[0, 1, 7]]).abs() < 1e-12);
 /// assert!((b[[0, 1, 0]] - whole[[0, 1, 8]]).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn pcen_with_state<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -3160,9 +3213,13 @@ pub fn pcen_with_state<F: AudioFloat>(
     for c in 0..n_ch {
         let rc = reference.index_axis(Axis(0), c);
         let rc = rc.as_standard_layout();
-        let rc = rc.as_slice().expect("standard layout");
+        let rc = rc
+            .as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("pcen reference"))?;
         let mut oc = out.index_axis_mut(Axis(0), c);
-        let oc = oc.as_slice_mut().expect("a fresh standard-layout array");
+        let oc = oc
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("pcen output"))?;
         // Direct-form II transposed: out = M. Four
         // bins at a time, so that their recurrences overlap.
         let mut k = 0;
@@ -3249,8 +3306,7 @@ fn maximum_filter_bins<F: AudioFloat>(s: &ArrayView3<'_, F>, size: usize) -> Arr
             for t in 0..n_frames {
                 let mut m = F::neg_infinity();
                 for j in 0..span {
-                    let src = pad_source_index(k as isize - lo + j, n_bins, StftPadMode::Symmetric)
-                        .expect("symmetric padding always has a source");
+                    let src = symmetric_source_index(k as isize - lo + j, n_bins);
                     let v = s[[c, src, t]];
                     if v > m || v.is_nan() {
                         m = v;
@@ -3625,9 +3681,9 @@ pub fn multi_frequency_weighting(
 /// use ndarray::Array3;
 ///
 /// let s = Array3::<f64>::ones((1, 3, 2));
-/// let w = perceptual_weighting(s.view(), &[100.0, 1000.0, 5000.0], FrequencyWeighting::A, &DbConfig::default())
-///     .unwrap();
+/// let w = perceptual_weighting(s.view(), &[100.0, 1000.0, 5000.0], FrequencyWeighting::A, &DbConfig::default())?;
 /// assert!(w[[0, 0, 0]] < -15.0); // 100 Hz is strongly attenuated by A-weighting
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceptual_weighting<F: AudioFloat>(
     s: ArrayView3<'_, F>,
@@ -3880,7 +3936,9 @@ fn reassigned_rows<F: AudioFloat>(
 
     let freqs = if config.reassign_frequencies {
         // Cyclic gradient of the (padded) window: (w[n + 1] - w[n - 1]) / 2.
-        let w = window.as_slice().expect("contiguous window");
+        let w = window
+            .as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("reassigned_spectrogram window"))?;
         let deriv: Vec<f64> = (0..n_fft)
             .map(|n| (w[(n + 1) % n_fft] - w[(n + n_fft - 1) % n_fft]) / 2.0)
             .collect();
@@ -3912,7 +3970,9 @@ fn reassigned_rows<F: AudioFloat>(
 
     let times = if config.reassign_times {
         let half = (n_fft / 2) as f64;
-        let w = window.as_slice().expect("contiguous window");
+        let w = window
+            .as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("reassigned_spectrogram window"))?;
         let weighted: Vec<f64> = (0..n_fft)
             .map(|n| {
                 let tn = if n_fft % 2 == 1 {

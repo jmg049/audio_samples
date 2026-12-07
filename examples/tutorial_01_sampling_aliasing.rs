@@ -33,18 +33,21 @@ fn fold(f: f64, fs: f64) -> f64 {
 }
 
 /// One-sided magnitude spectrum of a mono signal, zero-padded to `n_fft`.
-fn magnitude_spectrum(audio: &AudioSamples<'_, f64>, n_fft: usize) -> Vec<f64> {
-    let n = NonZeroUsize::new(n_fft).expect("n_fft > 0");
-    audio.rfft(n).expect("rfft").row(0).to_vec()
+fn magnitude_spectrum(
+    audio: &AudioSamples<'_, f64>,
+    n_fft: usize,
+) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    let n = NonZeroUsize::new(n_fft).ok_or("n_fft must be greater than 0")?;
+    Ok(audio.rfft(n)?.row(0).to_vec())
 }
 
 /// Index of the largest element.
-fn argmax(v: &[f64]) -> usize {
-    v.iter()
+fn argmax(v: &[f64]) -> Result<usize, Box<dyn std::error::Error>> {
+    Ok(v.iter()
         .enumerate()
         .max_by(|a, b| a.1.total_cmp(b.1))
         .map(|(i, _)| i)
-        .expect("non-empty")
+        .ok_or("the spectrum is empty")?)
 }
 
 /// Amplitude of the component at `f` Hz in `x` (one DFT bin; exact when the
@@ -109,8 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 4000 samples at 16 kHz: a 4000-point DFT has 4 Hz bins, so 5 kHz is bin 1250.
     let n_fft = 4_000;
     let bin_hz = fs_lo / n_fft as f64;
-    let spec_naive = magnitude_spectrum(&naive_audio, n_fft);
-    let peak_bin = argmax(&spec_naive);
+    let spec_naive = magnitude_spectrum(&naive_audio, n_fft)?;
+    let peak_bin = argmax(&spec_naive)?;
     let peak_hz = peak_bin as f64 * bin_hz;
     // A bin-centred sine of amplitude A gives |X| = A N / 2.
     let expected_mag = 0.5 * n_fft as f64 / 2.0;
@@ -148,9 +151,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Over the whole 250 ms, the abrupt start and end of the tone are broadband
     // clicks that the filter passes; they, not aliasing, dominate the spectrum.
     let high = resample(&hi, sample_rate!(16000), ResamplingQuality::High)?;
-    let spec_high = magnitude_spectrum(&high, n_fft);
+    let spec_high = magnitude_spectrum(&high, n_fft)?;
     let bin_5k_db = db(spec_naive[peak_bin] / spec_high[1_250]);
-    let top_bin = argmax(&spec_high);
+    let top_bin = argmax(&spec_high)?;
     let top_hz = top_bin as f64 * bin_hz;
     let largest_db = db(spec_naive[peak_bin] / spec_high[top_bin]);
     println!(
@@ -187,8 +190,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let n = 16_000;
     // 700 whole periods fit in the block, so every harmonic and every alias
     // falls exactly on an integer-Hz bin: no window is needed.
-    let s_naive = magnitude_spectrum(&naive_sq, n);
-    let s_bl = magnitude_spectrum(&bl_sq, n);
+    let s_naive = magnitude_spectrum(&naive_sq, n)?;
+    let s_bl = magnitude_spectrum(&bl_sq, n)?;
 
     let is_odd_harmonic = |k: usize| k.is_multiple_of(700) && (k / 700) % 2 == 1;
     let aliased_fraction = |s: &[f64]| {

@@ -25,16 +25,17 @@
 //! use non_empty_slice::NonEmptySlice;
 //!
 //! let data = [0.1f64, 0.3, 0.8, 0.2, 0.4, 0.9, 0.1];
-//! let onset_strength = NonEmptySlice::from_slice(&data).unwrap();
+//! let onset_strength = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
 //! // Disable pre-processing steps that can suppress peaks on short signals.
 //! let mut config = PeakPickingConfig::default();
 //! config.pre_emphasis = false;
 //! config.median_filter = false;
 //! config.normalize_onset_strength = false;
 //! config.adaptive_threshold.window_size = 3;
-//! let peaks = pick_peaks(onset_strength, &config).unwrap();
+//! let peaks = pick_peaks(onset_strength, &config)?;
 //! assert!(!peaks.is_empty());
 //! assert!(peaks.iter().all(|&i| i < data.len()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## How it works
@@ -104,10 +105,11 @@ use crate::{AudioSampleError, AudioSampleResult, ParameterError};
 /// use non_empty_slice::NonEmptySlice;
 ///
 /// let data = [0.1f64, 0.3, 0.8, 0.2, 0.4, 0.9, 0.1];
-/// let onset_strength = NonEmptySlice::from_slice(&data).unwrap();
+/// let onset_strength = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
 /// let config = AdaptiveThresholdConfig::default();
-/// let thresholds = adaptive_threshold(onset_strength, &config).unwrap();
+/// let thresholds = adaptive_threshold(onset_strength, &config)?;
 /// assert_eq!(thresholds.len(), data.len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn adaptive_threshold(
@@ -202,16 +204,17 @@ pub fn adaptive_threshold(
 /// use non_empty_slice::NonEmptySlice;
 ///
 /// let data = [0.1f64, 0.3, 0.8, 0.2, 0.4, 0.9, 0.1];
-/// let onset_strength = NonEmptySlice::from_slice(&data).unwrap();
+/// let onset_strength = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
 /// // Disable pre-processing steps that can suppress peaks on short signals.
 /// let mut config = PeakPickingConfig::default();
 /// config.pre_emphasis = false;
 /// config.median_filter = false;
 /// config.normalize_onset_strength = false;
 /// config.adaptive_threshold.window_size = 3;
-/// let peaks = pick_peaks(onset_strength, &config).unwrap();
+/// let peaks = pick_peaks(onset_strength, &config)?;
 /// // All returned indices are valid positions in the onset strength function.
 /// assert!(peaks.iter().all(|&i| i < data.len()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn pick_peaks(
@@ -310,11 +313,12 @@ pub fn pick_peaks(
 /// use non_empty_slice::NonEmptySlice;
 ///
 /// let data = [1.0f64, 2.0, 3.0, 2.0, 1.0];
-/// let signal = NonEmptySlice::from_slice(&data).unwrap();
-/// let filtered = apply_pre_emphasis(signal, 0.97).unwrap();
+/// let signal = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
+/// let filtered = apply_pre_emphasis(signal, 0.97)?;
 /// assert_eq!(filtered.len(), signal.len());
 /// // First sample passes through unchanged.
 /// assert_eq!(filtered[0], data[0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn apply_pre_emphasis(
@@ -373,13 +377,15 @@ pub fn apply_pre_emphasis(
 /// use std::num::NonZeroUsize;
 /// use audio_samples::operations::peak_picking::apply_median_filter;
 /// use non_empty_slice::NonEmptySlice;
+/// use audio_samples::nzu;
 ///
 /// let data = [1.0f64, 5.0, 2.0, 8.0, 3.0]; // contains outliers
-/// let signal = NonEmptySlice::from_slice(&data).unwrap();
-/// let filtered = apply_median_filter(signal, NonZeroUsize::new(3).unwrap()).unwrap();
+/// let signal = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
+/// let filtered = apply_median_filter(signal, nzu!(3))?;
 /// assert_eq!(filtered.len(), signal.len());
 /// // The spike at index 1 should be reduced.
 /// assert!(filtered[1] < data[1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn apply_median_filter(
@@ -450,11 +456,12 @@ pub fn apply_median_filter(
 /// use non_empty_slice::NonEmptySlice;
 ///
 /// let data = [0.2f64, 0.5, 1.0, 0.3];
-/// let onset_strength = NonEmptySlice::from_slice(&data).unwrap();
+/// let onset_strength = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
 /// let normalized = normalize_onset_strength(onset_strength, NormalizationMethod::Peak);
 /// // Peak normalisation maps the maximum to 1.0.
 /// let max_abs = normalized.iter().cloned().fold(0.0f64, f64::max);
 /// assert!((max_abs - 1.0).abs() < 1e-10);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 #[must_use]
@@ -607,15 +614,17 @@ fn apply_temporal_constraints(
 /// use std::num::NonZeroUsize;
 /// use audio_samples::operations::peak_picking::smooth_onset_strength;
 /// use non_empty_slice::NonEmptySlice;
+/// use audio_samples::nzu;
 ///
 /// let data = [0.1f64, 0.9, 0.1, 0.8, 0.2, 0.7, 0.3];
-/// let onset_strength = NonEmptySlice::from_slice(&data).unwrap();
+/// let onset_strength = NonEmptySlice::from_slice(&data).ok_or("the input is empty")?;
 /// let smoothed = smooth_onset_strength(
 ///     onset_strength,
-///     NonZeroUsize::new(3).unwrap(),
-///     NonZeroUsize::new(3).unwrap(),
-/// ).unwrap();
+///     nzu!(3),
+///     nzu!(3),
+/// )?;
 /// assert_eq!(smoothed.len(), onset_strength.len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn smooth_onset_strength(

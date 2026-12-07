@@ -69,7 +69,8 @@ use crate::operations::sequence::{TransitionWindow, transition_local, transition
 use crate::operations::spectrum::{StftPadMode, padded_frame_into};
 use crate::utils::layout::{for_each_row_tile, row};
 use crate::{
-    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample,
+    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, LayoutError, ParameterError,
+    ProcessingError, StandardSample,
 };
 
 fn param_err(parameter: &str, reason: impl ToString) -> AudioSampleError {
@@ -111,13 +112,14 @@ fn param_err(parameter: &str, reason: impl ToString) -> AudioSampleError {
 /// let cfg = YinConfig::new(80.0, 1000.0)
 ///     .with_frame_length(nzu!(1024))
 ///     .with_trough_threshold(0.2);
-/// assert_eq!(cfg.effective_hop_length().unwrap().get(), 256);
+/// assert_eq!(cfg.effective_hop_length()?.get(), 256);
 /// assert!(cfg.validate(22050.0).is_ok());
 ///
 /// // The C2..C7 range (MIDI notes 36 and 96).
 /// use audio_samples::utils::audio_math::midi_to_hz;
 /// let wide = YinConfig::new(midi_to_hz(36.0), midi_to_hz(96.0));
 /// assert!((wide.fmin - 65.406).abs() < 1e-3 && (wide.fmax - 2093.005).abs() < 1e-3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct YinConfig {
@@ -787,22 +789,19 @@ fn cmnd_frame<F: AudioFloat>(
     fft: &FftScratch<F>,
     work: &mut Vec<F>,
     spec: &mut [realfft::num_complex::Complex<F>],
-) -> Vec<F> {
+) -> AudioSampleResult<Vec<F>> {
     let zero = F::zero();
     let n_pad = fft.n_pad;
     // Autocorrelation of the real frame via its power spectrum.
     work.clear();
     work.extend_from_slice(frame);
     work.resize(n_pad, zero);
-    fft.forward
-        .process(work, spec)
-        .expect("buffer lengths match the FFT plan");
+    let fft_err = |e: realfft::FftError| ProcessingError::algorithm_failure("yin", e.to_string());
+    fft.forward.process(work, spec).map_err(fft_err)?;
     for z in spec.iter_mut() {
         *z = realfft::num_complex::Complex::new(z.re * z.re + z.im * z.im, zero);
     }
-    fft.inverse
-        .process(spec, work)
-        .expect("buffer lengths match the FFT plan");
+    fft.inverse.process(spec, work).map_err(fft_err)?;
     let scale = F::one() / F::of_usize(n_pad);
     let acf = |k: usize| work[k] * scale;
 
@@ -834,7 +833,7 @@ fn cmnd_frame<F: AudioFloat>(
             out.push(dk / (mean + tiny));
         }
     }
-    out
+    Ok(out)
 }
 
 /// Parabolic-interpolation shift of every interior element of one frame: `-b / a`
@@ -935,13 +934,14 @@ fn yin_frames<F: AudioFloat>(
     let mut spec = fft.forward.make_output_vec();
     // Each (padded) frame is assembled in one buffer when it is needed.
     let mut frame = vec![F::zero(); frame_length];
-    let cmnd: Vec<Vec<F>> = (0..n_frames)
-        .map(|t| {
-            let start = (t * hop) as isize - pad as isize;
-            padded_frame_into(y, start, None, pad_mode, &mut frame);
-            cmnd_frame(&frame, min_period, max_period, &fft, &mut work, &mut spec)
-        })
-        .collect();
+    let mut cmnd: Vec<Vec<F>> = Vec::with_capacity(n_frames);
+    for t in 0..n_frames {
+        let start = (t * hop) as isize - pad as isize;
+        padded_frame_into(y, start, None, pad_mode, &mut frame);
+        cmnd.push(cmnd_frame(
+            &frame, min_period, max_period, &fft, &mut work, &mut spec,
+        )?);
+    }
     let shifts = cmnd.iter().map(|c| parabolic_shifts(c)).collect();
     Ok(YinFrames {
         min_period,
@@ -1215,9 +1215,10 @@ fn check_signal<F>(signal: &ArrayView2<F>) -> AudioSampleResult<()> {
 /// let y = Array2::from_shape_fn((1, 8192), |(_, n)| {
 ///     (2.0 * std::f64::consts::PI * 440.0 * n as f64 / sr).sin()
 /// });
-/// let f0 = yin(y.view(), sr, &YinConfig::new(65.4, 2093.0)).unwrap();
+/// let f0 = yin(y.view(), sr, &YinConfig::new(65.4, 2093.0))?;
 /// assert_eq!(f0.dim(), (1, 17));
 /// assert!((f0[[0, 8]] - 440.0).abs() < 0.5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn yin<F: AudioFloat>(
     signal: ArrayView2<F>,
@@ -1233,7 +1234,9 @@ pub fn yin<F: AudioFloat>(
     let mut rows = Vec::with_capacity(signal.nrows());
     let signal = signal.as_standard_layout();
     for row in signal.rows() {
-        let y = row.to_slice().expect("rows of a standard-layout array");
+        let y = row
+            .to_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("pitch tracking signal row"))?;
         let yf = yin_frames(
             y,
             sample_rate,
@@ -1309,10 +1312,11 @@ fn stack_rows<T: Clone>(rows: Vec<Vec<T>>) -> AudioSampleResult<Array2<T>> {
 /// let y = Array2::from_shape_fn((1, 8192), |(_, n)| {
 ///     0.5 * (2.0 * std::f64::consts::PI * 196.0 * n as f64 / sr).sin()
 /// });
-/// let r = pyin(y.view(), sr, &PyinConfig::new(65.4, 2093.0)).unwrap();
+/// let r = pyin(y.view(), sr, &PyinConfig::new(65.4, 2093.0))?;
 /// assert!(r.voiced_flag[[0, 8]]);
 /// // f0 is quantised to 0.1-semitone bins.
 /// assert!((r.f0[[0, 8]] / 196.0).log2().abs() * 1200.0 < 6.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn pyin<F: AudioFloat>(
     signal: ArrayView2<F>,
@@ -1368,7 +1372,9 @@ pub fn pyin<F: AudioFloat>(
     let mut prob_rows = Vec::with_capacity(n_ch);
     let signal = signal.as_standard_layout();
     for row in signal.rows() {
-        let y = row.to_slice().expect("rows of a standard-layout array");
+        let y = row
+            .to_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("pitch tracking signal row"))?;
         let yf = yin_frames(
             y,
             sample_rate,
@@ -1730,12 +1736,13 @@ fn check_harmonics(harmonics: &[f64]) -> AudioSampleResult<()> {
 ///
 /// let freqs = array![0.0, 100.0, 200.0, 300.0];
 /// // One channel, one frame: energy rises linearly with frequency.
-/// let x = Array3::from_shape_vec((1, 4, 1), vec![0.0, 1.0, 2.0, 3.0]).unwrap();
-/// let h = interp_harmonics(x.view(), FrequencyGrid::Fixed(freqs.view()), &[0.5, 2.0], 0.0).unwrap();
+/// let x = Array3::from_shape_vec((1, 4, 1), vec![0.0, 1.0, 2.0, 3.0])?;
+/// let h = interp_harmonics(x.view(), FrequencyGrid::Fixed(freqs.view()), &[0.5, 2.0], 0.0)?;
 /// assert_eq!(h.dim(), (1, 2, 4, 1));
 /// assert_eq!(h[[0, 0, 1, 0]], 0.5); // x at 50 Hz
 /// assert_eq!(h[[0, 1, 1, 0]], 2.0); // x at 200 Hz
 /// assert_eq!(h[[0, 1, 2, 0]], 0.0); // 400 Hz is out of range
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn interp_harmonics<F: AudioFloat>(
     x: ArrayView3<F>,
@@ -1757,7 +1764,9 @@ pub fn interp_harmonics<F: AudioFloat>(
         let mut out = Array4::<F>::zeros((n_ch, n_h, n_bins, n_frames));
         for c in 0..n_ch {
             let mut oc = out.index_axis_mut(ndarray::Axis(0), c);
-            let oc = oc.as_slice_mut().expect("a fresh standard-layout array");
+            let oc = oc
+                .as_slice_mut()
+                .ok_or_else(|| LayoutError::non_contiguous("interp_harmonics output"))?;
             for_each_row_tile(x.index_axis(ndarray::Axis(0), c), |t0, tile| {
                 let w = tile.ncols();
                 for (hk, cell) in plan.cells.iter().enumerate() {
@@ -1999,12 +2008,13 @@ fn median<F: AudioFloat>(v: &mut [F]) -> F {
 ///
 /// let freqs = array![0.0_f64, 100.0, 200.0, 300.0, 400.0, 500.0];
 /// // A 100 Hz tone with harmonics: peaks at 100, 200 and 300 Hz.
-/// let s = Array3::from_shape_vec((1, 6, 1), vec![0.0, 1.0, 0.5, 0.6, 0.1, 0.0]).unwrap();
+/// let s = Array3::from_shape_vec((1, 6, 1), vec![0.0, 1.0, 0.5, 0.6, 0.1, 0.0])?;
 /// let cfg = SalienceConfig::new().with_fill_value(0.0);
-/// let sal = salience(s.view(), FrequencyGrid::Fixed(freqs.view()), &[1.0, 2.0, 3.0], &cfg).unwrap();
+/// let sal = salience(s.view(), FrequencyGrid::Fixed(freqs.view()), &[1.0, 2.0, 3.0], &cfg)?;
 /// assert_eq!(sal.dim(), (1, 6, 1));
 /// assert!((sal[[0, 1, 0]] - (1.0 + 0.5 + 0.6) / 3.0).abs() < 1e-15);
 /// assert_eq!(sal[[0, 2, 0]], 0.0); // not a peak
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn salience<F: AudioFloat>(
     s: ArrayView3<F>,
@@ -2014,8 +2024,8 @@ pub fn salience<F: AudioFloat>(
 ) -> AudioSampleResult<Array3<F>> {
     check_harmonics(harmonics)?;
     config.validate(harmonics.len())?;
-    if let FrequencyGrid::Fixed(_) = freqs {
-        return salience_fixed(s, freqs, harmonics, config);
+    if let FrequencyGrid::Fixed(grid) = freqs {
+        return salience_fixed(s, freqs, grid, harmonics, config);
     }
     let s_harm = interp_harmonics(s, freqs, harmonics, 0.0)?;
     let (n_ch, n_bins, n_frames) = s.dim();
@@ -2084,6 +2094,7 @@ pub fn salience<F: AudioFloat>(
 fn salience_fixed<F: AudioFloat>(
     s: ArrayView3<F>,
     freqs: FrequencyGrid<'_, F>,
+    grid: ArrayView1<'_, F>,
     harmonics: &[f64],
     config: &SalienceConfig,
 ) -> AudioSampleResult<Array3<F>> {
@@ -2092,9 +2103,6 @@ fn salience_fixed<F: AudioFloat>(
     if n_bins < 2 {
         return Err(param_err("x", "need at least two frequency bins"));
     }
-    let FrequencyGrid::Fixed(grid) = freqs else {
-        unreachable!("called with a fixed grid")
-    };
     let n_h = harmonics.len();
     let hs: Vec<F> = harmonics.iter().map(|&h| F::of(h)).collect();
     let plan = HarmonicPlan::new(&grid.to_vec(), &hs);
@@ -2114,7 +2122,9 @@ fn salience_fixed<F: AudioFloat>(
     let mut buf = vec![F::zero(); n_h];
     for c in 0..n_ch {
         let mut oc = out.index_axis_mut(ndarray::Axis(0), c);
-        let oc = oc.as_slice_mut().expect("a fresh standard-layout array");
+        let oc = oc
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("salience output"))?;
         for_each_row_tile(s.index_axis(ndarray::Axis(0), c), |t0, tile| {
             let w = tile.ncols();
             harm.resize(n_h * w, F::zero());
@@ -2217,14 +2227,14 @@ fn salience_fixed<F: AudioFloat>(
 /// use ndarray::{Array2, Array3, array};
 ///
 /// let freqs = array![0.0, 100.0, 200.0, 300.0, 400.0];
-/// let x = Array3::from_shape_vec((1, 5, 2), vec![0., 0., 1., 1., 2., 2., 3., 3., 4., 4.]).unwrap();
-/// let f0 = Array2::from_shape_vec((1, 2), vec![150.0, f64::NAN]).unwrap();
-/// let h = f0_harmonics(x.view(), f0.view(), FrequencyGrid::Fixed(freqs.view()), &[1.0, 2.0], 0.0)
-///     .unwrap();
+/// let x = Array3::from_shape_vec((1, 5, 2), vec![0., 0., 1., 1., 2., 2., 3., 3., 4., 4.])?;
+/// let f0 = Array2::from_shape_vec((1, 2), vec![150.0, f64::NAN])?;
+/// let h = f0_harmonics(x.view(), f0.view(), FrequencyGrid::Fixed(freqs.view()), &[1.0, 2.0], 0.0)?;
 /// assert_eq!(h.dim(), (1, 2, 2));
 /// assert_eq!(h[[0, 0, 0]], 1.5); // x at 150 Hz
 /// assert_eq!(h[[0, 1, 0]], 3.0); // x at 300 Hz
 /// assert_eq!(h[[0, 0, 1]], 0.0); // unvoiced frame
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn f0_harmonics<F: AudioFloat>(
     x: ArrayView3<F>,
@@ -2372,11 +2382,12 @@ pub trait AudioPitchTracking {
     ///     let f = if c == 0 { 220.0 } else { 330.0 };
     ///     (2.0 * std::f64::consts::PI * f * n as f64 / sr).sin() as f32
     /// });
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(22050)).unwrap();
-    /// let f0 = audio.yin(&YinConfig::new(65.4, 2093.0)).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(22050))?;
+    /// let f0 = audio.yin(&YinConfig::new(65.4, 2093.0))?;
     /// assert_eq!(f0.dim(), (2, 22));
     /// assert!((f0[[0, 10]] - 220.0).abs() < 0.5);
     /// assert!((f0[[1, 10]] - 330.0).abs() < 0.5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn yin(&self, config: &YinConfig) -> AudioSampleResult<Array2<Self::Float>>;
 
@@ -2411,10 +2422,11 @@ pub trait AudioPitchTracking {
     /// let y = Array1::from_shape_fn(11025, |n| {
     ///     if n < 5512 { 0.0 } else { 0.5 * (2.0 * std::f64::consts::PI * 261.6 * n as f64 / sr).sin() }
     /// });
-    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
-    /// let r = audio.pyin(&PyinConfig::new(65.4, 2093.0)).unwrap();
+    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
+    /// let r = audio.pyin(&PyinConfig::new(65.4, 2093.0))?;
     /// assert!(!r.voiced_flag[[0, 2]] && r.f0[[0, 2]].is_nan());
     /// assert!(r.voiced_flag[[0, 18]]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn pyin(&self, config: &PyinConfig) -> AudioSampleResult<PyinResult<Self::Float>>;
 }

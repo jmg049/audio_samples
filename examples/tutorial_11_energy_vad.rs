@@ -127,7 +127,7 @@ fn plain_config(method: VadMethod, hangover: NonZeroUsize) -> AudioSampleResult<
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 11: short-time energy, ZCR and VAD ==\n");
     let (audio, [on, v_end, s_end, len]) = utterance()?;
-    let x = audio.as_slice().unwrap();
+    let x = audio.as_slice().ok_or("the samples are not contiguous")?;
     assert_eq!(x.len(), len);
 
     // ---------------------------------------------------------------- 1, 2
@@ -232,7 +232,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("5. Hangover: region end versus hangover frames");
     let mut prev = None;
     for h in [1usize, 3, 6, 10] {
-        let cfg_h = plain_config(VadMethod::Energy, NonZeroUsize::new(h).unwrap())?;
+        let cfg_h = plain_config(
+            VadMethod::Energy,
+            NonZeroUsize::new(h).ok_or("the value must be greater than 0")?,
+        )?;
         let (_, end) = audio.speech_regions(&cfg_h)?[0];
         println!(
             "     hangover {h:>2} frames ({:>3} ms): region ends at {end} ({:.3} s)",
@@ -251,16 +254,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("6. The library's explanation of the default configuration at 16 kHz:\n");
     let doc = audio.explain(&VadConfig::default());
     println!("{doc}");
-    assert_eq!(doc.quantity("Frame duration").unwrap().value, 64.0); // 1024 samples
     assert_eq!(
-        doc.quantity("ZCR lower bound as a tone").unwrap().value,
+        doc.quantity("Frame duration")
+            .ok_or("missing quantity")?
+            .value,
+        64.0
+    ); // 1024 samples
+    assert_eq!(
+        doc.quantity("ZCR lower bound as a tone")
+            .ok_or("missing quantity")?
+            .value,
         160.0
     );
     assert!(doc.has_warning_containing("64 ms"));
     let doc = audio.explain(&cfg);
-    assert_eq!(doc.quantity("Frame duration").unwrap().value, 25.0);
-    assert_eq!(doc.quantity("Hop duration").unwrap().value, 10.0);
-    assert_eq!(doc.quantity("Frames").unwrap().value, 120.0);
+    assert_eq!(
+        doc.quantity("Frame duration")
+            .ok_or("missing quantity")?
+            .value,
+        25.0
+    );
+    assert_eq!(
+        doc.quantity("Hop duration")
+            .ok_or("missing quantity")?
+            .value,
+        10.0
+    );
+    assert_eq!(
+        doc.quantity("Frames").ok_or("missing quantity")?.value,
+        120.0
+    );
 
     // Additional check: a pure tone's ZCR is 2 f / fs.
     let tone: Vec<f64> = (0..FRAME)

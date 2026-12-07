@@ -816,6 +816,20 @@ impl LayoutError {
         }
     }
 
+    /// Creates a [`LayoutError::NonContiguous`] error for a buffer that should be one
+    /// contiguous slice and is not.
+    #[allow(dead_code)] // Only some feature-gated modules use it.
+    #[inline]
+    pub(crate) fn non_contiguous<O>(operation: O) -> Self
+    where
+        O: ToString,
+    {
+        Self::NonContiguous {
+            operation: operation.to_string(),
+            layout_type: "strided".to_string(),
+        }
+    }
+
     /// Creates a [`LayoutError::ChannelCountUnsupported`] error.
     ///
     /// This is the canonical home for channel-count preconditions such as the

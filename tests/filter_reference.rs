@@ -20,6 +20,14 @@
 //! Regenerate the fixtures with
 //! `uv run --project tests/reference tests/reference/generate_filter_fixtures.py`.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 

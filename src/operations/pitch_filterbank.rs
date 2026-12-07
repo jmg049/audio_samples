@@ -245,9 +245,10 @@ fn poly_multiply(a: &[f64], b: &[f64]) -> Vec<f64> {
 /// };
 ///
 /// let (f, r) = mr_frequencies(0.0);
-/// let bank = semitone_filterbank(&f, &r, &MultirateFilterConfig::new(), FilterLayout::Sos).unwrap();
+/// let bank = semitone_filterbank(&f, &r, &MultirateFilterConfig::new(), FilterLayout::Sos)?;
 /// assert_eq!(bank.len(), 85);
 /// assert!(matches!(bank[0], BandFilter::Sos(_)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn semitone_filterbank(
     center_freqs: &[f64],
@@ -672,7 +673,7 @@ mod tests {
         .unwrap();
         let energy = |f: &BandFilter| {
             let BandFilter::Sos(sos) = f else {
-                unreachable!("asked for sections")
+                panic!("asked for sections")
             };
             let mut b = t.clone();
             sosfiltfilt_slice(sos, &mut b);
@@ -690,7 +691,7 @@ mod tests {
         let sos = semitone_filterbank(&[5000.0], &[sr], &cfg, FilterLayout::Sos).unwrap();
         let ba = semitone_filterbank(&[5000.0], &[sr], &cfg, FilterLayout::Ba).unwrap();
         let (BandFilter::Sos(s), BandFilter::Ba { b: num, a: den }) = (&sos[0], &ba[0]) else {
-            unreachable!("asked for each layout")
+            panic!("asked for each layout")
         };
         sosfiltfilt_slice(s, &mut a);
         filtfilt_ba(num, den, &mut b).unwrap();

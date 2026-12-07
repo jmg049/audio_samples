@@ -35,7 +35,8 @@ use std::ops::{Bound, Deref, Index, IndexMut, Mul, Neg, RangeBounds};
 /// // Use directly in AudioSamples constructors
 /// use audio_samples::AudioSamples;
 /// use ndarray::array;
-/// let audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100)).unwrap();
+/// let audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100))?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Compile-time Safety
@@ -395,9 +396,10 @@ impl SampleType {
 /// ```rust
 /// use audio_samples::SampleType;
 ///
-/// assert_eq!(SampleType::try_from("f32").unwrap(), SampleType::F32);
-/// assert_eq!(SampleType::try_from("i16").unwrap(), SampleType::I16);
+/// assert_eq!(SampleType::try_from("f32")?, SampleType::F32);
+/// assert_eq!(SampleType::try_from("i16")?, SampleType::I16);
 /// assert!(SampleType::try_from("unknown").is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl TryFrom<&str> for SampleType {
     type Error = EnumParseError;
@@ -418,8 +420,9 @@ impl TryFrom<&str> for SampleType {
 /// ```rust
 /// use audio_samples::SampleType;
 ///
-/// assert_eq!("f64".parse::<SampleType>().unwrap(), SampleType::F64);
+/// assert_eq!("f64".parse::<SampleType>()?, SampleType::F64);
 /// assert!("nope".parse::<SampleType>().is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl core::str::FromStr for SampleType {
     type Err = EnumParseError;
@@ -712,11 +715,14 @@ where
             self.0 = MonoRepr::Owned(v.to_owned());
         }
 
-        match &mut self.0 {
-            MonoRepr::BorrowedMut(view) => view.view_mut(), // If the data  is already mutable borrowed then we do not need to convert to owned, this variant says "we have mutable access"
-            MonoRepr::Owned(a) => a.view_mut(),
+        match self.0 {
+            MonoRepr::BorrowedMut(ref mut view) => view.view_mut(),
+            MonoRepr::Owned(ref mut a) => a.view_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MonoRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.to_mut()
             }
         }
     }
@@ -740,7 +746,8 @@ where
     /// Returns the number of samples.
     #[inline]
     pub fn len(&self) -> NonZeroUsize {
-        NonZeroUsize::new(self.as_view().len()).expect("Array is guaranteed to be non-empty")
+        // The constructors reject empty arrays, so the fallback is never used.
+        NonZeroUsize::new(self.as_view().len()).unwrap_or(NonZeroUsize::MIN)
     }
 
     /// Returns an `ndarray` view of the samples.
@@ -840,12 +847,14 @@ where
     where
         I: ndarray::SliceArg<Ix1, OutDim = Ix1>,
     {
-        self.promote();
-        match &mut self.0 {
-            MonoRepr::BorrowedMut(a) => a.slice_mut(info),
-            MonoRepr::Owned(a) => a.slice_mut(info),
+        match self.0 {
+            MonoRepr::BorrowedMut(ref mut a) => a.slice_mut(info),
+            MonoRepr::Owned(ref mut a) => a.slice_mut(info),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MonoRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.slice_mut(info)
             }
         }
     }
@@ -869,11 +878,14 @@ where
             self.0 = MonoRepr::Owned(a.to_owned());
         }
 
-        match &mut self.0 {
-            MonoRepr::BorrowedMut(b) => b.iter_mut(),
-            MonoRepr::Owned(a) => a.iter_mut(),
+        match self.0 {
+            MonoRepr::BorrowedMut(ref mut b) => b.iter_mut(),
+            MonoRepr::Owned(ref mut a) => a.iter_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MonoRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.iter_mut()
             }
         }
     }
@@ -895,12 +907,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn as_slice_mut(&mut self) -> Option<&mut [T]> {
-        self.promote();
-        match &mut self.0 {
-            MonoRepr::BorrowedMut(a) => a.as_slice_mut(),
-            MonoRepr::Owned(a) => a.as_slice_mut(),
+        match self.0 {
+            MonoRepr::BorrowedMut(ref mut a) => a.as_slice_mut(),
+            MonoRepr::Owned(ref mut a) => a.as_slice_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MonoRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.as_slice_mut()
             }
         }
     }
@@ -1089,12 +1103,14 @@ where
 {
     #[inline]
     fn index_mut(&mut self, idx: usize) -> &mut Self::Output {
-        self.promote();
-        match &mut self.0 {
-            MonoRepr::BorrowedMut(arr) => &mut arr[idx],
-            MonoRepr::Owned(arr) => &mut arr[idx],
+        match self.0 {
+            MonoRepr::BorrowedMut(ref mut arr) => &mut arr[idx],
+            MonoRepr::Owned(ref mut arr) => &mut arr[idx],
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MonoRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.index_mut(idx)
             }
         }
     }
@@ -1174,12 +1190,14 @@ where
 {
     #[inline]
     fn index_mut(&mut self, (ch, s): (usize, usize)) -> &mut Self::Output {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(arr) => &mut arr[[ch, s]],
-            MultiRepr::Owned(arr) => &mut arr[[ch, s]],
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut arr) => &mut arr[[ch, s]],
+            MultiRepr::Owned(ref mut arr) => &mut arr[[ch, s]],
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.index_mut((ch, s))
             }
         }
     }
@@ -1219,12 +1237,14 @@ where
 {
     #[inline]
     fn index_mut(&mut self, index: [usize; 2]) -> &mut Self::Output {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(arr) => &mut arr[index],
-            MultiRepr::Owned(arr) => &mut arr[index],
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut arr) => &mut arr[index],
+            MultiRepr::Owned(ref mut arr) => &mut arr[index],
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.index_mut(index)
             }
         }
     }
@@ -1391,12 +1411,14 @@ where
     }
 
     fn to_mut(&mut self) -> ArrayViewMut2<'_, T> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.view_mut(),
-            MultiRepr::Owned(a) => a.view_mut(),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.view_mut(),
+            MultiRepr::Owned(ref mut a) => a.view_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.to_mut()
             }
         }
     }
@@ -1440,9 +1462,10 @@ where
     /// Returns the arithmetic mean along `axis`
     #[inline]
     pub fn mean_axis(&self, axis: Axis) -> Array1<T> {
-        self.as_view()
-            .mean_axis(axis)
-            .expect("self is guaranteed non-empty")
+        let view = self.as_view();
+        // `mean_axis` is `None` only when `axis` has length 0, which non-empty audio never
+        // has; the fallback is the sum over that empty axis, an array of zeros.
+        view.mean_axis(axis).unwrap_or_else(|| view.sum_axis(axis))
     }
 
     /// Returns the arithmetic mean across all samples.
@@ -1554,15 +1577,14 @@ where
     where
         I: ndarray::SliceArg<ndarray::Ix2, OutDim = ndarray::Ix2>,
     {
-        self.promote();
-
-        self.promote();
-
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.slice_mut(info),
-            MultiRepr::Owned(a) => a.slice_mut(info),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.slice_mut(info),
+            MultiRepr::Owned(ref mut a) => a.slice_mut(info),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.slice_mut(info)
             }
         }
     }
@@ -1578,12 +1600,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn view_mut(&mut self) -> ArrayViewMut2<'_, T> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.view_mut(),
-            MultiRepr::Owned(a) => a.view_mut(),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.view_mut(),
+            MultiRepr::Owned(ref mut a) => a.view_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.view_mut()
             }
         }
     }
@@ -1599,13 +1623,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn index_axis_mut(&mut self, axis: Axis, index: usize) -> ArrayViewMut1<'_, T> {
-        self.promote();
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.index_axis_mut(axis, index),
-            MultiRepr::Owned(a) => a.index_axis_mut(axis, index),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.index_axis_mut(axis, index),
+            MultiRepr::Owned(ref mut a) => a.index_axis_mut(axis, index),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.index_axis_mut(axis, index)
             }
         }
     }
@@ -1636,12 +1661,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn axis_iter_mut(&mut self, axis: Axis) -> AxisIterMut<'_, T, Ix1> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.axis_iter_mut(axis),
-            MultiRepr::Owned(a) => a.axis_iter_mut(axis),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.axis_iter_mut(axis),
+            MultiRepr::Owned(ref mut a) => a.axis_iter_mut(axis),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.axis_iter_mut(axis)
             }
         }
     }
@@ -1671,12 +1698,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn iter_mut(&mut self) -> ndarray::iter::IterMut<'_, T, Ix2> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.iter_mut(),
-            MultiRepr::Owned(a) => a.iter_mut(),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.iter_mut(),
+            MultiRepr::Owned(ref mut a) => a.iter_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.iter_mut()
             }
         }
     }
@@ -1684,7 +1713,8 @@ where
     /// Returns the total number of samples across all channels.
     #[inline]
     pub fn len(&self) -> NonZeroUsize {
-        NonZeroUsize::new(self.as_view().len()).expect("Array is guaranteed to be non-empty")
+        // The constructors reject empty arrays, so the fallback is never used.
+        NonZeroUsize::new(self.as_view().len()).unwrap_or(NonZeroUsize::MIN)
     }
 
     /// Maps each sample into a new `Array2`.
@@ -1720,12 +1750,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn outer_iter(&mut self) -> ndarray::iter::AxisIterMut<'_, T, ndarray::Ix1> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.outer_iter_mut(),
-            MultiRepr::Owned(a) => a.outer_iter_mut(),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.outer_iter_mut(),
+            MultiRepr::Owned(ref mut a) => a.outer_iter_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.outer_iter()
             }
         }
     }
@@ -1735,12 +1767,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn as_slice_mut(&mut self) -> Option<&mut [T]> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.as_slice_mut(),
-            MultiRepr::Owned(a) => a.as_slice_mut(),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.as_slice_mut(),
+            MultiRepr::Owned(ref mut a) => a.as_slice_mut(),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.as_slice_mut()
             }
         }
     }
@@ -1821,12 +1855,14 @@ where
     /// If the data is currently immutably borrowed, this promotes to owned (allocates).
     #[inline]
     pub fn row_mut(&mut self, index: usize) -> ndarray::ArrayViewMut1<'_, T> {
-        self.promote();
-        match &mut self.0 {
-            MultiRepr::BorrowedMut(a) => a.row_mut(index),
-            MultiRepr::Owned(a) => a.row_mut(index),
+        match self.0 {
+            MultiRepr::BorrowedMut(ref mut a) => a.row_mut(index),
+            MultiRepr::Owned(ref mut a) => a.row_mut(index),
+            // A shared view cannot be written to: copy it into owned storage, then
+            // take the `Owned` arm above.
             MultiRepr::Borrowed(_) => {
-                unreachable!("Self should have been converted to owned by now")
+                self.promote();
+                self.row_mut(index)
             }
         }
     }
@@ -2036,14 +2072,13 @@ where
     #[inline]
     fn clone(&self) -> Self {
         match self {
-            AudioData::Mono(m) => AudioData::Mono(
-                MonoData::from_owned(m.as_view().to_owned())
-                    .expect("self has already guaranteed non-emptiness"),
-            ),
-            AudioData::Multi(m) => AudioData::Multi(
-                MultiData::from_owned(m.as_view().to_owned())
-                    .expect("self has already guaranteed non-emptiness"),
-            ),
+            // A copy has the same, non-zero, length as `self`.
+            AudioData::Mono(m) => {
+                AudioData::Mono(MonoData(MonoRepr::Owned(m.as_view().to_owned())))
+            }
+            AudioData::Multi(m) => {
+                AudioData::Multi(MultiData(MultiRepr::Owned(m.as_view().to_owned())))
+            }
         }
     }
 }
@@ -2597,12 +2632,18 @@ where
                 AudioData::Mono(MonoData(MonoRepr::Owned(out)))
             }
             AudioData::Multi(m) => {
-                let out = m.as_slice().map_or_else(|| m.as_view().mapv(&f), |slice| {
-                    // Fast path: collect from flat C-order slice then reshape.
-                    let (rows, cols) = m.as_view().dim();
-                    let vec: Vec<U> = slice.iter().map(|&x| f(x)).collect();
-                    Array2::from_shape_vec((rows, cols), vec).unwrap_or_else(|_| unreachable!("Output shape is guaranteed to match input shape since we're just mapping elementwise"))
-                 });
+                let out = m.as_slice().map_or_else(
+                    || m.as_view().mapv(&f),
+                    |slice| {
+                        // Fast path: collect from flat C-order slice then reshape.
+                        let (rows, cols) = m.as_view().dim();
+                        let vec: Vec<U> = slice.iter().map(|&x| f(x)).collect();
+                        // `vec` has `rows * cols` elements, so the shape always fits; the
+                        // fallback maps through the view and gives the same result.
+                        Array2::from_shape_vec((rows, cols), vec)
+                            .unwrap_or_else(|_| m.as_view().mapv(&f))
+                    },
+                );
                 AudioData::Multi(MultiData(MultiRepr::Owned(out)))
             }
         }
@@ -2858,10 +2899,6 @@ where
     /// # Returns
     ///
     /// A `NonEmptyVec<T>` containing the interleaved samples.
-    ///
-    /// # Panics
-    ///
-    /// Only panics if self.num_channels does not divide self.len() which at this point is guaranteed
     #[inline]
     #[must_use]
     pub fn to_interleaved_vec(self) -> NonEmptyVec<T> {
@@ -2875,22 +2912,7 @@ where
                 // safety: Self is guaranteed to be non-empty by construction, and to_vec() preserves length
                 MonoRepr::Owned(a) => unsafe { NonEmptyVec::new_unchecked(a.to_vec()) },
             },
-            AudioData::Multi(m) => {
-                let (ch, _spc) = m.as_view().dim();
-                // Get planar data as contiguous slice
-                let planar: Vec<T> = m
-                    .as_view()
-                    .as_slice()
-                    .map_or_else(|| m.as_view().iter().copied().collect(), <[T]>::to_vec);
-                // safety: Self is guaranteed to be non-empty by construction
-                let planar = unsafe { NonEmptyVec::new_unchecked(planar) };
-
-                // safety: ch is non-zero by construction
-                let ch = unsafe { NonZeroU32::new_unchecked(ch as u32) };
-                // Use optimized interleave
-                crate::simd_conversions::interleave_multi_vec(&planar, ch)
-                    .expect("Interleave failed - this should not happen with valid input")
-            }
+            AudioData::Multi(m) => interleave_planar(m.as_view()),
         }
     }
 
@@ -2899,33 +2921,34 @@ where
     /// # Returns
     ///
     /// A `NonEmptyVec<T>` containing the interleaved samples.
-    ///
-    /// # Panics
-    ///
-    /// Will only ever panic if self.num_channel does not divide into self.len()
-    /// In this part of the codebase, this is impossible.
     #[inline]
     #[must_use]
     pub fn as_interleaved_vec(&self) -> NonEmptyVec<T> {
         match self {
             // safety: self is guaranteed non-empty
             AudioData::Mono(m) => unsafe { NonEmptyVec::new_unchecked(m.as_view().to_vec()) },
-            AudioData::Multi(m) => {
-                let v = m.as_view();
-                let (ch, _spc) = v.dim();
-                // Get planar data as contiguous slice
-                let planar: Vec<T> = v
-                    .as_slice()
-                    .map_or_else(|| v.iter().copied().collect(), <[T]>::to_vec);
-                // safety: non-empty by design
-                let planar = unsafe { NonEmptyVec::new_unchecked(planar) };
-                // safety: channels non-zero by design
-                let ch = unsafe { NonZeroU32::new_unchecked(ch as u32) };
-                crate::simd_conversions::interleave_multi_vec(&planar, ch)
-                    .expect("Interleave failed - this should not happen with valid input")
-            }
+            AudioData::Multi(m) => interleave_planar(m.as_view()),
         }
     }
+}
+
+/// Interleaves a non-empty `(channels, samples_per_channel)` array.
+fn interleave_planar<T: StandardSample>(v: ArrayView2<'_, T>) -> NonEmptyVec<T> {
+    let (ch, _spc) = v.dim();
+    let planar: Vec<T> = v
+        .as_slice()
+        .map_or_else(|| v.iter().copied().collect(), <[T]>::to_vec);
+    // safety: audio data is non-empty by construction
+    let planar = unsafe { NonEmptyVec::new_unchecked(planar) };
+    // safety: audio data has at least one channel by construction
+    let channels = unsafe { NonZeroU32::new_unchecked(ch as u32) };
+    // `planar` holds `ch` whole rows, so its length is a multiple of `ch` and the fast
+    // interleave cannot fail. The fallback walks the transposed view, which gives the
+    // same samples in the same order.
+    crate::simd_conversions::interleave_multi_vec(&planar, channels).unwrap_or_else(|_| {
+        // safety: the transposed view has as many elements as `planar`
+        unsafe { NonEmptyVec::new_unchecked(v.t().iter().copied().collect()) }
+    })
 }
 
 /// Converts a borrowed 1-D view into a mono `AudioData`.
@@ -3137,75 +3160,187 @@ where
     }
 }
 
+/// Applies `op` to each pair of samples of `lhs` and `rhs` in logical order, writing
+/// the result into `lhs`. Contiguous inputs are walked as slices. Stops at the end of
+/// the shorter input; it never panics.
+#[inline]
+fn zip_apply_in_place<T, D1, D2>(
+    mut lhs: ndarray::ArrayViewMut<'_, T, D1>,
+    rhs: ndarray::ArrayView<'_, T, D2>,
+    op: impl Fn(T, T) -> T,
+) where
+    T: Copy,
+    D1: ndarray::Dimension,
+    D2: ndarray::Dimension,
+{
+    if let Some(r) = rhs.as_slice() {
+        if let Some(l) = lhs.as_slice_mut() {
+            for (a, &b) in l.iter_mut().zip(r) {
+                *a = op(*a, b);
+            }
+            return;
+        }
+    }
+    for (a, &b) in lhs.iter_mut().zip(rhs.iter()) {
+        *a = op(*a, b);
+    }
+}
+
+/// `op` of each pair of samples of `lhs` and `rhs` in logical order, in an array shaped
+/// like `lhs`. If `rhs` holds fewer samples, the result is a copy of `lhs`; it never panics.
+#[inline]
+fn zip_map<T, D1, D2>(
+    lhs: ndarray::ArrayView<'_, T, D1>,
+    rhs: ndarray::ArrayView<'_, T, D2>,
+    op: impl Fn(T, T) -> T,
+) -> ndarray::Array<T, D1>
+where
+    T: Copy,
+    D1: ndarray::Dimension,
+    D2: ndarray::Dimension,
+{
+    let values: Vec<T> = match (lhs.as_slice(), rhs.as_slice()) {
+        (Some(l), Some(r)) => l.iter().zip(r).map(|(&a, &b)| op(a, b)).collect(),
+        _ => lhs
+            .iter()
+            .zip(rhs.iter())
+            .map(|(&a, &b)| op(a, b))
+            .collect(),
+    };
+    ndarray::Array::from_shape_vec(lhs.raw_dim(), values).unwrap_or_else(|_| lhs.to_owned())
+}
+
+impl<T> AudioData<'_, T>
+where
+    T: StandardSample,
+{
+    /// Checks that `rhs` has the channel count and length of `self`, for the
+    /// sample-by-sample operation `operation`.
+    pub(crate) fn check_same_shape(
+        &self,
+        rhs: &AudioData<'_, T>,
+        operation: &str,
+    ) -> AudioSampleResult<()> {
+        let (lc, rc) = (self.num_channels().get(), rhs.num_channels().get());
+        if lc != rc {
+            return Err(LayoutError::channel_count_unsupported(
+                operation,
+                ChannelRequirement::Exactly(lc),
+                rc,
+            )
+            .into());
+        }
+        let (ln, rn) = (
+            self.samples_per_channel().get(),
+            rhs.samples_per_channel().get(),
+        );
+        if ln != rn {
+            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+                "rhs",
+                format!(
+                    "{operation}: the right-hand audio has {rn} samples per channel, but the left has {ln}; pad or trim one of them to the same length"
+                ),
+            )));
+        }
+        Ok(())
+    }
+
+    /// Applies `op` to each pair of samples in place, without checking the shapes.
+    /// See [`AudioSamples::add_unchecked`] for the contract.
+    #[inline]
+    pub(crate) fn zip_in_place_unchecked(
+        &mut self,
+        rhs: &AudioData<'_, T>,
+        op: impl Fn(T, T) -> T,
+    ) {
+        match (self, rhs) {
+            (AudioData::Mono(l), AudioData::Mono(r)) => {
+                zip_apply_in_place(l.to_mut(), r.as_view(), op)
+            }
+            (AudioData::Mono(l), AudioData::Multi(r)) => {
+                zip_apply_in_place(l.to_mut(), r.as_view(), op)
+            }
+            (AudioData::Multi(l), AudioData::Mono(r)) => {
+                zip_apply_in_place(l.to_mut(), r.as_view(), op)
+            }
+            (AudioData::Multi(l), AudioData::Multi(r)) => {
+                zip_apply_in_place(l.to_mut(), r.as_view(), op)
+            }
+        }
+    }
+
+    /// `op` of each pair of samples, as new owned data, without checking the shapes.
+    /// Owned data is updated in place; borrowed data is read once into a new buffer.
+    #[inline]
+    pub(crate) fn zip_unchecked<'b>(
+        self,
+        rhs: &AudioData<'_, T>,
+        op: impl Fn(T, T) -> T,
+    ) -> AudioData<'b, T> {
+        match self {
+            AudioData::Mono(MonoData(MonoRepr::Owned(a))) => {
+                let mut out = AudioData::Mono(MonoData(MonoRepr::Owned(a)));
+                out.zip_in_place_unchecked(rhs, op);
+                out
+            }
+            AudioData::Multi(MultiData(MultiRepr::Owned(a))) => {
+                let mut out = AudioData::Multi(MultiData(MultiRepr::Owned(a)));
+                out.zip_in_place_unchecked(rhs, op);
+                out
+            }
+            AudioData::Mono(l) => {
+                let l = l.as_view();
+                let out = match rhs {
+                    AudioData::Mono(r) => zip_map(l, r.as_view(), op),
+                    AudioData::Multi(r) => zip_map(l, r.as_view(), op),
+                };
+                // The output has the (non-zero) shape of `self`.
+                AudioData::Mono(MonoData(MonoRepr::Owned(out)))
+            }
+            AudioData::Multi(l) => {
+                let l = l.as_view();
+                let out = match rhs {
+                    AudioData::Mono(r) => zip_map(l, r.as_view(), op),
+                    AudioData::Multi(r) => zip_map(l, r.as_view(), op),
+                };
+                AudioData::Multi(MultiData(MultiRepr::Owned(out)))
+            }
+        }
+    }
+}
+
 macro_rules! impl_audio_data_ops {
     ($(
         $trait:ident, $method:ident,
         $assign_trait:ident, $assign_method:ident,
-        $sample_op:ident,
-        $mono_err:literal,
-        $multi_err:literal,
-        $mismatch_err:literal
+        $sample_op:ident
     );+ $(;)?) => {
         $(
-            // =========================
-            // Binary ops: AudioData ∘ AudioData  -> new AudioData
-            // =========================
+            /// Applies the operation sample by sample.
+            ///
+            /// # Errors
+            ///
+            /// [`LayoutError::ChannelCountUnsupported`] if the channel counts differ, and
+            /// [`ParameterError::InvalidValue`] if the lengths differ.
             impl<'a, T> std::ops::$trait<Self> for AudioData<'a, T>
-                where
-                    T: StandardSample,
-
+            where
+                T: StandardSample,
             {
-                type Output = Self;
-
+                type Output = AudioSampleResult<Self>;
 
                 #[inline]
                 fn $method(self, rhs: Self) -> Self::Output {
-                    match (self, rhs) {
-                        (AudioData::Mono(lhs), AudioData::Mono(rhs)) => {
-                            if lhs.len() != rhs.len() {
-                                panic!(concat!($mono_err, ": {} and {} samples"), lhs.len(), rhs.len());
-                            }
-                            // operate on views; convert to owned to ensure operation works
-                            let arr: Array1<T> = ndarray::Zip::from(&lhs.as_view())
-                                .and(&rhs.as_view())
-                                .map_collect(|&a, &b| a.$sample_op(b));
-                            // safety: arr is already non-empty
-                            unsafe {
-                                AudioData::Mono(MonoData::from_array1(arr))
-                            }
-                        }
-                        (AudioData::Multi(lhs), AudioData::Multi(rhs)) => {
-                            if lhs.as_view().dim() != rhs.as_view().dim() {
-                                panic!(
-                                    concat!($multi_err, ": {:?} and {:?} (channels, samples)"),
-                                    lhs.as_view().dim(),
-                                    rhs.as_view().dim()
-                                );
-                            }
-                // safety: input array is not empty therefore output wont be
-
-                            AudioData::Multi(unsafe {
-                                MultiData::from_array2(
-                                    ndarray::Zip::from(&lhs.as_view())
-                                        .and(&rhs.as_view())
-                                        .map_collect(|&a, &b| a.$sample_op(b)),
-                                )
-                            })
-                        }
-                        _ => panic!($mismatch_err),
-                    }
+                    self.check_same_shape(&rhs, stringify!($method))?;
+                    Ok(self.zip_unchecked(&rhs, T::$sample_op))
                 }
             }
 
-            // =========================
-            // Binary ops: AudioData ∘ scalar -> new AudioData
-            // =========================
+            /// Applies the operation to every sample.
             impl<'a, T> std::ops::$trait<T> for AudioData<'a, T>
-                where
-                    T: StandardSample,
+            where
+                T: StandardSample,
             {
                 type Output = Self;
-
 
                 #[inline]
                 fn $method(self, rhs: T) -> Self::Output {
@@ -3218,63 +3353,19 @@ macro_rules! impl_audio_data_ops {
                 }
             }
 
-            // =========================
-            // Assignment ops: AudioData ∘= AudioData  (in-place, no Default)
-            // =========================
-            impl<'a, T> std::ops::$assign_trait<Self> for AudioData<'a, T>
-            where
-                T: StandardSample,
-            {
-
-                #[inline]
-                fn $assign_method(&mut self, rhs: Self) {
-                    match (self, rhs) {
-                        (AudioData::Mono(lhs), AudioData::Mono(rhs)) => {
-                            if lhs.len() != rhs.len() {
-                                panic!(concat!($mono_err, ": {} and {} samples"), lhs.len(), rhs.len());
-                            }
-                            // promote lhs to owned and apply in place against rhs view
-                            let mut lhs_mut = lhs.to_mut();
-                            let rhs_view = rhs.as_view();
-                            // Use zip_mut_with for element-wise in-place operations
-                            lhs_mut.zip_mut_with(&rhs_view, |a, &b| *a = a.$sample_op(b));
-                        }
-                        (AudioData::Multi(lhs), AudioData::Multi(rhs)) => {
-                            if lhs.as_view().dim() != rhs.as_view().dim() {
-                                panic!(
-                                    concat!($multi_err, ": {:?} and {:?} (channels, samples)"),
-                                    lhs.as_view().dim(),
-                                    rhs.as_view().dim()
-                                );
-                            }
-                            let mut lhs_mut = lhs.to_mut();
-                            let rhs_view = rhs.as_view();
-                            lhs_mut.zip_mut_with(&rhs_view, |a, &b| *a = a.$sample_op(b));
-                        }
-                        _ => panic!($mismatch_err),
-                    }
-                }
-            }
-
-            // =========================
-            // Assignment ops: AudioData ∘= scalar  (in-place)
-            // =========================
+            /// Applies the operation to every sample in place.
             impl<'a, T> std::ops::$assign_trait<T> for AudioData<'a, T>
             where
                 T: StandardSample,
             {
-
                 #[inline]
                 fn $assign_method(&mut self, rhs: T) {
                     match self {
                         AudioData::Mono(lhs) => {
-                            let mut lhs_mut = lhs.to_mut();
-                            // Use element-wise iteration for scalar assignment operations
-                            lhs_mut.iter_mut().for_each(|x| *x = x.$sample_op(rhs));
+                            lhs.to_mut().iter_mut().for_each(|x| *x = x.$sample_op(rhs));
                         }
                         AudioData::Multi(lhs) => {
-                            let mut lhs_mut = lhs.to_mut();
-                            lhs_mut.iter_mut().for_each(|x| *x = x.$sample_op(rhs));
+                            lhs.to_mut().iter_mut().for_each(|x| *x = x.$sample_op(rhs));
                         }
                     }
                 }
@@ -3284,22 +3375,10 @@ macro_rules! impl_audio_data_ops {
 }
 
 impl_audio_data_ops!(
-    Add, add, AddAssign, add_assign, sample_add,
-    "Cannot add mono audio with different lengths",
-    "Cannot add multi-channel audio with different shapes",
-    "Cannot add mono and multi-channel audio";
-    Sub, sub, SubAssign, sub_assign, sample_sub,
-    "Cannot subtract mono audio with different lengths",
-    "Cannot subtract multi-channel audio with different shapes",
-    "Cannot subtract mono and multi-channel audio";
-    Mul, mul, MulAssign, mul_assign, sample_mul,
-    "Cannot multiply mono audio with different lengths",
-    "Cannot multiply multi-channel audio with different shapes",
-    "Cannot multiply mono and multi-channel audio";
-    Div, div, DivAssign, div_assign, sample_div,
-    "Cannot divide mono audio with different lengths",
-    "Cannot divide multi-channel audio with different shapes",
-    "Cannot divide mono and multi-channel audio";
+    Add, add, AddAssign, add_assign, sample_add;
+    Sub, sub, SubAssign, sub_assign, sample_sub;
+    Mul, mul, MulAssign, mul_assign, sample_mul;
+    Div, div, DivAssign, div_assign, sample_div;
 );
 
 /// Negates every sample in the audio data.
@@ -3383,6 +3462,35 @@ where
 ///   [`to_interleaved_vec`](Self::to_interleaved_vec) to convert from and to
 ///   interleaved buffers.
 ///
+/// # Operators and indexing
+///
+/// `a + b`, `a - b`, `a * b` and `a / b` between two `AudioSamples` return an
+/// [`AudioSampleResult`]: an error if the sample rates, channel counts or lengths differ.
+/// The in-place forms are [`add_in_place`](Self::add_in_place) and its siblings, and
+/// [`add_unchecked`](Self::add_unchecked) and its siblings skip the checks. Operations
+/// with a single sample value (`audio * 0.5`, `audio += 0.1`) cannot fail.
+///
+/// `audio[i]` counts samples in planar order and `audio[(channel, sample)]` addresses
+/// one channel; both panic on an out-of-range index, like slice indexing.
+///
+/// ```rust
+/// use audio_samples::{AudioSamples, sample_rate};
+/// use ndarray::array;
+///
+/// let a = AudioSamples::new_mono(array![0.5f32, 0.25], sample_rate!(8000))?;
+/// let b = AudioSamples::new_mono(array![0.25f32, 0.25], sample_rate!(8000))?;
+/// let sum = (a.clone() + b.clone())?;
+/// assert_eq!(sum[0], 0.75);
+///
+/// let mut c = a;
+/// c.sub_in_place(&b)?;
+/// assert_eq!(c[1], 0.0);
+///
+/// let longer = AudioSamples::new_mono(array![1.0f32, 1.0, 1.0], sample_rate!(8000))?;
+/// assert!((c + longer).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Borrowed and owned audio
 ///
 /// The lifetime `'a` lets a value borrow its samples. Constructors such as
@@ -3397,7 +3505,7 @@ where
 /// use audio_samples::{AudioSamples, channels, sample_rate};
 /// use ndarray::array;
 ///
-/// let mono = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100)).unwrap();
+/// let mono = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100))?;
 /// assert_eq!(mono.num_channels(), channels!(1));
 /// assert_eq!(mono.samples_per_channel().get(), 3);
 ///
@@ -3405,7 +3513,7 @@ where
 /// let stereo = AudioSamples::new_multi_channel(
 ///     array![[0.1f32, 0.2], [0.3f32, 0.4]],
 ///     sample_rate!(48000),
-/// ).unwrap();
+/// )?;
 /// assert_eq!(stereo.num_channels(), channels!(2));
 ///
 /// // Empty data is an error, not an empty value.
@@ -3415,6 +3523,7 @@ where
 /// let mut gain = mono.clone();
 /// gain.apply(|s| s * 0.5);
 /// assert_eq!(gain[2], 0.15);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, PartialEq)]
 #[allow(clippy::exhaustive_structs)] // `AudioSamples` will likely not change from this 
@@ -3458,7 +3567,7 @@ where
 /// use audio_samples::{AudioSamples, sample_rate};
 /// use ndarray::array;
 ///
-/// let audio = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100)).unwrap();
+/// let audio = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100))?;
 /// assert_eq!(
 ///     format!("{audio}"),
 ///     "AudioSamples<f32>: 1 ch × 3 samples @ 44100 Hz (0.000 s)"
@@ -3467,6 +3576,7 @@ where
 ///     format!("{audio:#}"),
 ///     "AudioSamples<f32>: 1 ch × 3 samples @ 44100 Hz (0.000 s)\n  ch 0: [0.1000, 0.2000, 0.3000]"
 /// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl<T> Display for AudioSamples<'_, T>
 where
@@ -3724,6 +3834,26 @@ where
         }
     }
 
+    /// The samples of each channel as a vector, in channel order. Works for any
+    /// memory layout.
+    #[allow(dead_code)] // Only some feature-gated modules use it.
+    pub(crate) fn channel_vecs(&self) -> Vec<Vec<T>> {
+        match &self.data {
+            AudioData::Mono(m) => vec![m.as_view().to_vec()],
+            AudioData::Multi(m) => m.as_view().outer_iter().map(|row| row.to_vec()).collect(),
+        }
+    }
+
+    /// The samples as one slice, or [`LayoutError::NonContiguous`] naming `operation`
+    /// if they are not contiguous. For buffers the crate has just made, where a slice is
+    /// always available.
+    #[allow(dead_code)] // Only some feature-gated modules use it.
+    #[inline]
+    pub(crate) fn contiguous_slice(&self, operation: &str) -> AudioSampleResult<&[T]> {
+        self.as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous(operation).into())
+    }
+
     /// Returns a mutable slice of the audio samples if the data is contiguous. ``None`` otherwise
     ///
     /// # Returns
@@ -3762,12 +3892,12 @@ where
     ///
     /// let mut audio =
     ///     AudioSamples::new_multi_channel(array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]], sample_rate!(8000))?;
-    /// let before = audio.as_slice().unwrap().as_ptr();
+    /// let before = audio.as_slice().ok_or("the samples are not contiguous")?.as_ptr();
     /// audio.truncate_frames(nzu!(2))?;
-    /// assert_eq!(audio.as_slice().unwrap(), &[1.0, 2.0, 4.0, 5.0]);
-    /// assert_eq!(audio.as_slice().unwrap().as_ptr(), before);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 2.0, 4.0, 5.0]);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?.as_ptr(), before);
     /// assert!(audio.truncate_frames(nzu!(3)).is_err());
-    /// # Ok::<(), audio_samples::AudioSampleError>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn truncate_frames(&mut self, frames: NonZeroUsize) -> AudioSampleResult<()> {
@@ -3809,12 +3939,12 @@ where
     /// use ndarray::array;
     ///
     /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0, 4.0], sample_rate!(8000))?;
-    /// let before = audio.as_slice().unwrap().as_ptr();
+    /// let before = audio.as_slice().ok_or("the samples are not contiguous")?.as_ptr();
     /// audio.resize_frames(nzu!(2), 0.0)?;
     /// audio.resize_frames(nzu!(4), 0.0)?;
-    /// assert_eq!(audio.as_slice().unwrap(), &[1.0, 2.0, 0.0, 0.0]);
-    /// assert_eq!(audio.as_slice().unwrap().as_ptr(), before);
-    /// # Ok::<(), audio_samples::AudioSampleError>(())
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 2.0, 0.0, 0.0]);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?.as_ptr(), before);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn resize_frames(&mut self, frames: NonZeroUsize, value: T) -> AudioSampleResult<()> {
@@ -3843,9 +3973,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 0.5, -0.5];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 1);
     /// assert_eq!(audio.sample_rate().get(), 44100);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     /// Creates a new mono AudioSamples with the given data and sample rate.
     ///
@@ -3898,9 +4029,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![[1.0f32, -1.0], [0.5, -0.5]]; // 2 channels, 2 samples each
-    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(data, sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 2);
     /// assert_eq!(audio.samples_per_channel().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     /// Creates a new multi-channel AudioSamples with the given data and sample rate.
     ///
@@ -4081,8 +4213,9 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
     /// assert_eq!(audio.sample_rate().get(), 44100);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -4215,12 +4348,13 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let mut audio = AudioSamples::new_mono(array![0.4f32, -1.0, 2.0], sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(array![0.4f32, -1.0, 2.0], sample_rate!(44100))?;
     /// // Halve the amplitude of all samples
     /// audio.apply(|sample| sample * 0.5);
     /// // Apply a simple distortion
     /// audio.apply(|sample| sample.clamp(-0.8, 0.8));
-    /// assert_eq!(audio.as_slice().unwrap(), &[0.2, -0.5, 0.8]);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[0.2, -0.5, 0.8]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn apply<F>(&mut self, f: F)
@@ -4255,13 +4389,14 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![0.4f32, -1.0, 2.0], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![0.4f32, -1.0, 2.0], sample_rate!(44100))?;
     /// // A new audio instance with halved amplitude
     /// let quieter_audio = audio.map(|sample| sample * 0.5);
-    /// assert_eq!(quieter_audio.as_slice().unwrap(), &[0.2, -0.5, 1.0]);
+    /// assert_eq!(quieter_audio.as_slice().ok_or("the samples are not contiguous")?, &[0.2, -0.5, 1.0]);
     /// // A new audio instance with clipped samples; `audio` is unchanged
     /// let clipped_audio = audio.map(|sample| sample.clamp(-0.8, 0.8));
-    /// assert_eq!(clipped_audio.as_slice().unwrap(), &[0.4, -0.8, 0.8]);
+    /// assert_eq!(clipped_audio.as_slice().ok_or("the samples are not contiguous")?, &[0.4, -0.8, 0.8]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn map<F>(&self, f: F) -> AudioSamples<'static, T>
@@ -4301,7 +4436,7 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::Array1;
     ///
-    /// let mut audio = AudioSamples::new_mono(Array1::from_elem(8, 1.0f32), sample_rate!(8)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(Array1::from_elem(8, 1.0f32), sample_rate!(8))?;
     /// // A linear fade-in over the first 4 samples (0.5 s at 8 Hz)
     /// audio.apply_with_index(|index, sample| {
     ///     let fade_samples = 4;
@@ -4312,7 +4447,8 @@ where
     ///     };
     ///     sample * gain
     /// });
-    /// assert_eq!(audio.as_slice().unwrap(), &[0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0]);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn apply_with_index<F>(&mut self, f: F)
@@ -4620,8 +4756,9 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100))?;
     /// assert_eq!(audio.total_byte_size().get(), 12); // 3 samples × 4 bytes per f32
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -4699,10 +4836,10 @@ where
     ///
     /// // Create initial audio
     /// let initial_data = array![1.0f32, 2.0, 3.0];
-    /// let mut audio = AudioSamples::new_mono(initial_data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(initial_data, sample_rate!(44100))?;
     ///
     /// // Replace with new data
-    /// let new_data = AudioData::new_mono(array![4.0f32, 5.0, 6.0, 7.0]).unwrap();
+    /// let new_data = AudioData::new_mono(array![4.0f32, 5.0, 6.0, 7.0])?;
     /// audio.replace_data(new_data)?;
     ///
     /// assert_eq!(audio.samples_per_channel().get(), 4);
@@ -4768,7 +4905,7 @@ where
     /// use ndarray::array;
     ///
     /// // Create initial mono audio
-    /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
     ///
     /// // Replace with new mono data
     /// audio.replace_with_mono(array![3.0f32, 4.0, 5.0])?;
@@ -4820,7 +4957,7 @@ where
     /// // Create initial stereo audio
     /// let mut audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0], [3.0, 4.0]], sample_rate!(44100)
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Replace with new stereo data (different length is OK)
     /// audio.replace_with_multi(array![[5.0f32, 6.0, 7.0], [8.0, 9.0, 10.0]])?;
@@ -4885,14 +5022,14 @@ where
     /// use ndarray::array;
     ///
     /// // Replace mono audio
-    /// let mut mono_audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
+    /// let mut mono_audio = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
     /// mono_audio.replace_with_vec(&non_empty_vec![3.0f32, 4.0, 5.0, 6.0])?;
     /// assert_eq!(mono_audio.samples_per_channel().get(), 4);
     ///
     /// // Replace stereo audio (planar samples: channel 0, then channel 1)
     /// let mut stereo_audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0], [3.0, 4.0]], sample_rate!(44100)
-    /// ).unwrap();
+    /// )?;
     /// stereo_audio.replace_with_vec(&non_empty_vec![5.0f32, 6.0, 7.0, 8.0, 9.0, 10.0])?;
     /// assert_eq!(stereo_audio.samples_per_channel().get(), 3); // 6 samples ÷ 2 channels
     /// assert_eq!(stereo_audio.num_channels().get(), 2);
@@ -4961,7 +5098,7 @@ where
     /// // Create placeholder stereo audio
     /// let mut audio = AudioSamples::new_multi_channel(
     ///     array![[0.0f32, 0.0], [0.0, 0.0]], sample_rate!(44100)
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Replace with data that must be stereo (2 channels)
     /// let samples = non_empty_vec![1.0f32, 2.0, 3.0, 4.0]; // 4 samples = 2 samples per channel
@@ -5271,9 +5408,10 @@ where
     ///
     /// // 2 channels, 3 samples each: [ch0_s0, ch0_s1, ch0_s2, ch1_s0, ch1_s1, ch1_s2]
     /// let samples = non_empty_vec![0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6];
-    /// let audio = AudioSamples::from_vec_with_channels(samples, channels!(2), sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::from_vec_with_channels(samples, channels!(2), sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 2);
     /// assert_eq!(audio.samples_per_channel().get(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -5312,10 +5450,11 @@ where
     ///
     /// // Interleaved stereo: [L0, R0, L1, R1]
     /// let interleaved = non_empty_vec![0.1f32, 0.4, 0.2, 0.5];
-    /// let audio: AudioSamples<'static, f32> = AudioSamples::from_interleaved_vec(interleaved, channels!(2), sample_rate!(44100)).unwrap();
+    /// let audio: AudioSamples<'static, f32> = AudioSamples::from_interleaved_vec(interleaved, channels!(2), sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 2);
     /// assert_eq!(audio.samples_per_channel().get(), 2);
     /// // After de-interleaving: channel 0 = [0.1, 0.2], channel 1 = [0.4, 0.5]
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -5391,9 +5530,10 @@ where
     ///
     /// let left = non_empty_vec![0.1f32, 0.2, 0.3];
     /// let right = non_empty_vec![0.4, 0.5, 0.6];
-    /// let audio: AudioSamples<'static, f32> = AudioSamples::from_channels(non_empty_vec![left, right], sample_rate!(44100)).unwrap();
+    /// let audio: AudioSamples<'static, f32> = AudioSamples::from_channels(non_empty_vec![left, right], sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 2);
     /// assert_eq!(audio.samples_per_channel().get(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn from_channels<O>(
@@ -5460,10 +5600,11 @@ where
     /// use non_empty_slice::non_empty_vec;
     /// use ndarray::array;
     ///
-    /// let left = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100)).unwrap();
-    /// let right = AudioSamples::new_mono(array![0.4, 0.5, 0.6], sample_rate!(44100)).unwrap();
-    /// let stereo: AudioSamples<'static, f32> = AudioSamples::from_mono_channels(non_empty_vec![left, right]).unwrap();
+    /// let left = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100))?;
+    /// let right = AudioSamples::new_mono(array![0.4, 0.5, 0.6], sample_rate!(44100))?;
+    /// let stereo: AudioSamples<'static, f32> = AudioSamples::from_mono_channels(non_empty_vec![left, right])?;
     /// assert_eq!(stereo.num_channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn from_mono_channels<O>(
@@ -5513,11 +5654,8 @@ where
         // Extract data from each mono channel
         let channel_data: NonEmptyVec<NonEmptyVec<O>> = channels
             .into_non_empty_iter()
-            .map(|ch| match ch.data {
-                // Safety: m has already been verified as non-empty
-                AudioData::Mono(m) => unsafe { NonEmptyVec::new_unchecked(m.to_vec()) },
-                AudioData::Multi(_) => unreachable!("Already validated as mono"),
-            })
+            // Every channel is mono (checked above), so this is its samples in order.
+            .map(|ch| ch.data.to_interleaved_vec())
             .collect_non_empty();
 
         AudioSamples::from_channels(channel_data, sample_rate)
@@ -5555,38 +5693,36 @@ where
     /// Samples are collected and arranged in row-major order (all samples for
     /// channel 0, then channel 1, etc.).
     ///
-    /// # Panics
-    /// - If the collected sample count is not divisible by `channels`
+    /// # Errors
+    ///
+    /// Returns an error if the number of samples is not a multiple of `channels`.
     ///
     /// # Examples
     /// ```
     /// use audio_samples::{AudioSamples, sample_rate, channels};
     /// use non_empty_slice::non_empty_vec;
     ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// // 2 channels, 3 samples each - NonEmptyVec implements IntoNonEmptyIterator
     /// let samples = non_empty_vec![0.0f32, 0.1, 0.2, 0.3, 0.4, 0.5];
-    /// let audio = AudioSamples::from_iter_with_channels(samples, channels!(2), sample_rate!(44100));
+    /// let audio =
+    ///     AudioSamples::try_from_iter_with_channels(samples, channels!(2), sample_rate!(44100))?;
     /// assert_eq!(audio.num_channels().get(), 2);
     /// assert_eq!(audio.samples_per_channel().get(), 3);
+    /// # Ok(()) }
     /// ```
     #[inline]
-    pub fn from_iter_with_channels<I>(
+    pub fn try_from_iter_with_channels<I>(
         iter: I,
         channels: ChannelCount,
         sample_rate: SampleRate,
-    ) -> AudioSamples<'static, T>
+    ) -> AudioSampleResult<AudioSamples<'static, T>>
     where
         I: IntoNonEmptyIterator<Item = T>,
         NonEmptyVec<T>: non_empty_iter::FromNonEmptyIterator<T>,
     {
-        // Convert the incoming type into a non-empty iterator
-        let ne_iter = iter.into_non_empty_iter();
-
-        // Collect into your non-empty vector
-        let ne_vec: NonEmptyVec<T> = ne_iter.collect_non_empty();
-
+        let ne_vec: NonEmptyVec<T> = iter.into_non_empty_iter().collect_non_empty();
         AudioSamples::from_vec_with_channels(ne_vec, channels, sample_rate)
-            .expect("Collected samples should be valid for the given channel count")
     }
 
     /// Calculates the nyquist frequency of the signal
@@ -5808,10 +5944,11 @@ where
 /// use non_empty_slice::NonEmptySlice;
 ///
 /// let data = [0.1f32, 0.2, 0.3];
-/// let ne_slice = NonEmptySlice::new(&data).unwrap();
+/// let ne_slice = NonEmptySlice::new(&data).ok_or("the input is empty")?;
 /// let audio = AudioSamples::from((ne_slice, sample_rate!(44100)));
 /// assert_eq!(audio.num_channels().get(), 1);
 /// assert_eq!(audio.samples_per_channel().get(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl<'a, T> From<(&'a NonEmptySlice<T>, SampleRate)> for AudioSamples<'a, T>
 where
@@ -5833,14 +5970,17 @@ where
 {
     type Output = T;
 
-    /// Index into mono audio samples by sample index.
+    /// The sample at position `index` in planar order.
     ///
-    /// For mono audio, this returns the sample at the given index.
-    /// For multi-channel audio, this will panic - use `[(channel, sample)]` instead.
+    /// For mono audio this is sample `index`. For multi-channel audio the samples are
+    /// counted channel by channel, the order of [`as_slice`](AudioSamples::as_slice):
+    /// `audio[index]` is `audio[(index / n, index % n)]` with `n` samples per channel.
     ///
     /// # Panics
-    /// - If index is out of bounds
-    /// - If used on multi-channel audio (use 2D indexing instead)
+    ///
+    /// Panics if `index` is not less than [`total_samples`](AudioSamples::total_samples),
+    /// like slice indexing. `audio.as_slice().and_then(|s| s.get(index))` returns `None`
+    /// instead for contiguous audio.
     ///
     /// # Examples
     /// ```rust
@@ -5848,19 +5988,19 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, 2.0, 3.0, 4.0, 5.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     ///
     /// assert_eq!(audio[0], 1.0);
     /// assert_eq!(audio[2], 3.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn index(&self, index: usize) -> &Self::Output {
         match &self.data {
             AudioData::Mono(arr) => &arr[index],
-            AudioData::Multi(_) => {
-                panic!(
-                    "Cannot use single index on multi-channel audio. Use (channel, sample) indexing instead."
-                );
+            AudioData::Multi(arr) => {
+                let n = arr.ncols().get();
+                &arr[[index / n, index % n]]
             }
         }
     }
@@ -5870,23 +6010,21 @@ impl<T> IndexMut<usize> for AudioSamples<'_, T>
 where
     T: StandardSample,
 {
-    /// Mutable index into mono audio samples by sample index.
-    ///
-    /// For mono audio, this returns a mutable reference to the sample at the given index.
-    /// For multi-channel audio, this will panic - use `[(channel, sample)]` instead.
+    /// The sample at position `index` in planar order, mutably. See
+    /// [`Index<usize>`](#impl-Index%3Cusize%3E-for-AudioSamples%3C'_,+T%3E) for the order.
+    /// Borrowed samples are copied into owned storage first.
     ///
     /// # Panics
     ///
-    /// - If index is out of bounds
-    /// - If used on multi-channel audio (use 2D indexing instead)
+    /// Panics if `index` is not less than [`total_samples`](AudioSamples::total_samples),
+    /// like slice indexing.
     #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
         match &mut self.data {
             AudioData::Mono(arr) => &mut arr[index],
-            AudioData::Multi(_) => {
-                panic!(
-                    "Cannot use single index on multi-channel audio. Use (channel, sample) indexing instead."
-                );
+            AudioData::Multi(arr) => {
+                let n = arr.ncols().get();
+                &mut arr[[index / n, index % n]]
             }
         }
     }
@@ -5905,7 +6043,12 @@ where
     /// - For multi-channel: `(channel_index, sample_index)`
     ///
     /// # Panics
-    /// - If channel or sample index is out of bounds
+    ///
+    /// - If the channel or sample index is out of range.
+    ///
+    /// To get `None` instead of a panic, use
+    /// `audio.as_multi_channel().and_then(|m| m.view().get((channel, sample)))` on
+    /// multi-channel audio, or `audio.as_mono().and_then(|m| m.view().get(sample))` on mono audio.
     ///
     /// # Examples
     /// ```rust
@@ -5914,14 +6057,15 @@ where
     ///
     /// // Mono audio
     /// let mono_data = array![1.0f32, 2.0, 3.0];
-    /// let mono_audio = AudioSamples::new_mono(mono_data, sample_rate!(44100)).unwrap();
+    /// let mono_audio = AudioSamples::new_mono(mono_data, sample_rate!(44100))?;
     /// assert_eq!(mono_audio[(0, 1)], 2.0);
     ///
     /// // Multi-channel audio
     /// let stereo_data = array![[1.0f32, 2.0], [3.0, 4.0]];
-    /// let stereo_audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100)).unwrap();
+    /// let stereo_audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100))?;
     /// assert_eq!(stereo_audio[(0, 1)], 2.0); // Channel 0, sample 1
     /// assert_eq!(stereo_audio[(1, 0)], 3.0); // Channel 1, sample 0
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn index(&self, index: (usize, usize)) -> &Self::Output {
@@ -5950,7 +6094,12 @@ where
     /// - For multi-channel: `(channel_index, sample_index)`
     ///
     /// # Panics
-    /// - If channel or sample index is out of bounds
+    ///
+    /// - If the channel or sample index is out of range.
+    ///
+    /// To get `None` instead of a panic, use
+    /// `audio.as_multi_channel().and_then(|m| m.view().get((channel, sample)))` on
+    /// multi-channel audio, or `audio.as_mono().and_then(|m| m.view().get(sample))` on mono audio.
     #[inline]
     fn index_mut(&mut self, index: (usize, usize)) -> &mut Self::Output {
         let (channel, sample) = index;
@@ -5980,7 +6129,12 @@ where
     /// - For multi-channel: `[channel_index, sample_index]`
     ///
     /// # Panics
-    /// - If channel or sample index is out of bounds
+    ///
+    /// - If the channel or sample index is out of range.
+    ///
+    /// To get `None` instead of a panic, use
+    /// `audio.as_multi_channel().and_then(|m| m.view().get((channel, sample)))` on
+    /// multi-channel audio, or `audio.as_mono().and_then(|m| m.view().get(sample))` on mono audio.
     #[inline]
     fn index(&self, index: [usize; 2]) -> &Self::Output {
         let channel = index[0];
@@ -6017,15 +6171,16 @@ where
     ///
     /// // Mono audio
     /// let mono_data = array![1.0f32, 2.0, 3.0];
-    /// let mono_audio = AudioSamples::new_mono(mono_data, sample_rate!(44100)).unwrap();
+    /// let mono_audio = AudioSamples::new_mono(mono_data, sample_rate!(44100))?;
     /// let mono_samples: Vec<f32> = mono_audio.into_iter().collect();
     /// assert_eq!(mono_samples, vec![1.0, 2.0, 3.0]);
     ///
     /// // Multi-channel audio
     /// let stereo_data = array![[1.0f32, 2.0], [3.0, 4.0]];
-    /// let stereo_audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100)).unwrap();
+    /// let stereo_audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100))?;
     /// let stereo_samples: Vec<f32> = stereo_audio.into_iter().collect();
     /// assert_eq!(stereo_samples, vec![1.0, 3.0, 2.0, 4.0]); // Interleaved
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
@@ -6037,40 +6192,37 @@ macro_rules! impl_audio_samples_ops {
     ($(
         $trait:ident, $method:ident,
         $assign_trait:ident, $assign_method:ident,
-        $op:tt, $assign_op:tt
+        $op:tt, $assign_op:tt, $sample_op:ident,
+        $in_place:ident, $unchecked:ident, $in_place_unchecked:ident, $name:literal
     );+ $(;)?) => {
         $(
-            // Binary op with another AudioSamples<T>
+            /// Applies the operation sample by sample and keeps the sample rate.
+            ///
+            /// # Errors
+            ///
+            /// - [`ParameterError::InvalidValue`] if the sample rates or the lengths differ.
+            /// - [`LayoutError::ChannelCountUnsupported`] if the channel counts differ.
             impl<T> std::ops::$trait<Self> for AudioSamples<'_, T>
-                where
-                    T: StandardSample,
-
-             {
-                type Output = Self;
+            where
+                T: StandardSample,
+            {
+                type Output = AudioSampleResult<Self>;
 
                 #[inline]
                 fn $method(self, rhs: Self) -> Self::Output {
-                    if self.sample_rate != rhs.sample_rate {
-                        panic!(
-                            concat!(
-                                "Cannot ", stringify!($method),
-                                " audio with different sample rates: {} vs {}"
-                            ),
-                            self.sample_rate, rhs.sample_rate
-                        );
-                    }
-                    Self {
-                        data: self.data $op rhs.data,
-                        sample_rate: self.sample_rate,
-                    }
+                    self.check_same_layout(&rhs, stringify!($method))?;
+                    let sample_rate = self.sample_rate;
+                    Ok(Self {
+                        data: self.data.zip_unchecked(&rhs.data, T::$sample_op),
+                        sample_rate,
+                    })
                 }
             }
 
-            // Binary op with scalar T
+            /// Applies the operation to every sample and keeps the sample rate.
             impl<T> std::ops::$trait<T> for AudioSamples<'_, T>
-                where
-                    T: StandardSample,
-
+            where
+                T: StandardSample,
             {
                 type Output = Self;
 
@@ -6083,37 +6235,70 @@ macro_rules! impl_audio_samples_ops {
                 }
             }
 
-            // Assign op with another AudioSamples<T>
-            impl<T> std::ops::$assign_trait<Self> for AudioSamples<'_, T>
-                where
-                    T: StandardSample,
-
-            {
-
-                #[inline]
-                fn $assign_method(&mut self, rhs: Self) {
-                    if self.sample_rate != rhs.sample_rate {
-                        panic!(
-                            concat!(
-                                "Cannot ", stringify!($assign_method),
-                                " audio with different sample rates: {} vs {}"
-                            ),
-                            self.sample_rate, rhs.sample_rate
-                        );
-                    }
-                    self.data $assign_op rhs.data;
-                }
-            }
-
-            // Assign op with scalar T
+            /// Applies the operation to every sample in place.
             impl<T> std::ops::$assign_trait<T> for AudioSamples<'_, T>
-                where
-                    T: StandardSample,
-
+            where
+                T: StandardSample,
             {
                 #[inline]
                 fn $assign_method(&mut self, rhs: T) {
                     self.data $assign_op rhs;
+                }
+            }
+
+            impl<T> AudioSamples<'_, T>
+            where
+                T: StandardSample,
+            {
+                #[doc = concat!("Replaces each sample of `self` with the ", $name, " of it and the matching sample of `rhs`.")]
+                ///
+                /// This is the in-place form of the operator on two `AudioSamples`.
+                /// Borrowed samples are copied into owned storage first.
+                ///
+                /// # Errors
+                ///
+                /// - [`ParameterError::InvalidValue`] if the sample rates or the lengths differ.
+                /// - [`LayoutError::ChannelCountUnsupported`] if the channel counts differ.
+                ///
+                /// `self` is unchanged on error.
+                #[inline]
+                pub fn $in_place(&mut self, rhs: &AudioSamples<'_, T>) -> AudioSampleResult<()> {
+                    self.check_same_layout(rhs, stringify!($in_place))?;
+                    self.data.zip_in_place_unchecked(&rhs.data, T::$sample_op);
+                    Ok(())
+                }
+
+                #[doc = concat!("The ", $name, " of `self` and `rhs` sample by sample, without checking that they match.")]
+                ///
+                /// The result has the sample rate of `self`. Owned samples are updated in place
+                /// without allocating; borrowed samples are read once into a new buffer.
+                ///
+                /// # Safety
+                ///
+                /// The caller must ensure that `rhs` has the same number of channels and the
+                /// same number of samples per channel as `self`. The sample rates are not
+                /// compared either; a different rate is not a memory-safety matter, but the
+                /// result then has no meaningful sample rate. If the shapes differ the samples
+                /// of the result are unspecified, but no memory is read or written out of
+                /// bounds.
+                #[inline]
+                #[must_use]
+                pub unsafe fn $unchecked(self, rhs: &AudioSamples<'_, T>) -> Self {
+                    let sample_rate = self.sample_rate;
+                    Self {
+                        data: self.data.zip_unchecked(&rhs.data, T::$sample_op),
+                        sample_rate,
+                    }
+                }
+
+                #[doc = concat!("[`", stringify!($in_place), "`](Self::", stringify!($in_place), ") without checking that the inputs match.")]
+                ///
+                /// # Safety
+                ///
+                #[doc = concat!("As for [`", stringify!($unchecked), "`](Self::", stringify!($unchecked), ").")]
+                #[inline]
+                pub unsafe fn $in_place_unchecked(&mut self, rhs: &AudioSamples<'_, T>) {
+                    self.data.zip_in_place_unchecked(&rhs.data, T::$sample_op);
                 }
             }
         )+
@@ -6121,11 +6306,35 @@ macro_rules! impl_audio_samples_ops {
 }
 
 impl_audio_samples_ops!(
-    Add, add, AddAssign, add_assign, +, +=;
-    Sub, sub, SubAssign, sub_assign, -, -=;
-    Mul, mul, MulAssign, mul_assign, *, *=;
-    Div, div, DivAssign, div_assign, /, /=;
+    Add, add, AddAssign, add_assign, +, +=, sample_add, add_in_place, add_unchecked, add_in_place_unchecked, "sum";
+    Sub, sub, SubAssign, sub_assign, -, -=, sample_sub, sub_in_place, sub_unchecked, sub_in_place_unchecked, "difference";
+    Mul, mul, MulAssign, mul_assign, *, *=, sample_mul, mul_in_place, mul_unchecked, mul_in_place_unchecked, "product";
+    Div, div, DivAssign, div_assign, /, /=, sample_div, div_in_place, div_unchecked, div_in_place_unchecked, "quotient";
 );
+
+impl<T> AudioSamples<'_, T>
+where
+    T: StandardSample,
+{
+    /// Checks that `rhs` has the sample rate, channel count and length of `self`, for
+    /// the sample-by-sample operation `operation`.
+    fn check_same_layout(
+        &self,
+        rhs: &AudioSamples<'_, T>,
+        operation: &str,
+    ) -> AudioSampleResult<()> {
+        if self.sample_rate != rhs.sample_rate {
+            return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
+                "rhs",
+                format!(
+                    "{operation}: the right-hand audio has sample rate {} Hz, but the left has {} Hz; resample one of them first",
+                    rhs.sample_rate, self.sample_rate
+                ),
+            )));
+        }
+        self.data.check_same_shape(&rhs.data, operation)
+    }
+}
 
 // Negation
 impl<T> Neg for AudioSamples<'_, T>
@@ -6204,13 +6413,14 @@ where
 /// use ndarray::array;
 ///
 /// let audio = AudioSamples::new_multi_channel(
-///     array![[0.1f32, 0.2, 0.3], [0.4, 0.5, 0.6]], sample_rate!(44100)).unwrap();
-/// let mut stereo = StereoAudioSamples::try_from(audio).unwrap();
+///     array![[0.1f32, 0.2, 0.3], [0.4, 0.5, 0.6]], sample_rate!(44100))?;
+/// let mut stereo = StereoAudioSamples::try_from(audio)?;
 ///
 /// stereo[(1, 0)] = 1.0;
 /// stereo.apply(|x| x * 0.5);
 /// assert_eq!(stereo[(1, 0)], 0.5);
 /// assert_eq!(stereo.num_channels().get(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// The inner `AudioSamples` is not reachable mutably, so an in-place operation that
@@ -6271,15 +6481,16 @@ where
     /// use ndarray::array;
     ///
     /// let stereo_data = array![[0.1f32, 0.2, 0.3], [0.4, 0.5, 0.6]];
-    /// let audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100)).unwrap();
-    /// let stereo: StereoAudioSamples<'static, f32> = StereoAudioSamples::try_from(audio).unwrap();
+    /// let audio = AudioSamples::new_multi_channel(stereo_data, sample_rate!(44100))?;
+    /// let stereo: StereoAudioSamples<'static, f32> = StereoAudioSamples::try_from(audio)?;
     ///
     /// stereo.with_channels(|left, right| -> AudioSampleResult<()> {
     ///     // left and right are borrowed AudioSamples<'_, f32>
     ///     println!("Left channel samples: {}", left.len());
     ///     println!("Right channel samples: {}", right.len());
     ///     Ok(())
-    /// }).unwrap();
+    /// })?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -6308,9 +6519,13 @@ where
 
                 f(left_audio, right_audio)
             }
-            AudioData::Mono(_) => {
-                unreachable!("StereoAudioSamples guarantees exactly 2 channels")
-            }
+            // The constructors and `modify` keep the data multi-channel.
+            AudioData::Mono(_) => Err(LayoutError::channel_count_unsupported(
+                "StereoAudioSamples::with_channels",
+                ChannelRequirement::Stereo,
+                1,
+            )
+            .into()),
         }
     }
 }
@@ -6359,10 +6574,11 @@ where
     /// If the samples are immutably borrowed, they are copied into owned storage first.
     #[inline]
     pub fn view_mut(&mut self) -> ArrayViewMut2<'_, T> {
-        match self.0.as_multi_channel_mut() {
-            Some(multi) => multi.view_mut(),
-            // The constructors make multi-channel data and `modify` keeps it so.
-            None => unreachable!("StereoAudioSamples holds multi-channel data"),
+        match &mut self.0.data {
+            AudioData::Multi(multi) => multi.view_mut(),
+            // The constructors make multi-channel data and `modify` keeps it so; this arm
+            // only exists to give the samples as one row instead of panicking.
+            AudioData::Mono(mono) => mono.to_mut().insert_axis(Axis(0)),
         }
     }
 
@@ -6397,17 +6613,18 @@ where
     /// use ndarray::array;
     ///
     /// let audio = AudioSamples::new_multi_channel(
-    ///     array![[0.0f32, 0.0], [0.0, 0.0]], sample_rate!(8000)).unwrap();
-    /// let mut stereo = StereoAudioSamples::try_from(audio).unwrap();
+    ///     array![[0.0f32, 0.0], [0.0, 0.0]], sample_rate!(8000))?;
+    /// let mut stereo = StereoAudioSamples::try_from(audio)?;
     ///
     /// let source = AudioSamples::new_multi_channel(
-    ///     array![[1.0f32, 2.0], [3.0, 4.0]], sample_rate!(8000)).unwrap();
-    /// stereo.copy_from(&source).unwrap();
+    ///     array![[1.0f32, 2.0], [3.0, 4.0]], sample_rate!(8000))?;
+    /// stereo.copy_from(&source)?;
     /// assert_eq!(stereo[(1, 1)], 4.0);
     ///
     /// let longer = AudioSamples::new_multi_channel(
-    ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]], sample_rate!(8000)).unwrap();
+    ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]], sample_rate!(8000))?;
     /// assert!(stereo.copy_from(&longer).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn copy_from(&mut self, source: &AudioSamples<'_, T>) -> AudioSampleResult<()> {
@@ -6438,10 +6655,10 @@ where
     /// use ndarray::array;
     ///
     /// let audio = AudioSamples::new_multi_channel(
-    ///     array![[0.25f32, 0.5], [0.75, 1.0]], sample_rate!(8000)).unwrap();
-    /// let mut stereo = StereoAudioSamples::try_from(audio).unwrap();
+    ///     array![[0.25f32, 0.5], [0.75, 1.0]], sample_rate!(8000))?;
+    /// let mut stereo = StereoAudioSamples::try_from(audio)?;
     ///
-    /// stereo.modify(|audio| audio.apply(|x| x * 2.0)).unwrap();
+    /// stereo.modify(|audio| audio.apply(|x| x * 2.0))?;
     /// assert_eq!(stereo[(0, 0)], 0.5);
     ///
     /// // An in-place operation that leaves one channel is an error.
@@ -6450,6 +6667,7 @@ where
     /// });
     /// assert!(mono.is_err());
     /// assert_eq!(stereo.num_channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn modify<R, F>(&mut self, f: F) -> AudioSampleResult<R>
@@ -6872,12 +7090,23 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Cannot use single index on multi-channel audio")]
-    fn test_index_mono_single_on_multi_panics() {
+    fn test_index_single_on_multi_is_planar() {
+        let data = array![[1.0f32, 2.0], [3.0, 4.0]];
+        let mut audio = AudioSamples::new_multi_channel(data, sample_rate!(44100)).unwrap();
+        assert_eq!(
+            [audio[0], audio[1], audio[2], audio[3]],
+            [1.0, 2.0, 3.0, 4.0]
+        );
+        audio[3] = 9.0;
+        assert_eq!(audio[(1, 1)], 9.0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_index_single_out_of_range_panics() {
         let data = array![[1.0f32, 2.0], [3.0, 4.0]];
         let audio = AudioSamples::new_multi_channel(data, sample_rate!(44100)).unwrap();
-
-        let _ = audio[0]; // Should panic
+        let _ = audio[4];
     }
 
     #[test]

@@ -73,7 +73,8 @@ use crate::operations::filterbanks::{
 use crate::repr::SampleRate;
 use crate::utils::{MAX_SIGNAL_ELEMENTS, check_derived_len};
 use crate::{
-    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample,
+    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, LayoutError, ParameterError,
+    StandardSample,
 };
 
 /// The forward real-FFT plan of length `n` from this thread's planner for `F`.
@@ -157,8 +158,9 @@ pub enum StftPadMode {
 ///     .with_window(Window::Hamming)
 ///     .with_pad_mode(StftPadMode::Reflect);
 /// assert_eq!(cfg.effective_win_length(), 1024);
-/// assert_eq!(cfg.effective_hop_length().unwrap().get(), 256);
+/// assert_eq!(cfg.effective_hop_length()?.get(), 256);
 /// assert_eq!(cfg.n_bins(), 513);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct StftConfig {
@@ -387,8 +389,9 @@ pub(crate) fn pad_signal<F: AudioFloat>(x: &[F], pad: usize, mode: StftPadMode) 
 /// use ndarray::Array2;
 ///
 /// let x = Array2::from_shape_fn((2, 4096), |(c, n)| ((n * (c + 1)) as f64 * 0.01).sin());
-/// let s = stft(x.view(), &StftConfig::new().with_n_fft(nzu!(512))).unwrap();
+/// let s = stft(x.view(), &StftConfig::new().with_n_fft(nzu!(512)))?;
 /// assert_eq!(s.dim(), (2, 257, 33));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -425,8 +428,9 @@ pub fn stft<F: AudioFloat>(
 /// use audio_samples::nzu;
 /// use audio_samples::operations::spectrum::{StftConfig, stft_n_frames};
 ///
-/// let frames = stft_n_frames(4096, &StftConfig::new().with_n_fft(nzu!(512))).unwrap();
+/// let frames = stft_n_frames(4096, &StftConfig::new().with_n_fft(nzu!(512)))?;
 /// assert_eq!(frames, 33);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn stft_n_frames(samples: usize, config: &StftConfig) -> AudioSampleResult<usize> {
     let hop = config.effective_hop_length()?.get();
@@ -467,8 +471,9 @@ pub fn stft_n_frames(samples: usize, config: &StftConfig) -> AudioSampleResult<u
 /// let x = Array2::from_shape_fn((2, 4096), |(c, n)| ((n * (c + 1)) as f64 * 0.01).sin());
 /// let config = StftConfig::new().with_n_fft(nzu!(512));
 /// let mut out = Array3::<Complex<f64>>::zeros((2, 257, 33));
-/// stft_into(x.view(), &config, out.view_mut()).unwrap();
-/// assert_eq!(out, stft(x.view(), &config).unwrap());
+/// stft_into(x.view(), &config, out.view_mut())?;
+/// assert_eq!(out, stft(x.view(), &config)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn stft_into<F: AudioFloat>(
     signal: ArrayView2<'_, F>,
@@ -681,13 +686,14 @@ pub(crate) fn stft_map<F: AudioFloat, O>(
     let frames = StftFrames::new(signal, config)?;
     let (n_channels, n_bins, n_frames) = (signal.nrows(), frames.n_bins, frames.n_frames);
     let mut out = Array3::<O>::uninit((n_channels, n_bins, n_frames));
+    let out_buf = out
+        .as_slice_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("stft output"))?;
     frames.for_each_block(signal, config, |c, t0, nb, block| {
-        let mut out_c = out.index_axis_mut(Axis(0), c);
-        for (k, mut dst) in out_c.outer_iter_mut().enumerate() {
-            let dst = dst
-                .as_slice_mut()
-                .expect("rows of a new standard-layout array are contiguous");
-            for (j, d) in dst[t0..t0 + nb].iter_mut().enumerate() {
+        for k in 0..n_bins {
+            // Row `(c, k)` of the standard-layout output.
+            let start = (c * n_bins + k) * n_frames + t0;
+            for (j, d) in out_buf[start..start + nb].iter_mut().enumerate() {
                 d.write(map(block[j * n_bins + k]));
             }
         }
@@ -823,9 +829,10 @@ impl<F: AudioFloat> StftFrames<F> {
 ///
 /// let x = Array2::from_shape_fn((1, 3000), |(_, n)| (n as f64 * 0.05).sin());
 /// let cfg = StftConfig::new().with_n_fft(nzu!(256));
-/// let y = istft(stft(x.view(), &cfg).unwrap().view(), &cfg, Some(3000)).unwrap();
+/// let y = istft(stft(x.view(), &cfg)?.view(), &cfg, Some(3000))?;
 /// let err = (&y - &x).iter().fold(0.0f64, |m, d| m.max(d.abs()));
 /// assert!(err < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -978,9 +985,10 @@ pub fn istft<F: AudioFloat>(
 /// use audio_samples::operations::spectrum::frame;
 ///
 /// let x: Vec<f64> = (0..10).map(f64::from).collect();
-/// let f = frame(&x, nzu!(4), nzu!(3)).unwrap();
+/// let f = frame(&x, nzu!(4), nzu!(3))?;
 /// assert_eq!(f.dim(), (4, 3));
 /// assert_eq!(f.column(1).to_vec(), vec![3.0, 4.0, 5.0, 6.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn frame<F: AudioFloat>(
     x: &[F],
@@ -1010,7 +1018,9 @@ pub fn frame<F: AudioFloat>(
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx") {
         use std::any::TypeId;
-        let o = out.as_slice_mut().expect("standard layout");
+        let o = out
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("frame"))?;
         if TypeId::of::<F>() == TypeId::of::<f32>() {
             // SAFETY: F is f32 (checked), so the slices have f32 layout;
             // AVX is available (checked).
@@ -1030,7 +1040,9 @@ pub fn frame<F: AudioFloat>(
         }
     }
     {
-        let o = out.as_slice_mut().expect("standard layout");
+        let o = out
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("frame"))?;
         let empty: &[F] = &[];
         for tb in (0..n_frames).step_by(B) {
             let te = (tb + B).min(n_frames);
@@ -1046,7 +1058,9 @@ pub fn frame<F: AudioFloat>(
             let mut i = 0;
             while i + R <= fl {
                 let mut tile: [&mut [std::mem::MaybeUninit<F>]; R] =
-                    std::array::from_fn(|_| rows.next().expect("fl rows"));
+                    // The loop condition leaves at least R rows, so `next` always
+                    // returns one.
+                    std::array::from_fn(|_| rows.next().unwrap_or_default());
                 for (k, c) in cols.iter().enumerate() {
                     let vals = &c[i..i + R];
                     for (row, &v) in tile.iter_mut().zip(vals) {
@@ -1214,10 +1228,11 @@ unsafe fn frame_copy_avx_f64(x: &[f64], fl: usize, hop: usize, n: usize, out: *m
 /// use audio_samples::operations::spectrum::{frame, frame_view};
 ///
 /// let x: Vec<f64> = (0..10).map(f64::from).collect();
-/// let v = frame_view(&x, nzu!(4), nzu!(3)).unwrap();
+/// let v = frame_view(&x, nzu!(4), nzu!(3))?;
 /// assert_eq!(v.dim(), (4, 3));
 /// assert_eq!(v.column(1).to_vec(), vec![3.0, 4.0, 5.0, 6.0]);
-/// assert_eq!(v, frame(&x, nzu!(4), nzu!(3)).unwrap());
+/// assert_eq!(v, frame(&x, nzu!(4), nzu!(3))?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn frame_view<T>(
     x: &[T],
@@ -1235,10 +1250,8 @@ pub fn frame_view<T>(
     let n_frames = 1 + (x.len() - fl) / hop;
     // The last element read is x[(n_frames - 1) * hop + fl - 1] < x.len(), and
     // read-only views may overlap.
-    Ok(
-        ndarray::ArrayView2::from_shape((fl, n_frames).strides((1, hop)), x)
-            .expect("the frames lie inside x"),
-    )
+    ndarray::ArrayView2::from_shape((fl, n_frames).strides((1, hop)), x)
+        .map_err(|e| LayoutError::shape_error("frame_view", e).into())
 }
 
 // =============================================================================
@@ -1564,16 +1577,16 @@ fn block_max<F: AudioFloat>(chunk: &[F]) -> F {
 ///
 /// let s = array![[1.0, 0.1], [0.01, 0.0]];
 /// // The default applies no floor: 0.0 is clamped to amin = 1e-10, i.e. -100 dB.
-/// let db = power_to_db(&s, &DbConfig::default()).unwrap();
+/// let db = power_to_db(&s, &DbConfig::default())?;
 /// assert_eq!(db, array![[0.0, -10.0], [-20.0, -100.0]]);
 ///
 /// // Floor the output at max - 80 dB.
-/// let floored = power_to_db(&s, &DbConfig::librosa_power()).unwrap();
+/// let floored = power_to_db(&s, &DbConfig::librosa_power())?;
 /// assert_eq!(floored, array![[0.0, -10.0], [-20.0, -80.0]]);
 ///
-/// let rel = power_to_db(&s, &DbConfig::default().with_reference(DbReference::Max).with_top_db(None))
-///     .unwrap();
+/// let rel = power_to_db(&s, &DbConfig::default().with_reference(DbReference::Max).with_top_db(None))?;
 /// assert_eq!(rel[[1, 1]], -100.0); // amin = 1e-10
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn power_to_db<F, S, D>(
     s: &ArrayBase<S, D>,
@@ -1633,9 +1646,10 @@ fn power_to_db_owned<F: AudioFloat, D: Dimension>(
 /// use audio_samples::operations::spectrum::{DbConfig, amplitude_to_db};
 /// use ndarray::array;
 ///
-/// let db = amplitude_to_db(&array![1.0_f64, 0.1, -0.01], &DbConfig::amplitude()).unwrap();
+/// let db = amplitude_to_db(&array![1.0_f64, 0.1, -0.01], &DbConfig::amplitude())?;
 /// assert!((db[1] + 20.0).abs() < 1e-12);
 /// assert!((db[2] + 40.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn amplitude_to_db<F, S, D>(
     s: &ArrayBase<S, D>,
@@ -2153,10 +2167,11 @@ fn dct_matrix(n_out: usize, n_in: usize, dct_type: DctType, norm: DctNorm) -> Ar
 ///
 /// // A flat log-mel spectrum has energy only in c0.
 /// let s = Array2::from_elem((40, 5), -20.0);
-/// let m = mfcc_from_mel_db(&s, &MfccConfig::new().with_n_mfcc(nzu!(13))).unwrap();
+/// let m = mfcc_from_mel_db(&s, &MfccConfig::new().with_n_mfcc(nzu!(13)))?;
 /// assert_eq!(m.dim(), (13, 5));
 /// assert!((m[[0, 0]] + 20.0 * 40f64.sqrt()).abs() < 1e-10);
 /// assert!(m[[1, 0]].abs() < 1e-10);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2203,7 +2218,7 @@ where
         out.view_mut().into_dyn(),
         &basis,
         n_mels,
-    );
+    )?;
     Ok(out)
 }
 
@@ -2256,17 +2271,23 @@ fn mfcc_blocks<F: AudioFloat>(
     mut out: ArrayViewMutD<'_, F>,
     basis: &[F],
     n_mels: usize,
-) {
+) -> AudioSampleResult<()> {
     if x.ndim() > 2 {
         for (xs, os) in x.outer_iter().zip(out.outer_iter_mut()) {
-            mfcc_blocks(xs, os, basis, n_mels);
+            mfcc_blocks(xs, os, basis, n_mels)?;
         }
-        return;
+        return Ok(());
     }
-    let x = x.into_dimensionality::<ndarray::Ix2>().expect("two axes");
-    let mut out = out.into_dimensionality::<ndarray::Ix2>().expect("two axes");
+    let x = x
+        .into_dimensionality::<ndarray::Ix2>()
+        .map_err(|e| LayoutError::shape_error("mfcc", e))?;
+    let mut out = out
+        .into_dimensionality::<ndarray::Ix2>()
+        .map_err(|e| LayoutError::shape_error("mfcc", e))?;
     let w_all = x.ncols();
-    let out_slice = out.as_slice_mut().expect("a fresh standard-layout array");
+    let out_slice = out
+        .as_slice_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("mfcc output"))?;
     crate::utils::layout::for_each_row_tile(x, |t0, tile| {
         let w = tile.ncols();
         let rows: Vec<&[F]> = (0..n_mels)
@@ -2274,6 +2295,7 @@ fn mfcc_blocks<F: AudioFloat>(
             .collect();
         crate::utils::vmath::matmul_rows(&mut out_slice[t0..], w_all, w, basis, &rows);
     });
+    Ok(())
 }
 
 /// Projects a (power or magnitude) spectrogram onto mel bands.
@@ -2307,8 +2329,9 @@ fn mfcc_blocks<F: AudioFloat>(
 /// let s = Array3::<f64>::ones((1, 257, 4));
 /// let m = melspectrogram_from_spectrogram(
 ///     s.view(), 16000.0, nzu!(512), &MelFilterbankConfig::new().with_n_mels(nzu!(40)),
-/// ).unwrap();
+/// )?;
 /// assert_eq!(m.dim(), (1, 40, 4));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn melspectrogram_from_spectrogram<F: AudioFloat>(
     spectrogram: ArrayView3<'_, F>,
@@ -2331,8 +2354,16 @@ pub fn melspectrogram_from_spectrogram<F: AudioFloat>(
     }
     let basis = mel_bands_cached::<F>(sample_rate, n_fft, mel)?;
     let mut out = Array3::<F>::zeros((n_channels, basis.len(), n_frames));
+    let per_channel = basis.len() * n_frames;
+    let out_buf = out
+        .as_slice_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("melspectrogram output"))?;
     for (c, s) in spectrogram.outer_iter().enumerate() {
-        banded_dot_into(&basis, s, out.index_axis_mut(Axis(0), c));
+        banded_dot_into(
+            &basis,
+            s,
+            &mut out_buf[c * per_channel..(c + 1) * per_channel],
+        );
     }
     Ok(out)
 }
@@ -2365,10 +2396,10 @@ fn mel_bands_cached<F: AudioFloat>(
             .find(|e| e.0 == tid && e.1 == sr && e.2 == n && e.3 == *mel)
             .map(|e| e.4.clone())
     });
-    if let Some(b) = hit {
-        return Ok(b
-            .downcast::<MelBands<F>>()
-            .expect("entries are keyed by their type"));
+    // Entries are keyed by their type, so the downcast succeeds; if it did not,
+    // the bands are computed again below.
+    if let Some(b) = hit.and_then(|b| b.downcast::<MelBands<F>>().ok()) {
+        return Ok(b);
     }
     let bands = Arc::new(mel_filterbank_bands::<F>(sample_rate, n_fft, mel)?);
     CACHE.with(|c| {
@@ -2399,19 +2430,18 @@ fn mel_bands_cached<F: AudioFloat>(
 pub(crate) fn banded_dot_into<F: AudioFloat>(
     basis: &[(usize, Vec<F>)],
     s: ArrayView2<'_, F>,
-    mut out: ndarray::ArrayViewMut2<'_, F>,
+    out: &mut [F],
 ) {
+    let w_all = s.ncols();
     out.fill(F::zero());
     // Row tiles of `s` (C-order input in place, other layouts copied one
     // tile at a time); each output value is accumulated over its filter's
     // bins in ascending order.
     crate::utils::layout::for_each_row_tile(s, |t0, tile| {
         let w = tile.ncols();
-        for ((lo, weights), mut out_row) in basis.iter().zip(out.outer_iter_mut()) {
-            let acc = out_row
-                .as_slice_mut()
-                .expect("rows of a standard-layout array");
-            let acc = &mut acc[t0..t0 + w];
+        for (m, (lo, weights)) in basis.iter().enumerate() {
+            let start = m * w_all + t0;
+            let acc = &mut out[start..start + w];
             for (k, &wk) in weights.iter().enumerate() {
                 for (a, &v) in acc.iter_mut().zip(crate::utils::layout::row(&tile, lo + k)) {
                     *a += wk * v;
@@ -2739,8 +2769,9 @@ fn delta_source_index(i: isize, len: usize, mode: DeltaMode) -> Option<usize> {
 ///
 /// // The derivative of a linear ramp is its slope everywhere (also at the edges).
 /// let ramp = Array2::from_shape_fn((2, 20), |(_, t)| 3.0 * t as f64);
-/// let d = delta(&ramp, &DeltaConfig::default()).unwrap();
+/// let d = delta(&ramp, &DeltaConfig::default())?;
 /// assert!(d.iter().all(|v| (v - 3.0).abs() < 1e-10));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2838,8 +2869,9 @@ where
 /// use ndarray::array;
 ///
 /// let x = array![[1.0, 2.0, 3.0]];
-/// let s = stack_memory(&x, nzu!(2), 1).unwrap();
+/// let s = stack_memory(&x, nzu!(2), 1)?;
 /// assert_eq!(s, array![[1.0, 2.0, 3.0], [0.0, 1.0, 2.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn stack_memory<F, S, D>(
     data: &ArrayBase<S, D>,
@@ -2947,10 +2979,10 @@ pub trait AudioSpectrum {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::Array2;
     ///
-    /// let stereo = AudioSamples::new_multi_channel(Array2::<f32>::zeros((2, 22050)), sample_rate!(22050))
-    ///     .unwrap();
-    /// let s = stereo.stft_matrix(&StftConfig::default()).unwrap();
+    /// let stereo = AudioSamples::new_multi_channel(Array2::<f32>::zeros((2, 22050)), sample_rate!(22050))?;
+    /// let s = stereo.stft_matrix(&StftConfig::default())?;
     /// assert_eq!(s.dim(), (2, 1025, 44));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn stft_matrix(&self, config: &StftConfig) -> AudioSampleResult<Array3<Complex<Self::Float>>>;
 
@@ -3191,6 +3223,10 @@ fn mel_of_blocks<F: AudioFloat>(
     let (n_bins, n_frames) = (frames.n_bins, frames.n_frames);
     let basis = mel_bands_cached::<F>(sample_rate, config.stft.n_fft, &config.mel)?;
     let mut out = Array3::<F>::zeros((rows.nrows(), basis.len(), n_frames));
+    let n_mels = basis.len();
+    let out_buf = out
+        .as_slice_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("mel spectrogram output"))?;
     let mut values = vec![F::zero(); STFT_BLOCK * n_bins];
     frames.for_each_block(rows, &config.stft, |c, t0, nb, block| {
         // Bin-major, so that each filter weight scales a contiguous run of frames.
@@ -3204,12 +3240,10 @@ fn mel_of_blocks<F: AudioFloat>(
                 *v = map(block[j * n_bins + k]);
             }
         }
-        let mut out_c = out.index_axis_mut(Axis(0), c);
-        for ((lo, weights), mut out_row) in basis.iter().zip(out_c.outer_iter_mut()) {
-            let acc = out_row
-                .as_slice_mut()
-                .expect("rows of a standard-layout array");
-            let acc = &mut acc[t0..t0 + nb];
+        for (m, (lo, weights)) in basis.iter().enumerate() {
+            // Row `(c, m)` of the standard-layout output.
+            let start = (c * n_mels + m) * n_frames + t0;
+            let acc = &mut out_buf[start..start + nb];
             for (i, &wk) in weights.iter().enumerate() {
                 let bin = &values[(lo + i) * STFT_BLOCK..(lo + i) * STFT_BLOCK + nb];
                 for (a, &v) in acc.iter_mut().zip(bin) {

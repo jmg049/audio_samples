@@ -118,11 +118,11 @@ use std::f64::consts::PI;
 
 let (fs, fc) = (16_000.0, 1_000.0);
 let design = IirFilterDesign::butterworth_lowpass(nzu!(4), fc);
-let sos = design.sos_coefficients(fs).unwrap();
+let sos = design.sos_coefficients(fs)?;
 assert_eq!(sos.len(), 2); // N = 4 -> two biquads
 
 let probes = [0.0, fc, 2.0 * fc, 4.0 * fc];
-let (mag, _phase) = design.frequency_response(&probes, fs).unwrap();
+let (mag, _phase) = design.frequency_response(&probes, fs)?;
 let db: Vec<f64> = mag.iter().map(|m| 20.0 * m.log10()).collect();
 // 0 dB at DC and -3.0103 dB at the cutoff (1e-4 dB allows for rounding).
 assert!(db[0].abs() < 1e-9);
@@ -136,6 +136,7 @@ for (&f, &m) in probes.iter().zip(&mag) {
     let r = (PI * f / fs).tan() / (PI * fc / fs).tan();
     assert!((m - 1.0 / (1.0 + r.powi(8)).sqrt()).abs() < 1e-12);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 One octave above the cutoff the digital filter attenuates more (25.5 dB) than
@@ -309,7 +310,7 @@ let poles: Vec<Complex64> = (0..order)
 let gain = poles.iter().map(|p| 1.0 - p).product::<Complex64>().re / 2f64.powi(order as i32);
 
 // 3. The library's poles: roots of a0 z^2 + a1 z + a2 for every section.
-let sos = IirFilterDesign::butterworth_lowpass(nzu!(4), fc).sos_coefficients(fs).unwrap();
+let sos = IirFilterDesign::butterworth_lowpass(nzu!(4), fc).sos_coefficients(fs)?;
 let lib_poles: Vec<Complex64> = sos
     .iter()
     .flat_map(|s| {
@@ -333,9 +334,10 @@ let design = IirFilterDesign::butterworth_lowpass(nzu!(4), fc);
 for f in [100.0, 1_000.0, 3_000.0, 7_000.0] {
     let z = Complex64::from_polar(1.0, 2.0 * PI * f / fs);
     let h = gain * (z + 1.0).powu(order as u32) / poles.iter().map(|p| z - p).product::<Complex64>();
-    let (m, _) = design.frequency_response(&[f], fs).unwrap();
+    let (m, _) = design.frequency_response(&[f], fs)?;
     assert!((h.norm() - m[0]).abs() < 1e-12);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch06-pole-zero -->
@@ -432,13 +434,13 @@ use std::f64::consts::PI;
 
 let (fs, fc) = (16_000.0, 1_000.0);
 let (mag, _) = IirFilterDesign::butterworth_lowpass(nzu!(8), fc)
-    .frequency_response(&[fc, 2.0 * fc], fs)
-    .unwrap();
+    .frequency_response(&[fc, 2.0 * fc], fs)?;
 assert!((20.0 * mag[0].log10() + 3.0103).abs() < 1e-4);
 let ratio = (PI * 2.0 * fc / fs).tan() / (PI * fc / fs).tan(); // 2.0824
 let predicted = -10.0 * (1.0 + ratio.powi(16)).log10();
 assert!((20.0 * mag[1].log10() - predicted).abs() < 1e-9);
 assert!((predicted + 51.0).abs() < 0.05);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 2. At $f_c$ the Chebyshev gain is $-r_p = -1$ dB. With an even order the gain
@@ -455,7 +457,7 @@ use audio_samples::operations::types::{FilterResponse, IirFilterDesign};
 
 let cheb = IirFilterDesign::chebyshev_i(FilterResponse::LowPass, nzu!(4), 1_000.0, 1.0);
 let grid: Vec<f64> = (0..=1000).map(|i| i as f64).collect(); // 0..1000 Hz, 1 Hz steps
-let (m, _) = cheb.frequency_response(&grid, 16_000.0).unwrap();
+let (m, _) = cheb.frequency_response(&grid, 16_000.0)?;
 let db: Vec<f64> = m.iter().map(|v| 20.0 * v.log10()).collect();
 assert!((db[1000] + 1.0).abs() < 1e-6); // -1 dB at fc
 assert!((db[0] + 1.0).abs() < 1e-6); // -1 dB at DC (even order)
@@ -468,8 +470,9 @@ let eps2 = 10f64.powf(0.1) - 1.0;
 let predicted = 10.0 * (1.0 + eps2 * t4 * t4).log10();
 assert!((x - 2.0824).abs() < 1e-4 && (t4 - 116.7).abs() < 0.05 && (eps2 - 0.2589).abs() < 1e-4);
 assert!((predicted - 35.5).abs() < 0.05);
-let (m2, _) = cheb.frequency_response(&[2_000.0], 16_000.0).unwrap();
+let (m2, _) = cheb.frequency_response(&[2_000.0], 16_000.0)?;
 assert!((20.0 * m2[0].log10() + predicted).abs() < 1e-6); // the design obeys the formula
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 3. A high-pass must block DC, so its zeros move to $z = +1$ (all four of
@@ -479,7 +482,7 @@ assert!((20.0 * m2[0].log10() + predicted).abs() < 1e-6); // the design obeys th
 use audio_samples::nzu;
 use audio_samples::operations::types::IirFilterDesign;
 
-let sos = IirFilterDesign::butterworth_highpass(nzu!(4), 1_000.0).sos_coefficients(16_000.0).unwrap();
+let sos = IirFilterDesign::butterworth_highpass(nzu!(4), 1_000.0).sos_coefficients(16_000.0)?;
 let mut zeros = 0;
 for s in &sos {
     // b0 z^2 + b1 z + b2 = b0 (z - 1)^2 means b1 = -2 b0 and b2 = b0.
@@ -487,6 +490,7 @@ for s in &sos {
     zeros += 2;
 }
 assert_eq!(zeros, 4);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 4. The forward pass attenuates by 25.5 dB and so does the backward pass:
@@ -523,8 +527,7 @@ assert!((20.0 * peak.log10() + 51.0).abs() < 0.1);
   offline analysis, not real-time processing.
 - **Low cutoffs at high sample rates** put poles close to $z = 1$, which causes
   long ringing and sensitivity to rounding. Decimate first, or lower the order.
-- The trait method `AudioIirFiltering::frequency_response` is deprecated (it
-  returns a flat response); use
+- A frequency response belongs to a filter, not to audio: use
   [`IirFilterDesign::frequency_response`](crate::operations::types::IirFilterDesign::frequency_response)
   or [`SosFilter::frequency_response`](crate::SosFilter::frequency_response).
 

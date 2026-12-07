@@ -9,13 +9,14 @@
 //! };
 //!
 //! // A periodic Hann window, as the STFT uses.
-//! let w = get_window(&Window::Hann, 8, true).unwrap();
+//! let w = get_window(&Window::Hann, 8, true)?;
 //! assert_eq!(w[0], 0.0);
 //! assert!((w[4] - 1.0).abs() < 1e-15);
 //!
 //! // Default filterbank at 22050 Hz, n_fft 2048: 128 Slaney bands, Slaney norm.
-//! let mel = mel_filterbank(22050.0, nzu!(2048), &MelFilterbankConfig::default()).unwrap();
+//! let mel = mel_filterbank(22050.0, nzu!(2048), &MelFilterbankConfig::default())?;
 //! assert_eq!(mel.dim(), (128, 1025));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`Window`] and [`get_window`] give analysis windows in the periodic form (the
@@ -37,7 +38,7 @@ use ndarray::{Array1, Array2};
 pub use crate::utils::audio_math::MelScale;
 use crate::utils::audio_math::mel_frequencies_with_scale;
 use crate::utils::{MAX_SIGNAL_ELEMENTS, MAX_TABLE_ELEMENTS, check_derived_len};
-use crate::{AudioFloat, AudioSampleError, AudioSampleResult, ParameterError};
+use crate::{AudioFloat, AudioSampleError, AudioSampleResult, LayoutError, ParameterError};
 
 // =============================================================================
 // Windows
@@ -68,10 +69,11 @@ use crate::{AudioFloat, AudioSampleError, AudioSampleResult, ParameterError};
 /// ```rust
 /// use audio_samples::operations::filterbanks::{Window, get_window};
 ///
-/// let kaiser = get_window(&Window::Kaiser { beta: 8.6 }, 16, true).unwrap();
+/// let kaiser = get_window(&Window::Kaiser { beta: 8.6 }, 16, true)?;
 /// assert_eq!(kaiser.len(), 16);
-/// let custom = get_window(&Window::Custom(vec![0.5, 1.0, 0.5]), 3, true).unwrap();
+/// let custom = get_window(&Window::Custom(vec![0.5, 1.0, 0.5]), 3, true)?;
 /// assert_eq!(custom.to_vec(), vec![0.5, 1.0, 0.5]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Window {
@@ -147,10 +149,11 @@ fn cosine_coefficients(window: &Window) -> Option<&'static [f64]> {
 /// ```rust
 /// use audio_samples::operations::filterbanks::{Window, get_window};
 ///
-/// let periodic = get_window(&Window::Hann, 4, true).unwrap();
+/// let periodic = get_window(&Window::Hann, 4, true)?;
 /// assert!((periodic[1] - 0.5).abs() < 1e-15);   // 0.5 - 0.5 cos(2 pi / 4)
-/// let symmetric = get_window(&Window::Hann, 4, false).unwrap();
+/// let symmetric = get_window(&Window::Hann, 4, false)?;
 /// assert!((symmetric[1] - 0.75).abs() < 1e-15); // 0.5 - 0.5 cos(2 pi / 3)
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -422,9 +425,10 @@ pub(crate) fn pad_center(data: &[f64], size: usize) -> Vec<f64> {
 /// use audio_samples::operations::filterbanks::{Window, window_sumsquare};
 ///
 /// // A periodic Hann window at 75 % overlap sums to a constant 1.5 in the interior.
-/// let wss = window_sumsquare(&Window::Hann, 10, nzu!(256), None, nzu!(1024)).unwrap();
+/// let wss = window_sumsquare(&Window::Hann, 10, nzu!(256), None, nzu!(1024))?;
 /// assert_eq!(wss.len(), 1024 + 256 * 9);
 /// assert!((wss[1500] - 1.5).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn window_sumsquare(
     window: &Window,
@@ -453,9 +457,10 @@ pub fn window_sumsquare(
 /// use audio_samples::nzu;
 /// use audio_samples::operations::filterbanks::{Window, window_sumsquare_as};
 ///
-/// let wss = window_sumsquare_as::<f32>(&Window::Hann, 10, nzu!(256), None, nzu!(1024)).unwrap();
+/// let wss = window_sumsquare_as::<f32>(&Window::Hann, 10, nzu!(256), None, nzu!(1024))?;
 /// assert_eq!(wss.len(), 1024 + 256 * 9);
 /// assert!((wss[1500] - 1.5).abs() < 1e-6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn window_sumsquare_as<F: AudioFloat>(
     window: &Window,
@@ -477,7 +482,9 @@ pub fn window_sumsquare_as<F: AudioFloat>(
         MAX_SIGNAL_ELEMENTS,
     )?;
     let win_sq = padded_window(window, win_length, n_fft)?.mapv(|w| w * w);
-    let win_sq = win_sq.as_slice().expect("freshly allocated");
+    let win_sq = win_sq
+        .as_slice()
+        .ok_or_else(|| LayoutError::non_contiguous("window_sumsquare_as"))?;
     let hop = hop_length.get();
     let n = n_fft.get() + hop * (n_frames - 1);
     let mut x = vec![F::zero(); n];
@@ -531,7 +538,8 @@ pub(crate) fn padded_window(
     }
     let w = get_window(window, win_length, true)?;
     Ok(Array1::from(pad_center(
-        w.as_slice().expect("freshly allocated"),
+        w.as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("padded_window"))?,
         n_fft.get(),
     )))
 }
@@ -563,8 +571,9 @@ pub(crate) fn padded_window(
 /// use audio_samples::nzu;
 /// use audio_samples::operations::filterbanks::{Window, window_bandwidth};
 ///
-/// let bw = window_bandwidth(&Window::Hann, nzu!(1000)).unwrap();
+/// let bw = window_bandwidth(&Window::Hann, nzu!(1000))?;
 /// assert!((bw - 1.5).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn window_bandwidth(window: &Window, n: NonZeroUsize) -> AudioSampleResult<f64> {
     // The value depends only on (window, n): remember the last few per
@@ -832,10 +841,10 @@ impl MelFilterbankConfig {
 /// use audio_samples::nzu;
 /// use audio_samples::operations::filterbanks::{MelFilterbankConfig, mel_filterbank};
 ///
-/// let fb = mel_filterbank(16000.0, nzu!(512), &MelFilterbankConfig::new().with_n_mels(nzu!(40)))
-///     .unwrap();
+/// let fb = mel_filterbank(16000.0, nzu!(512), &MelFilterbankConfig::new().with_n_mels(nzu!(40)))?;
 /// assert_eq!(fb.dim(), (40, 257));
 /// assert!(fb.iter().all(|&w| w >= 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -862,7 +871,7 @@ pub fn mel_filterbank(
         rows.fill(
             i,
             row.as_slice_mut()
-                .expect("rows of a new standard-layout array"),
+                .ok_or_else(|| LayoutError::non_contiguous("mel_filterbank"))?,
         );
     }
     Ok(weights)

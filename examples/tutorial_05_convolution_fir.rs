@@ -31,11 +31,11 @@ use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms};
 use ndarray::Array1;
 use non_empty_slice::NonEmptySlice;
 use num_complex::Complex;
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 
-fn mono(v: Vec<f64>, fs: u32) -> AudioSamples<'static, f64> {
-    let sr = std::num::NonZeroU32::new(fs).expect("fs > 0");
-    AudioSamples::new_mono(Array1::from(v), sr).expect("non-empty")
+fn mono(v: Vec<f64>, fs: u32) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
+    let sr = std::num::NonZeroU32::new(fs).ok_or("the value must be greater than 0")?;
+    Ok(AudioSamples::new_mono(Array1::from(v), sr)?)
 }
 
 /// Full convolution y[n] = Σ_j h[j] x[n − j], n = 0 … N + M − 2.
@@ -71,16 +71,14 @@ fn group_delay(h: &[f64], omega: f64) -> f64 {
 
 /// Steady-state gain of `h` at `f` Hz: filter a sine with `apply_filter` and
 /// project the valid output (exactly `fs` samples = 1 s) on sin and cos.
-fn measured_gain(h: &[f64], f: f64, fs: u32) -> f64 {
+fn measured_gain(h: &[f64], f: f64, fs: u32) -> Result<f64, Box<dyn std::error::Error>> {
     let m = h.len();
     let len = fs as usize + m - 1;
     let x: Vec<f64> = (0..len)
         .map(|n| (2.0 * PI * f * n as f64 / f64::from(fs)).sin())
         .collect();
-    let y = mono(x, fs)
-        .apply_filter(NonEmptySlice::new(h).expect("non-empty"))
-        .expect("filter");
-    let ys = y.as_slice().expect("contiguous");
+    let y = mono(x, fs)?.apply_filter(NonEmptySlice::new(h).ok_or("the input is empty")?)?;
+    let ys = y.as_slice().ok_or("the samples are not contiguous")?;
     assert_eq!(ys.len(), fs as usize);
     let (mut s, mut c) = (0.0, 0.0);
     for (i, &v) in ys.iter().enumerate() {
@@ -88,13 +86,16 @@ fn measured_gain(h: &[f64], f: f64, fs: u32) -> f64 {
         s += v * phi.sin();
         c += v * phi.cos();
     }
-    2.0 / ys.len() as f64 * (s * s + c * c).sqrt()
+    Ok(2.0 / ys.len() as f64 * (s * s + c * c).sqrt())
 }
 
 /// Windowed-sinc low-pass: ideal impulse response 2 f_c/f_s · sinc(2 f_c/f_s (n − (M−1)/2)),
 /// times a Hamming window, normalised to unit DC gain.
-fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Vec<f64> {
-    let w = make_window::<f64>(WindowType::Hamming, NonZeroUsize::new(m).expect("m > 0"));
+fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    let w = try_make_window::<f64>(
+        WindowType::Hamming,
+        NonZeroUsize::new(m).ok_or("the value must be greater than 0")?,
+    )?;
     let wc = 2.0 * fc / fs; // cutoff as a fraction of Nyquist
     let centre = (m - 1) as f64 / 2.0;
     let mut h: Vec<f64> = (0..m)
@@ -110,14 +111,14 @@ fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Vec<f64> {
         .collect();
     let dc: f64 = h.iter().sum();
     h.iter_mut().for_each(|v| *v /= dc);
-    h
+    Ok(h)
 }
 
 fn db(x: f64) -> f64 {
     20.0 * x.log10()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== Tutorial 05: convolution and FIR filters ===\n");
 
     // ------------------------------------------------------------------
@@ -127,16 +128,17 @@ fn main() {
     let x: Vec<f64> = (0..1000)
         .map(|n| (0.05 * n as f64).sin() + 0.3 * (0.71 * n as f64).cos())
         .collect();
-    let h = windowed_sinc(31, 2000.0, 16_000.0);
-    let full_lib = mono(x.clone(), 16_000)
-        .convolve(&mono(h.clone(), 16_000))
-        .expect("convolve");
-    let valid_lib = mono(x.clone(), 16_000)
-        .apply_filter(NonEmptySlice::new(&h).expect("non-empty"))
-        .expect("filter");
+    let h = windowed_sinc(31, 2000.0, 16_000.0)?;
+    let full_lib = mono(x.clone(), 16_000)?.convolve(&mono(h.clone(), 16_000)?)?;
+    let valid_lib = mono(x.clone(), 16_000)?
+        .apply_filter(NonEmptySlice::new(&h).ok_or("the input is empty")?)?;
     let full = convolve_full(&x, &h);
-    let fl = full_lib.as_slice().expect("contiguous");
-    let vl = valid_lib.as_slice().expect("contiguous");
+    let fl = full_lib
+        .as_slice()
+        .ok_or("the samples are not contiguous")?;
+    let vl = valid_lib
+        .as_slice()
+        .ok_or("the samples are not contiguous")?;
     println!(
         "   convolve: {} samples (N + M - 1 = 1030); apply_filter: {} samples (N - M + 1 = 970)",
         fl.len(),
@@ -165,10 +167,8 @@ fn main() {
     // ------------------------------------------------------------------
     let mut delta = vec![0.0; 64];
     delta[0] = 1.0;
-    let ir = mono(delta, 16_000)
-        .convolve(&mono(h.clone(), 16_000))
-        .expect("convolve");
-    let ir_err = ir.as_slice().expect("contiguous")[..31]
+    let ir = mono(delta, 16_000)?.convolve(&mono(h.clone(), 16_000)?)?;
+    let ir_err = ir.as_slice().ok_or("the samples are not contiguous")?[..31]
         .iter()
         .zip(&h)
         .map(|(a, b)| (a - b).abs())
@@ -185,7 +185,7 @@ fn main() {
     for f in [250.0, 500.0, 750.0, 1000.0, 1500.0, 2000.0, 3000.0] {
         let x = PI * f / f64::from(fs_ma);
         let closed = ((8.0 * x).sin() / (8.0 * x.sin())).abs();
-        let measured = measured_gain(&ma, f, fs_ma);
+        let measured = measured_gain(&ma, f, fs_ma)?;
         println!("   {f:>6} Hz: closed form {closed:.6}, measured {measured:.6}");
         // Integer number of cycles in exactly 1 s: projection is exact up to rounding.
         assert!((closed - measured).abs() < 1e-9);
@@ -198,7 +198,7 @@ fn main() {
     // 4. Linear phase and group delay.
     // ------------------------------------------------------------------
     println!("\n4. Linear phase and group delay");
-    let lp = windowed_sinc(63, 2000.0, 16_000.0);
+    let lp = windowed_sinc(63, 2000.0, 16_000.0)?;
     for f in [100.0, 500.0, 1000.0, 1500.0] {
         let omega = 2.0 * PI * f / 16_000.0;
         let tau = group_delay(&lp, omega);
@@ -214,7 +214,15 @@ fn main() {
     assert!((gd_ny - 0.25).abs() < 1e-12);
     let skew_doc = topics::fir(&skew, 16_000.0);
     assert!(skew_doc.quantity("Group delay").is_none());
-    assert!((skew_doc.quantity("Group delay at DC").expect("q").value - 0.7).abs() < 1e-12);
+    assert!(
+        (skew_doc
+            .quantity("Group delay at DC")
+            .ok_or("missing quantity")?
+            .value
+            - 0.7)
+            .abs()
+            < 1e-12
+    );
 
     // Delayed impulse at sample 100 -> output peak at 100 + 31.
     let mut d = vec![0.0; 400];
@@ -222,14 +230,13 @@ fn main() {
     let y_full = convolve_full(&d, &lp);
     let peak = (0..y_full.len())
         .max_by(|&a, &b| y_full[a].total_cmp(&y_full[b]))
-        .expect("non-empty");
-    let y_valid = mono(d, 16_000)
-        .apply_filter(NonEmptySlice::new(&lp).expect("non-empty"))
-        .expect("filter");
-    let yv = y_valid.as_slice().expect("contiguous");
+        .ok_or("the response is empty")?;
+    let y_valid =
+        mono(d, 16_000)?.apply_filter(NonEmptySlice::new(&lp).ok_or("the input is empty")?)?;
+    let yv = y_valid.as_slice().ok_or("the samples are not contiguous")?;
     let peak_valid = (0..yv.len())
         .max_by(|&a, &b| yv[a].total_cmp(&yv[b]))
-        .expect("non-empty");
+        .ok_or("the response is empty")?;
     println!(
         "   impulse at n = 100: full-convolution peak at n = {peak}; apply_filter peak at index {peak_valid} (= {peak} - (M-1))"
     );
@@ -257,27 +264,32 @@ fn main() {
         let g = if f == 0.0 {
             lp.iter().sum()
         } else {
-            measured_gain(&lp, f, fs)
+            measured_gain(&lp, f, fs)?
         };
         let closed = dtft(&lp, 2.0 * PI * f / f64::from(fs)).norm();
         println!("   {f:>6} Hz: |H| = {g:.5} ({:>7.2} dB)", db(g));
         assert!((g - closed).abs() < 1e-9);
         rows.push((f, g));
     }
-    let gain = |f: f64| rows.iter().find(|r| r.0 == f).expect("row").1;
-    assert!((gain(0.0) - 1.0).abs() < 1e-12);
+    let gain = |f: f64| -> Result<f64, String> {
+        rows.iter()
+            .find(|r| r.0 == f)
+            .map(|r| r.1)
+            .ok_or_else(|| format!("no gain measured at {f} Hz"))
+    };
+    assert!((gain(0.0)? - 1.0).abs() < 1e-12);
     // Passband ripple of a Hamming design is about ±0.02 dB.
     for f in [500.0, 1000.0, 1500.0] {
-        assert!(db(gain(f)).abs() < 0.05, "passband at {f} Hz");
+        assert!(db(gain(f)?).abs() < 0.05, "passband at {f} Hz");
     }
     // A windowed sinc passes half the amplitude at its cutoff (-6 dB).
-    assert!((gain(2000.0) - 0.5).abs() < 0.01);
+    assert!((gain(2000.0)? - 0.5).abs() < 0.01);
     // Stop band. A Hamming windowed-sinc design has a nominal stop-band
     // attenuation of about 53 dB (not to be confused with the Hamming window's
     // own peak side lobe, -43 dB). Scan the response densely (1 Hz steps) to
     // find the first stop-band lobe, then check the probes above 3 kHz.
     for f in [3000.0, 4000.0, 6000.0] {
-        assert!(db(gain(f)) < -59.0, "stop band at {f} Hz");
+        assert!(db(gain(f)?) < -59.0, "stop band at {f} Hz");
     }
     let resp_db: Vec<(u32, f64)> = (2_000..=8_000u32)
         .map(|f| {
@@ -290,7 +302,7 @@ fn main() {
         .windows(3)
         .find(|w| w[1].1 > w[0].1 && w[1].1 >= w[2].1)
         .map(|w| w[1])
-        .expect("a stop-band lobe");
+        .ok_or("the response has no side lobe")?;
     let above_3k = resp_db
         .iter()
         .filter(|r| r.0 >= 3_000)
@@ -305,20 +317,22 @@ fn main() {
     assert!(above_3k < -59.0);
 
     let doc = topics::fir(&lp, 16_000.0);
-    assert_eq!(doc.quantity("Group delay").expect("q").value, 31.0);
-    assert!((doc.quantity("DC gain").expect("q").value - 1.0).abs() < 1e-12);
+    assert_eq!(
+        doc.quantity("Group delay").ok_or("missing quantity")?.value,
+        31.0
+    );
+    assert!((doc.quantity("DC gain").ok_or("missing quantity")?.value - 1.0).abs() < 1e-12);
     assert!(doc.has_warning_containing("type I"));
 
     // Long filters (>= 160 taps) are convolved by FFT inside apply_filter; the
     // result is the same.
-    let long = windowed_sinc(201, 2000.0, 16_000.0);
-    let y_fft = mono(x.clone(), 16_000)
-        .apply_filter(NonEmptySlice::new(&long).expect("non-empty"))
-        .expect("filter");
+    let long = windowed_sinc(201, 2000.0, 16_000.0)?;
+    let y_fft = mono(x.clone(), 16_000)?
+        .apply_filter(NonEmptySlice::new(&long).ok_or("the input is empty")?)?;
     let direct = convolve_full(&x, &long);
     let e = direct[200..1000]
         .iter()
-        .zip(y_fft.as_slice().expect("contiguous"))
+        .zip(y_fft.as_slice().ok_or("the samples are not contiguous")?)
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f64::max);
     println!("   201 taps through apply_filter (FFT path) vs direct sum: {e:.1e}");
@@ -328,13 +342,13 @@ fn main() {
     // Magnitude of the response at the bins of a zero-padded rfft of the taps
     // equals |H| at k fs / N: the frequency response *is* the DFT of h.
     let n_fft = 1024;
-    let spec = mono(lp.clone(), fs)
-        .rfft(NonZeroUsize::new(n_fft).expect("n > 0"))
-        .expect("rfft");
+    let spec = mono(lp.clone(), fs)?
+        .rfft(NonZeroUsize::new(n_fft).ok_or("the value must be greater than 0")?)?;
     let k = 128; // 128 * 16000 / 1024 = 2000 Hz
-    assert!((spec[[0, k]] - gain(2000.0)).abs() < 1e-9);
+    assert!((spec[[0, k]] - gain(2000.0)?).abs() < 1e-9);
 
     println!("\n6. topics::fir for the 63-tap design\n");
     println!("{doc}");
     println!("All assertions passed.");
+    Ok(())
 }

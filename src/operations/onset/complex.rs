@@ -12,7 +12,7 @@ use crate::{AudioSampleError, AudioSampleResult, ParameterError};
 use ndarray::{Array2, ArrayView2, Axis, s};
 use non_empty_slice::{NonEmptySlice, NonEmptyVec};
 use num_complex::Complex;
-use spectrograms::{CqtParams, make_window};
+use spectrograms::{CqtParams, try_make_window};
 
 /// A CQT kernel with its zero coefficients trimmed from both ends.
 struct TrimmedKernel {
@@ -68,16 +68,17 @@ struct TrimmedKernel {
 /// let tone: Vec<f64> = (0..22_050)
 ///     .map(|i| (std::f64::consts::TAU * 440.0 * i as f64 / sr).sin())
 ///     .collect();
-/// let samples = NonEmptySlice::from_slice(&tone).unwrap();
+/// let samples = NonEmptySlice::from_slice(&tone).ok_or("the input is empty")?;
 /// let params = onset_cqt_params();
-/// let spec = cqt_frames(samples, sr, &params, nzu!(1603), nzu!(512)).unwrap();
+/// let spec = cqt_frames(samples, sr, &params, nzu!(1603), nzu!(512))?;
 /// assert_eq!(spec.ncols(), 1 + (22_050 + 2 * 801 - 1603) / 512);
 /// // The strongest bin in a middle frame is the one at 440 Hz (A4, three octaves above 55 Hz).
 /// let column = spec.column(20);
 /// let loudest = (0..spec.nrows())
 ///     .max_by(|&a, &b| column[a].norm().total_cmp(&column[b].norm()))
-///     .unwrap();
+///     .ok_or("no values")?;
 /// assert_eq!(loudest, 72);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn cqt_frames(
@@ -105,9 +106,9 @@ pub fn cqt_frames(
         // `as usize` saturates; the minimum keeps the length within the frame.
         let len = ((params.q_factor * sample_rate / f).round() as usize).clamp(1, n);
         // safety: `len` is at least one
-        let window = make_window::<f64>(params.window.clone(), unsafe {
+        let window = try_make_window::<f64>(params.window.clone(), unsafe {
             NonZeroUsize::new_unchecked(len)
-        });
+        })?;
         let mut kernel: Vec<Complex<f64>> = window
             .iter()
             .enumerate()

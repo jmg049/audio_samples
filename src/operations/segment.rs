@@ -10,7 +10,8 @@
 //!
 //! // Three frames near 0, then two near 5.
 //! let x = array![[0.0, 0.1, 0.0, 5.0, 5.1]];
-//! assert_eq!(agglomerative(x.view(), 2).unwrap(), vec![0, 3]);
+//! assert_eq!(agglomerative(x.view(), 2)?, vec![0, 3]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`diagonal_filter`]: a smoothing kernel along a line through the origin.
@@ -164,10 +165,11 @@ fn rotate_quintic(input: &Array2<f64>, angle: f64) -> Array2<f64> {
 /// use audio_samples::operations::filterbanks::Window;
 /// use audio_samples::operations::segment::diagonal_filter;
 ///
-/// let k = diagonal_filter(&Window::Hann, 5, 1.0, None, false).unwrap();
+/// let k = diagonal_filter(&Window::Hann, 5, 1.0, None, false)?;
 /// assert_eq!(k.dim(), (5, 5));
 /// assert!((k.sum() - 1.0).abs() < 1e-12);
 /// assert_eq!(k[[0, 1]], 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn diagonal_filter(
     window: &Window,
@@ -415,8 +417,9 @@ fn convolve_rows<F: AudioFloat>(
 /// use ndarray::Array2;
 ///
 /// let r = Array2::from_shape_fn((16, 16), |(i, j)| if i == j { 1.0 } else { 0.0 });
-/// let e = path_enhance(r.view(), 5, &PathEnhanceConfig::new()).unwrap();
+/// let e = path_enhance(r.view(), 5, &PathEnhanceConfig::new())?;
 /// assert!(e[[8, 8]] > e[[8, 2]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn path_enhance<F: AudioFloat>(
     r: ArrayView2<'_, F>,
@@ -527,8 +530,9 @@ pub fn path_enhance<F: AudioFloat>(
 /// use ndarray::Array2;
 ///
 /// let r = Array2::from_shape_fn((4, 4), |(i, j)| (i * 4 + j) as f64);
-/// let same = timelag_filter(r.view(), true, Ok).unwrap();
+/// let same = timelag_filter(r.view(), true, Ok)?;
 /// assert_eq!(same, r);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn timelag_filter<T: Copy + Default>(
     r: ArrayView2<'_, T>,
@@ -724,7 +728,8 @@ pub fn agglomerative<F: AudioFloat>(
 /// use ndarray::array;
 ///
 /// let x = array![[0.0, 0.0, 5.0, 5.0, 9.0, 9.0, 2.0, 2.0]];
-/// assert_eq!(subsegment(x.view(), &[4], 2).unwrap(), vec![0, 2, 4, 6]);
+/// assert_eq!(subsegment(x.view(), &[4], 2)?, vec![0, 2, 4, 6]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn subsegment<F: AudioFloat>(
     data: ArrayView2<'_, F>,

@@ -11,6 +11,14 @@
 //! cargo test --test utils_integration --features transforms
 //! ```
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::time::Duration;
 
 use audio_samples::utils::audio_math::{

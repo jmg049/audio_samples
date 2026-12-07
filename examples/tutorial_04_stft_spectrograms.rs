@@ -31,11 +31,11 @@ use audio_samples::{AudioSamples, AudioTransforms, nzu, sample_rate, sine_wave, 
 use ndarray::Array1;
 use num_complex::Complex;
 use spectrograms::{
-    LogHzParams, LogParams, MelParams, SpectrogramParams, StftParams, WindowType, make_window,
+    LogHzParams, LogParams, MelParams, SpectrogramParams, StftParams, WindowType, try_make_window,
 };
 
-fn nz(n: usize) -> NonZeroUsize {
-    NonZeroUsize::new(n).expect("n > 0")
+fn nz(n: usize) -> Result<NonZeroUsize, &'static str> {
+    NonZeroUsize::new(n).ok_or("the size must be greater than 0")
 }
 
 /// 1 + ⌊(L + 2p − N) / H⌋ frames, p = ⌊N/2⌋ with centring, 0 without.
@@ -93,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let w: Vec<f64> = (0..n)
         .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos())
         .collect();
-    let lib_w = make_window::<f64>(WindowType::Hanning, nz(n));
+    let lib_w = try_make_window::<f64>(WindowType::Hanning, nz(n)?)?;
     let w_err = w
         .iter()
         .zip(lib_w.iter())
@@ -159,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let click = impulse::<f64>(one_s, sr, 1.0, 0.5)?;
     let mut spreads = Vec::new();
     for n_fft in [256usize, 2048] {
-        let p = StftParams::new(nz(n_fft), nzu!(32), WindowType::Hanning, true)?;
+        let p = StftParams::new(nz(n_fft)?, nzu!(32), WindowType::Hanning, true)?;
         // Frequency: average magnitude over frames, count peaks near 1 kHz.
         let s = tones.stft(&p)?;
         let avg: Vec<f64> = (0..s.data.nrows())
@@ -245,7 +245,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n5. StftParams explained for a speech signal with f0 in 80-400 Hz");
     let speech_like = sine_wave::<f64>(120.0, one_s, sr, 0.5)?;
     for (n_fft, cautions) in [(1024usize, 0usize), (256, 1), (128, 2)] {
-        let p = StftParams::new(nz(n_fft), nz(n_fft / 4), WindowType::Hanning, true)?;
+        let p = StftParams::new(nz(n_fft)?, nz(n_fft / 4)?, WindowType::Hanning, true)?;
         let ctx = ExplainContext::for_audio(&speech_like).with_f0_range(80.0, 400.0);
         let doc = p.explain_with(&ctx);
         let short = doc.has_warning_containing("shorter than two periods");

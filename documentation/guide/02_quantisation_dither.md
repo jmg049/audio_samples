@@ -233,22 +233,23 @@ dither:
 use audio_samples::educational::topics;
 
 let doc = topics::quantisation(16);
-let sqnr = doc.quantity("SQNR (full-scale sine)").unwrap().value;
-let rule = doc.quantity("Rule of thumb").unwrap().value;
-let dithered = doc.quantity("SQNR with TPDF dither").unwrap().value;
+let sqnr = doc.quantity("SQNR (full-scale sine)").ok_or("missing quantity")?.value;
+let rule = doc.quantity("Rule of thumb").ok_or("missing quantity")?.value;
+let dithered = doc.quantity("SQNR with TPDF dither").ok_or("missing quantity")?.value;
 assert!((sqnr - 98.09).abs() < 0.01 && (rule - 98.09).abs() < 0.01);
 assert!((sqnr - dithered - 4.77).abs() < 0.01); // 10 log10 3
 // Noise power Δ²/12 in dB re 1 (full scale squared) ...
-let noise = doc.quantity("Noise level").unwrap().value;
+let noise = doc.quantity("Noise level").ok_or("missing quantity")?.value;
 assert!((noise - (-101.10)).abs() < 0.01);
 // ... which is -98.09 dBFS in the AES17 convention (full-scale sine = 0 dBFS),
 // 3.01 dB higher. In AES17 terms SQNR = -(noise level in dBFS).
-let aes17 = doc.quantity("Noise level (AES17 dBFS)").unwrap().value;
+let aes17 = doc.quantity("Noise level (AES17 dBFS)").ok_or("missing quantity")?.value;
 assert!((aes17 - (-98.09)).abs() < 0.01);
 assert!((aes17 - noise - 10.0 * 2f64.log10()).abs() < 1e-9);
 assert!((sqnr + aes17).abs() < 1e-9);
 assert!(doc.has_warning_containing("i16"));
 println!("{doc}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

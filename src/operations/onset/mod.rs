@@ -29,6 +29,7 @@
 //! use audio_samples::operations::onset::OnsetDetectionConfig;
 //! use ndarray::Array1;
 //! use std::num::NonZeroUsize;
+//! use audio_samples::nzu;
 //!
 //! // Four short noise bursts ("clicks") at 0.25, 0.75, 1.25 and 1.75 s.
 //! let sr = 44_100usize;
@@ -44,20 +45,21 @@
 //!         x[start as usize + i] = 0.9 * (-(i as f64) / 24.0).exp() * r;
 //!     }
 //! }
-//! let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100)).unwrap();
+//! let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100))?;
 //!
 //! // Peak-picking lengths are in frames (hop 512 → 11.6 ms per frame).
 //! let mut config = OnsetDetectionConfig::default();
 //! config.peak_picking.median_filter = false; // keep one-frame peaks
 //! config.peak_picking.adaptive_threshold.window_size = 11; // ≈ 0.13 s
-//! config.peak_picking.min_peak_separation = NonZeroUsize::new(5).unwrap(); // ≈ 58 ms
+//! config.peak_picking.min_peak_separation = nzu!(5); // ≈ 58 ms
 //!
-//! let onsets = audio.detect_onsets(&config).unwrap();
+//! let onsets = audio.detect_onsets(&config)?;
 //! assert_eq!(onsets.len(), 4);
 //! for (k, t) in onsets.iter().enumerate() {
 //!     let truth = 0.25 + 0.5 * k as f64;
 //!     assert!((t - truth).abs() < 0.009, "onset {t:.3} s vs {truth} s");
 //! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Definitions
@@ -748,15 +750,16 @@ impl SpectralFluxConfig {
     ///         x[start + i] = 0.9 * (-(i as f64) / 48.0).exp() * (0.43 * i as f64).sin();
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100))?;
     ///
     /// let config = SpectralFluxConfig::percussive(audio.sample_rate());
     /// assert_eq!(config.log_compression, 0.0);
-    /// let onset_times = audio.detect_onsets_spectral_flux(&config).unwrap();
+    /// let onset_times = audio.detect_onsets_spectral_flux(&config)?;
     /// assert_eq!(onset_times.len(), 4);
     /// for (k, t) in onset_times.iter().enumerate() {
     ///     assert!((t - (0.25 + 0.5 * k as f64)).abs() < 0.005);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -1256,15 +1259,16 @@ where
     ///         x[start + i] = 0.9 * (-(i as f64) / 48.0).exp() * (0.43 * i as f64).sin();
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100))?;
     ///
     /// let config = OnsetDetectionConfig::musical(audio.sample_rate());
-    /// let onset_times = audio.detect_onsets(&config).unwrap();
+    /// let onset_times = audio.detect_onsets(&config)?;
     /// assert_eq!(onset_times.len(), 4);
     /// // Within one hop (11.6 ms) of each click.
     /// for (k, t) in onset_times.iter().enumerate() {
     ///     assert!((t - (0.25 + 0.5 * k as f64)).abs() < 512.0 / 44_100.0);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn detect_onsets(&self, config: &OnsetDetectionConfig) -> AudioSampleResult<Vec<f64>> {
@@ -1371,15 +1375,16 @@ where
     ///         x[start + i] = 0.9 * (-(i as f64) / 48.0).exp() * (0.43 * i as f64).sin();
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100))?;
     ///
     /// let config = SpectralFluxConfig::musical(audio.sample_rate());
-    /// let onset_times = audio.detect_onsets_spectral_flux(&config).unwrap();
+    /// let onset_times = audio.detect_onsets_spectral_flux(&config)?;
     /// assert_eq!(onset_times.len(), 4);
     /// // Within one hop (11.6 ms) of each click.
     /// for (k, t) in onset_times.iter().enumerate() {
     ///     assert!((t - (0.25 + 0.5 * k as f64)).abs() < 512.0 / 44_100.0);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn detect_onsets_spectral_flux(
@@ -1513,15 +1518,16 @@ where
     ///         x[start + i] = 0.9 * (-(i as f64) / 48.0).exp() * (0.43 * i as f64).sin();
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(44100))?;
     ///
     /// let config = ComplexOnsetConfig::musical(audio.sample_rate());
-    /// let onset_times = audio.complex_onset_detection(&config).unwrap();
+    /// let onset_times = audio.complex_onset_detection(&config)?;
     /// assert_eq!(onset_times.len(), 4);
     /// // Within one hop (11.6 ms) of each click.
     /// for (k, t) in onset_times.iter().enumerate() {
     ///     assert!((t - (0.25 + 0.5 * k as f64)).abs() < 512.0 / 44_100.0);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn complex_onset_detection(

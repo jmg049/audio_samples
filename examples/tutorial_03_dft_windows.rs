@@ -31,14 +31,17 @@ use audio_samples::educational::{Explain, ExplainContext, topics};
 use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms, sample_rate, sine_wave};
 use ndarray::Array1;
 use num_complex::Complex;
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 
-fn nz(n: usize) -> NonZeroUsize {
-    NonZeroUsize::new(n).expect("n > 0")
+fn nz(n: usize) -> Result<NonZeroUsize, Box<dyn std::error::Error>> {
+    Ok(NonZeroUsize::new(n).ok_or("the value must be greater than 0")?)
 }
 
-fn mono(v: Vec<f64>) -> AudioSamples<'static, f64> {
-    AudioSamples::new_mono(Array1::from(v), sample_rate!(16000)).expect("non-empty")
+fn mono(v: Vec<f64>) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
+    Ok(AudioSamples::new_mono(
+        Array1::from(v),
+        sample_rate!(16000),
+    )?)
 }
 
 /// The DFT written out: X[k] = Σ x[n] e^{-j 2π k n / N}, k = 0..=N/2.
@@ -66,28 +69,24 @@ struct Figures {
 
 /// Window figures computed from the coefficients; the spectrum is
 /// zero-padded 16x so that half a bin is exactly 8 fine-grid points.
-fn figures(w: &[f64]) -> Figures {
+fn figures(w: &[f64]) -> Result<Figures, Box<dyn std::error::Error>> {
     let n = w.len();
     let sum: f64 = w.iter().sum();
     let sum2: f64 = w.iter().map(|v| v * v).sum();
     let pad = 16;
-    let spec = mono(w.to_vec())
-        .rfft(nz(pad * n))
-        .expect("rfft")
-        .row(0)
-        .to_vec();
+    let spec = mono(w.to_vec())?.rfft(nz(pad * n)?)?.row(0).to_vec();
     let w0 = spec[0];
     // First null: first local minimum of |W|.
     let null = (1..spec.len() - 1)
         .find(|&i| spec[i] <= spec[i - 1] && spec[i] <= spec[i + 1])
-        .expect("a null exists");
+        .ok_or("the window spectrum has no null")?;
     let psl = spec[null..].iter().copied().fold(0.0, f64::max);
-    Figures {
+    Ok(Figures {
         cg: sum / n as f64,
         enbw: n as f64 * sum2 / (sum * sum),
         scalloping_db: -20.0 * (spec[pad / 2] / w0).log10(),
         psl_db: 20.0 * (psl / w0).log10(),
-    }
+    })
 }
 
 /// Number of local maxima above half the largest value, between bins lo..hi.
@@ -114,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             0.25 + (2.0 * PI * 4.0 * t).sin() + 0.5 * (2.0 * PI * 9.0 * t).cos()
         })
         .collect();
-    let lib = mono(x.clone()).fft(nz(n))?.row(0).to_vec();
+    let lib = mono(x.clone())?.fft(nz(n)?)?.row(0).to_vec();
     let ours = naive_dft(&x);
     let max_err = lib
         .iter()
@@ -137,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!((lib[9] - Complex::new(16.0, 0.0)).norm() < 1e-9);
 
     // rfft returns |X[k]|, not the complex values.
-    let mags = mono(x).rfft(nz(n))?.row(0).to_vec();
+    let mags = mono(x)?.rfft(nz(n)?)?.row(0).to_vec();
     let max_mag_err = mags
         .iter()
         .zip(&lib)
@@ -179,14 +178,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ------------------------------------------------------------------
     println!("\n3. Leakage: a 1000 Hz (bin 32) and a 1015.625 Hz (bin 32.5) tone, N = 512");
     let dur = Duration::from_millis(32); // exactly 512 samples
-    let hann = make_window::<f64>(WindowType::Hanning, nz(n));
-    let rect = make_window::<f64>(WindowType::Rectangular, nz(n));
+    let hann = try_make_window::<f64>(WindowType::Hanning, nz(n)?)?;
+    let rect = try_make_window::<f64>(WindowType::Rectangular, nz(n)?)?;
     let spectrum = |f: f64,
                     w: &non_empty_slice::NonEmptySlice<f64>|
      -> Result<Vec<f64>, Box<dyn std::error::Error>> {
         let tone = sine_wave::<f64>(f, dur, sample_rate!(16000), 1.0)?;
         assert_eq!(tone.samples_per_channel().get(), n);
-        Ok(tone.apply_window_f64(w)?.rfft(nz(n))?.row(0).to_vec())
+        Ok(tone.apply_window_f64(w)?.rfft(nz(n)?)?.row(0).to_vec())
     };
     for (name, w, wt) in [
         ("rectangular", &rect, WindowType::Rectangular),
@@ -233,8 +232,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("Hamming", WindowType::Hamming, -42.68),
         ("Blackman", WindowType::Blackman, -58.11),
     ] {
-        let w = make_window::<f64>(wt.clone(), nz(n));
-        let f = figures(&w);
+        let w = try_make_window::<f64>(wt.clone(), nz(n)?)?;
+        let f = figures(&w)?;
         let doc = topics::window(&wt, n, fs);
         let q = |name: &str| -> Result<f64, Box<dyn std::error::Error>> {
             Ok(doc.quantity(name).ok_or("missing quantity")?.value)
@@ -295,10 +294,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let analyse = |v: Vec<f64>, n_fft: usize| -> Result<usize, Box<dyn std::error::Error>> {
         let len = v.len();
-        let w = make_window::<f64>(WindowType::Hanning, nz(len));
-        let mag = mono(v)
+        let w = try_make_window::<f64>(WindowType::Hanning, nz(len)?)?;
+        let mag = mono(v)?
             .apply_window_f64(&w)?
-            .rfft(nz(n_fft))?
+            .rfft(nz(n_fft)?)?
             .row(0)
             .to_vec();
         let bin = fs / n_fft as f64;
@@ -329,7 +328,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc =
         WindowType::Hanning.explain_with(&ExplainContext::new().with_n_fft(n).with_sample_rate(fs));
     let enbw_hz = doc.quantity("ENBW (Hz)").ok_or("missing quantity")?.value;
-    assert!((enbw_hz - figures(&hann).enbw * df).abs() < 1e-9);
+    assert!((enbw_hz - figures(&hann)?.enbw * df).abs() < 1e-9);
     println!("{doc}");
     println!("All assertions passed.");
     Ok(())

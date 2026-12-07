@@ -34,7 +34,7 @@ use audio_samples::{
 use ndarray::{Array2, Array3, Axis, Slice, s};
 use std::num::NonZeroUsize;
 
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 const SR: f64 = 22050.0;
 
@@ -50,10 +50,10 @@ fn alpha() -> Vec<f64> {
 
 /// `|D|` and the reassigned frequencies of librosa's default reassigned spectrogram with
 /// the NaNs filled, of the first channel.
-fn reassigned<F: AudioFloat>(x: &AudioCtx<F>) -> (Array3<F>, Array3<F>) {
+fn reassigned<F: AudioFloat>(x: &AudioCtx<F>) -> Option<(Array3<F>, Array3<F>)> {
     let cfg = ReassignedSpectrogramConfig::librosa().with_fill_nan(true);
-    let r = x.audio.reassigned_spectrogram(&cfg).unwrap();
-    (r.mags, r.freqs)
+    let r = x.audio.reassigned_spectrogram(&cfg).or_report()?;
+    Some((r.mags, r.freqs))
 }
 
 fn mel_slices() -> [Slice; 3] {
@@ -64,11 +64,13 @@ fn mel_slices() -> [Slice; 3] {
     ]
 }
 
-fn chroma<F: AudioFloat>(x: &AudioCtx<F>) -> Array2<F> {
-    x.audio
-        .chroma_stft(&ChromaStftConfig::librosa())
-        .unwrap()
-        .index_axis_move(Axis(0), 0)
+fn chroma<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array2<F>> {
+    Some(
+        x.audio
+            .chroma_stft(&ChromaStftConfig::librosa())
+            .or_report()?
+            .index_axis_move(Axis(0), 0),
+    )
 }
 
 /// The median of `v`, as `numpy.median`.
@@ -89,81 +91,76 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
             let c = StftConfig::librosa()
                 .with_n_fft(nzu!(512))
                 .with_hop_length(NonZeroUsize::new(128));
-            let d = x.audio.stft_matrix(&c).unwrap().index_axis_move(Axis(0), 0);
+            let d = x
+                .audio
+                .stft_matrix(&c)
+                .or_report()?
+                .index_axis_move(Axis(0), 0);
             thunk(move || magphase_powf(d.view(), F::of(1.5)))
         }
         "griffinlim_cqt_random" => {
             let c = CqtConfig::librosa();
-            let mag = x.audio.cqt(&c).unwrap().mapv(|z| z.norm());
+            let mag = x.audio.cqt(&c).or_report()?.mapv(|z| z.norm());
             let rate = x.rate();
             let n = NonZeroUsize::new(x.n());
-            thunk(move || griffinlim_cqt_random::<F>(&mag, &c, rate, 32, 0.99, n, Some(0)).unwrap())
+            thunk(move || griffinlim_cqt_random::<F>(&mag, &c, rate, 32, 0.99, n, Some(0)))
         }
         "centroid_freq2d" => {
-            let (s, f) = reassigned(x);
-            thunk(move || {
-                spectral_centroid_from_spectrogram_with_freqs(s.view(), f.view()).unwrap()
-            })
+            let (s, f) = reassigned(x)?;
+            thunk(move || spectral_centroid_from_spectrogram_with_freqs(s.view(), f.view()))
         }
         "bandwidth_freq2d" => {
-            let (s, f) = reassigned(x);
+            let (s, f) = reassigned(x)?;
             let c = SpectralBandwidthConfig::librosa();
             thunk(move || {
                 spectral_bandwidth_from_spectrogram_with_freqs(s.view(), f.view(), None, &c)
-                    .unwrap()
             })
         }
         "rolloff_freq2d" => {
-            let (s, f) = reassigned(x);
+            let (s, f) = reassigned(x)?;
             let c = SpectralRolloffConfig::librosa();
-            thunk(move || {
-                spectral_rolloff_from_spectrogram_with_freqs(s.view(), f.view(), &c).unwrap()
-            })
+            thunk(move || spectral_rolloff_from_spectrogram_with_freqs(s.view(), f.view(), &c))
         }
         "poly_freq2d" => {
-            let (s, f) = reassigned(x);
+            let (s, f) = reassigned(x)?;
             let c = PolyFeaturesConfig::librosa();
-            thunk(move || {
-                poly_features_from_spectrogram_with_freqs(s.view(), f.view(), &c).unwrap()
-            })
+            thunk(move || poly_features_from_spectrogram_with_freqs(s.view(), f.view(), &c))
         }
         "onset_multi_slices" => {
             let c = OnsetStrengthConfig::librosa();
             let bands = mel_slices();
-            thunk(move || onset_strength_multi_slices(&x.audio, &c, &bands).unwrap())
+            thunk(move || onset_strength_multi_slices(&x.audio, &c, &bands))
         }
         "metrogram_none" => {
             let env = x
                 .audio
                 .onset_strength(&OnsetStrengthConfig::librosa())
-                .unwrap();
+                .or_report()?;
             let ft =
                 fourier_tempogram_from_envelope(env.view(), &FourierTempogramConfig::librosa())
-                    .unwrap();
+                    .or_report()?;
             let n = ft.dim().2 - 1;
             let mag = ft.slice(s![.., .., ..n]).mapv(|z| z.norm());
             let freqs = fourier_tempo_frequencies(f64::from(x.sr), nzu!(512), nzu!(384));
-            thunk(move || metrogram_per_bin(mag.view(), &freqs, None, 0.0).unwrap())
+            thunk(move || metrogram_per_bin(mag.view(), &freqs, None, 0.0))
         }
         "sync_slices" => {
             let m = x
                 .audio
                 .mfcc_frames(&MfccConfig::librosa())
-                .unwrap()
+                .or_report()?
                 .index_axis_move(Axis(0), 0);
             let slices: Vec<Slice> = (0..m.ncols() as isize)
                 .step_by(21)
                 .map(|i| Slice::new(i, Some(i + 42), 2))
                 .collect();
-            thunk(move || {
-                sync_slices(m.view(), slices.iter().copied(), SyncAggregate::Mean).unwrap()
-            })
+            thunk(move || sync_slices(m.view(), slices.iter().copied(), SyncAggregate::Mean))
         }
         "nn_filter_sparse" => {
             // The affinity recurrence as compressed sparse columns.
-            let ch = chroma(x);
+            let ch = chroma(x)?;
             let cfg = RecurrenceConfig::librosa().with_mode(RecurrenceMode::Affinity);
-            let rec = recurrence_matrix_weighted(ch.view(), &cfg).unwrap();
+            let rec = recurrence_matrix_weighted(ch.view(), &cfg).or_report()?;
             let n = rec.ncols();
             let (mut indptr, mut indices, mut values) = (vec![0usize], Vec::new(), Vec::new());
             for i in 0..n {
@@ -181,11 +178,11 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                     indices: &indices,
                     values: Some(&values),
                 };
-                nn_filter_sparse(ch.view(), &r, NnAggregate::WeightedAverage).unwrap()
+                nn_filter_sparse(ch.view(), &r, NnAggregate::WeightedAverage)
             })
         }
         "nn_filter_max" => {
-            let ch = chroma(x);
+            let ch = chroma(x)?;
             let cfg = RecurrenceConfig::librosa();
             thunk(move || {
                 nn_filter_recurrence_with(ch.view(), &cfg, |n, frame: &mut [F]| {
@@ -193,7 +190,6 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                         *o = col.iter().copied().fold(F::neg_infinity(), F::max);
                     }
                 })
-                .unwrap()
             })
         }
         "trim_ref_callable" => {
@@ -209,7 +205,6 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                         }))
                     },
                 )
-                .unwrap()
             })
         }
         "split_aggregate_callable" => {
@@ -234,17 +229,16 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                         })
                     },
                 )
-                .unwrap()
             })
         }
         "vqt_intervals" => {
-            let ratios = plimit_intervals(&[3, 5], 12, true).unwrap();
+            let ratios = plimit_intervals(&[3, 5], 12, true).or_report()?;
             let cqt = CqtConfig::new()
                 .with_fmin(Some(110.0))
                 .with_n_bins(NonZeroUsize::new(48))
                 .with_tuning(Some(0.0));
             let c = VqtConfig::new().with_cqt(cqt).with_gamma(Some(0.0));
-            thunk(move || vqt_with_intervals(&x.audio, &c, &ratios).unwrap())
+            thunk(move || vqt_with_intervals(&x.audio, &c, &ratios))
         }
         _ => None,
     }
@@ -253,7 +247,7 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
 pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Thunk<'a>> {
     match case {
         "tone_phi" => thunk(|| tone::<f64>(440.0, SR, 220_500, 0.3)),
-        "chirp_phi" => thunk(|| chirp::<f64>(110.0, 3520.0, SR, 220_500, false, 0.3).unwrap()),
+        "chirp_phi" => thunk(|| chirp::<f64>(110.0, 3520.0, SR, 220_500, false, 0.3)),
         "midi_to_note_key" => thunk(|| {
             (0..1000)
                 .map(|i| {
@@ -264,7 +258,6 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
                         "F:maj",
                         false,
                     )
-                    .unwrap()
                 })
                 .collect::<Vec<_>>()
         }),
@@ -273,7 +266,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
                 .map(|i| {
                     let f = 110.0 * 2f64.powf(f64::from(i) * 3.0 / 1000.0);
                     let midi = 12.0 * (f.log2() - 440f64.log2()) + 69.0;
-                    midi_name(midi, false, false, "F:maj", false).unwrap()
+                    midi_name(midi, false, false, "F:maj", false)
                 })
                 .collect::<Vec<_>>()
         }),
@@ -282,7 +275,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
                 .iter()
                 .cycle()
                 .take(1000)
-                .map(|n| note_to_midi_fractional(n).unwrap())
+                .map(|n| note_to_midi_fractional(n))
                 .collect::<Vec<_>>()
         }),
         "wavelet_lengths_alpha" => {
@@ -291,12 +284,12 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             // librosa's lengths come from NumPy's small-block cache, with no allocation
             // during the call; the native form writes into a buffer allocated once.
             let mut lengths = vec![0.0; f.len()];
-            thunk(move || wavelet_lengths_with_alpha_into(&f, SR, &c, &a, &mut lengths).unwrap())
+            thunk(move || wavelet_lengths_with_alpha_into(&f, SR, &c, &a, &mut lengths))
         }
         "wavelet_alpha" => {
             let (f, a) = (freqs(), alpha());
             let c = WaveletConfig::default();
-            thunk(move || wavelet_with_alpha(&f, SR, &c, &a).unwrap())
+            thunk(move || wavelet_with_alpha(&f, SR, &c, &a))
         }
         _ => None,
     }
@@ -307,7 +300,7 @@ pub fn vec<'a, F: AudioFloat>(case: &str, x: &'a VecCtx<F>) -> Option<Thunk<'a>>
         "zero_crossings_opt" => {
             let v = x.values(0.0, 20.0).mapv(|e| e.sin());
             let t = F::of(0.1);
-            thunk(move || zero_crossings(&v, t, true, false, Axis(0)).unwrap())
+            thunk(move || zero_crossings(&v, t, true, false, Axis(0)))
         }
         _ => None,
     }

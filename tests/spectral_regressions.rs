@@ -6,6 +6,13 @@
     feature = "decomposition",
     feature = "silk-celt-codec"
 ))]
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use audio_samples::codecs::silk_celt::{levinson_durbin, lpc_analysis};
 use audio_samples::operations::hpss::HpssConfig;

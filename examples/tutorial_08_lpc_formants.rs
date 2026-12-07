@@ -201,7 +201,7 @@ fn take_frame(x: &[f64]) -> Vec<f32> {
         .collect()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 08: LPC, the source-filter model and formants ==\n");
 
     // ------------------------------------------------------------ 1. Synthesis
@@ -231,7 +231,10 @@ fn main() {
     // ------------------------------------------------------------ 2. LPC
     let order = (FS / 1000.0) as usize + 2;
     let doc = topics::lpc(order, FS);
-    let rule = doc.quantity("Rule-of-thumb order").expect("quantity").value;
+    let rule = doc
+        .quantity("Rule-of-thumb order")
+        .ok_or("missing quantity")?
+        .value;
     assert_eq!(rule, 18.0);
     println!("\n2. LPC of order p = {order} (rule of thumb f_s/1000 + 2 = {rule})");
 
@@ -265,7 +268,7 @@ fn main() {
     assert!((lib.prediction_error - err_mine).abs() < 1e-9 * err_mine);
 
     // The public recursion applied to our autocorrelation agrees as well.
-    let ld = levinson_durbin(&r_raw, order).expect("non-silent frame");
+    let ld = levinson_durbin(&r_raw, order).ok_or("the Levinson-Durbin recursion failed")?;
     let ld_diff = mine
         .iter()
         .zip(&ld.coeffs)
@@ -324,7 +327,7 @@ fn main() {
     let est = match_formants(&res, &FORMANTS);
     println!("   true formant -> narrow LPC resonance (B < 400 Hz):");
     for (&(f, b), e) in FORMANTS.iter().zip(&est) {
-        let (fe, be) = e.expect("formant recovered");
+        let (fe, be) = e.ok_or("a formant was not recovered")?;
         println!(
             "     F = {f:6.0} Hz (B = {b:3.0})  ->  {fe:7.1} Hz (B = {be:5.1}), error {:+5.1} Hz",
             fe - f
@@ -343,20 +346,19 @@ fn main() {
             w * f64::from(x)
         })
         .collect();
-    let audio = AudioSamples::new_mono(Array1::from(windowed), sample_rate!(16000)).expect("frame");
+    let audio = AudioSamples::new_mono(Array1::from(windowed), sample_rate!(16000))?;
     let n_fft = 1024;
-    let mag = audio
-        .rfft(NonZeroUsize::new(n_fft).expect("n_fft > 0"))
-        .expect("fft");
+    let mag = audio.rfft(NonZeroUsize::new(n_fft).ok_or("the value must be greater than 0")?)?;
     let df = FS / n_fft as f64;
     // Harmonic peaks of |X| (largest bin within +-2 bins of h f0) minus the LPC envelope.
     let diffs: Vec<f64> = (1..=33)
         .map(|h| {
             let f = f64::from(h) * F0;
             let k = (f / df).round() as usize;
+            // The range holds five bins, so `max_by` always finds one.
             let kk = (k - 2..=k + 2)
                 .max_by(|&i, &j| mag[[0, i]].total_cmp(&mag[[0, j]]))
-                .expect("bins");
+                .unwrap_or(k);
             20.0 * mag[[0, kk]].log10() - envelope_db(&a_lpc, f, FS)
         })
         .collect();
@@ -372,8 +374,8 @@ fn main() {
     assert!((sd - 1.06).abs() < 0.005, "value quoted in the guide: {sd}");
 
     let path = std::env::temp_dir().join("tutorial_08_envelope.csv");
-    let mut file = std::fs::File::create(&path).expect("create CSV");
-    writeln!(file, "freq_hz,fft_db,lpc_envelope_db,true_envelope_db").expect("write");
+    let mut file = std::fs::File::create(&path)?;
+    writeln!(file, "freq_hz,fft_db,lpc_envelope_db,true_envelope_db")?;
     for k in 0..mag.ncols() {
         let f = k as f64 * df;
         writeln!(
@@ -382,8 +384,7 @@ fn main() {
             20.0 * mag[[0, k]].max(1e-12).log10(),
             envelope_db(&a_lpc, f, FS) + mean,
             envelope_db(&a_true, f, FS) + mean
-        )
-        .expect("write");
+        )?;
     }
     println!(
         "   wrote {} (columns: freq_hz, fft_db, lpc_envelope_db, true_envelope_db)",
@@ -424,7 +425,7 @@ fn main() {
         .iter()
         .min_by(|x, y| (x.0 - 2600.0).abs().total_cmp(&(y.0 - 2600.0).abs()))
         .copied()
-        .expect("poles");
+        .ok_or("the raw LPC model has no resonance")?;
     let pre_found = lpc_formants(&pre, order);
     println!("\n6. Tilted source (two poles at z = 0.95), order {order}:");
     println!(
@@ -434,7 +435,7 @@ fn main() {
     assert!(raw_f3.1 > 400.0);
     print!("   with pre-emphasis y[n] = x[n] - 0.97 x[n-1]:");
     for (&(f, _), e) in FORMANTS.iter().zip(&pre_found) {
-        let (fe, _) = e.expect("recovered after pre-emphasis");
+        let (fe, _) = e.ok_or("a formant was not recovered after pre-emphasis")?;
         print!("  {f:.0} -> {fe:.0} Hz");
         assert!((fe - f).abs() < 30.0);
     }
@@ -442,4 +443,5 @@ fn main() {
 
     // ------------------------------------------------------------ 7. Explain
     println!("\n7. The library's explanation (topics::lpc({order}, {FS})):\n\n{doc}");
+    Ok(())
 }

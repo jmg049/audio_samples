@@ -36,7 +36,10 @@ use non_empty_slice::{NonEmptySlice, NonEmptyVec};
 use spectrograms::{MdctParams, WindowType};
 
 use crate::traits::AudioTypeConversion;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample};
+use crate::{
+    AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, ProcessingError,
+    StandardSample,
+};
 
 pub mod bands;
 pub mod codec;
@@ -440,19 +443,20 @@ impl PsychoacousticConfig {
     /// # #[cfg(feature = "psychoacoustic")] {
     /// use audio_samples::{BandLayout, PsychoacousticConfig};
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let n_bands = NonZeroUsize::new(24).unwrap();
+    /// let n_bands = nzu!(24);
     /// let weights = PsychoacousticConfig::uniform_weights(n_bands);
-    /// let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+    /// let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
     /// let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
     /// assert!(config.is_compatible_with(&layout));
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
     pub fn uniform_weights(n_bands: NonZeroUsize) -> NonEmptyVec<f32> {
-        let w = vec![1.0_f32; n_bands.get()];
-        NonEmptyVec::new(w).expect("n_bands >= 1")
+        non_empty_slice::non_empty_vec![1.0_f32; n_bands]
     }
 }
 
@@ -636,7 +640,10 @@ where
         )));
     }
 
-    let window_size = NonZeroUsize::new(window_size_val).expect("validated >= 4");
+    // `window_size_val >= 4` (checked above).
+    let window_size = NonZeroUsize::new(window_size_val).ok_or_else(|| {
+        ParameterError::invalid_value("window_size", "must be at least 4 samples")
+    })?;
     // The MDCT only reconstructs perfectly with a Princen-Bradley window, i.e. one
     // satisfying `w[k]² + w[k+W/2]² = 1` at the 50% hop used here (W = window length).
     // We use the sine window `w[k] = sin(π(k+0.5)/W)`, one member of that family
@@ -652,10 +659,8 @@ where
 
     // Convert to f32 and extract the mono channel.
     let signal_f32 = signal.to_format::<f32>();
-    let channel = signal_f32.channels().next().expect("validated mono above");
-    let samples: &[f32] = channel
-        .as_slice()
-        .expect("mono channel is always contiguous");
+    // The signal is mono (checked above), so its samples are the one channel.
+    let samples: &[f32] = signal_f32.contiguous_slice("analyse_signal")?;
 
     // MDCT priming: at a 50% hop the first and last `hop` output samples have no
     // overlapping neighbour, so their time-domain aliasing is never cancelled.
@@ -684,8 +689,8 @@ where
 
     // Flatten coefficients in row-major (C) order: index as k * n_frames + f.
     let coefficients_vec: Vec<f32> = mdct_matrix.iter().copied().collect();
-    let coefficients =
-        NonEmptyVec::new(coefficients_vec).expect("MDCT matrix is non-empty for valid input");
+    let coefficients = NonEmptyVec::new(coefficients_vec)
+        .map_err(|_| ProcessingError::algorithm_failure("MDCT", "produced no coefficients"))?;
 
     // Average power per bin across frames (linear scale).
     let bin_energies_vec: Vec<f32> = (0..n_bins)
@@ -694,8 +699,8 @@ where
             sum / n_frames_raw as f32
         })
         .collect();
-    let bin_energies =
-        NonEmptyVec::new(bin_energies_vec).expect("n_bins >= 1 for window_size >= 4");
+    let bin_energies = NonEmptyVec::new(bin_energies_vec)
+        .map_err(|_| ProcessingError::algorithm_failure("MDCT", "produced no frequency bins"))?;
 
     let band_metrics = masking::compute_band_metrics(
         bin_energies.as_non_empty_slice().as_slice(),
@@ -704,8 +709,10 @@ where
         n_bins,
     );
 
-    let n_coefficients = NonZeroUsize::new(n_bins).expect("n_bins >= 1 for window_size >= 4");
-    let n_frames = NonZeroUsize::new(n_frames_raw).expect("at least one MDCT frame");
+    let n_coefficients = NonZeroUsize::new(n_bins)
+        .ok_or_else(|| ProcessingError::algorithm_failure("MDCT", "produced no frequency bins"))?;
+    let n_frames = NonZeroUsize::new(n_frames_raw)
+        .ok_or_else(|| ProcessingError::algorithm_failure("MDCT", "produced no frames"))?;
 
     Ok(PerceptualAnalysisResult::new(
         coefficients,

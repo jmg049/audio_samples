@@ -112,7 +112,7 @@ for i in 0..n {
 }
 let frame: Vec<f32> = y[1600..2112].iter().map(|&v| v as f32).collect();
 
-let p = topics::lpc(18, fs).quantity("Rule-of-thumb order").unwrap().value as usize;
+let p = topics::lpc(18, fs).quantity("Rule-of-thumb order").ok_or("missing quantity")?.value as usize;
 assert_eq!(p, 18);
 let lpc = lpc_analysis(&frame, p);
 assert_eq!(lpc.coeffs.len(), 18); // the order-p solution: a_1 ... a_18
@@ -125,6 +125,7 @@ let energy = |v: &[f32]| v.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>();
 let gain_db = 10.0 * (energy(&frame) / energy(&e)).log10();
 println!("prediction gain {gain_db:.1} dB");
 assert!((gain_db - 13.8).abs() < 0.05, "prediction gain {gain_db}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `lpc_analysis` returns an [`LpcCoefficients`](crate::LpcCoefficients) holding
@@ -194,7 +195,7 @@ let diff = (1..=p).map(|k| (a[k] - f64::from(lib.coeffs[k - 1])).abs()).fold(0.0
 assert!(diff < 1e-6 * largest, "difference {diff}");
 assert!((lib.prediction_error - err).abs() < 1e-9 * err);
 // The public recursion on our autocorrelation agrees as well.
-let ld = levinson_durbin(&r_raw, p).unwrap();
+let ld = levinson_durbin(&r_raw, p).ok_or("the Levinson-Durbin recursion failed")?;
 assert!((1..=p).all(|k| (a[k] - f64::from(ld.coeffs[k - 1])).abs() < 1e-6 * largest));
 
 // Order-p check: every normal equation holds to f32 precision.
@@ -202,6 +203,7 @@ let worst = (1..=p)
     .map(|i| ((1..=p).map(|k| f64::from(lib.coeffs[k - 1]) * r[i.abs_diff(k)]).sum::<f64>() + r[i]).abs() / r[0])
     .fold(0.0, f64::max);
 assert!(worst < 1e-6, "residual {worst}");
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **From roots to formants.** $A(z)$ times $z^p$ is the polynomial
@@ -299,12 +301,13 @@ use audio_samples::educational::{WarningLevel, topics};
 
 let doc = topics::lpc(18, 16_000.0);
 println!("{doc}");
-assert_eq!(doc.quantity("Rule-of-thumb order").unwrap().value, 18.0);
-assert_eq!(doc.quantity("Resonances representable").unwrap().value, 9.0);
+assert_eq!(doc.quantity("Rule-of-thumb order").ok_or("missing quantity")?.value, 18.0);
+assert_eq!(doc.quantity("Resonances representable").ok_or("missing quantity")?.value, 9.0);
 assert!(doc.has_warning_containing("silently lowers the order"));
 
 // An order-4 model is far below the rule of thumb.
 assert!(topics::lpc(4, 16_000.0).has_warning(WarningLevel::Caution));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The explanation prints the Levinson-Durbin formulas in the crate's sign
@@ -448,20 +451,24 @@ for i in 0..n {
 let raw: Vec<f32> = y[1600..2112].iter().map(|&v| v as f32).collect();
 let pre: Vec<f32> = (1600..2112).map(|i| (y[i] - 0.97 * y[i - 1]) as f32).collect();
 
-let nearest = |res: &[(f64, f64)], f: f64| {
-    *res.iter().min_by(|x, y| (x.0 - f).abs().total_cmp(&(y.0 - f).abs())).unwrap()
+let nearest = |res: &[(f64, f64)], f: f64| -> Result<(f64, f64), &'static str> {
+    res.iter()
+        .min_by(|x, y| (x.0 - f).abs().total_cmp(&(y.0 - f).abs()))
+        .copied()
+        .ok_or("no resonances")
 };
-let (f3_raw, b3_raw) = nearest(&resonances(&raw), 2600.0);
+let (f3_raw, b3_raw) = nearest(&resonances(&raw), 2600.0)?;
 assert!(b3_raw > 400.0); // without pre-emphasis F3 is too broad to count
 assert_eq!((f3_raw.round(), b3_raw.round()), (2701.0, 729.0));
 let with_pre = resonances(&pre);
 let mut estimates = Vec::new();
 for &(f, _) in &formants {
-    let (fe, be) = nearest(&with_pre, f);
+    let (fe, be) = nearest(&with_pre, f)?;
     assert!((fe - f).abs() < 30.0 && be < 400.0, "{f} -> {fe} (B {be})");
     estimates.push(fe.round());
 }
 assert_eq!(estimates, vec![709.0, 1219.0, 2577.0]);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **4.** 10 at 8 kHz (telephone speech; SILK narrowband also uses 10) and
@@ -470,9 +477,12 @@ downsampled before LPC.
 
 ```rust
 use audio_samples::educational::topics;
-let q = |fs: f64| topics::lpc(10, fs).quantity("Rule-of-thumb order").unwrap().value;
-assert_eq!(q(8_000.0), 10.0);
-assert!((q(44_100.0) - 46.1).abs() < 1e-9);
+let q = |fs: f64| -> Result<f64, &'static str> {
+    Ok(topics::lpc(10, fs).quantity("Rule-of-thumb order").ok_or("missing quantity")?.value)
+};
+assert_eq!(q(8_000.0)?, 10.0);
+assert!((q(44_100.0)? - 46.1).abs() < 1e-9);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

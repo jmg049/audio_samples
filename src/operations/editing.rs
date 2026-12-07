@@ -10,11 +10,12 @@
 //! use ndarray::Array1;
 //!
 //! // One second at 100 Hz.
-//! let audio = AudioSamples::new_mono(Array1::<f32>::zeros(100), sample_rate!(100)).unwrap();
+//! let audio = AudioSamples::new_mono(Array1::<f32>::zeros(100), sample_rate!(100))?;
 //!
 //! // Keep 0.25 s to 0.75 s: samples 25 to 74.
-//! let trimmed = audio.trim(0.25, 0.75).unwrap();
+//! let trimmed = audio.trim(0.25, 0.75)?;
 //! assert_eq!(trimmed.samples_per_channel().get(), 50);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Conventions
@@ -29,7 +30,7 @@ use crate::operations::types::{FadeCurve, NoiseColor, PadSide};
 
 #[cfg(all(feature = "random-generation", feature = "iir-filtering"))]
 use crate::operations::types::{PerturbationConfig, PerturbationMethod};
-use crate::repr::{AudioData, ChannelCount, with_slice_mut};
+use crate::repr::{AudioData, with_slice_mut};
 use crate::traits::apply_gain_to_sample;
 use crate::utils::seconds_to_samples;
 use crate::{
@@ -149,11 +150,12 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0], sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let rev = audio.reverse();
     /// assert_eq!(rev[0], 3.0);
     /// assert_eq!(rev[1], 2.0);
     /// assert_eq!(rev[2], 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn reverse<'b>(&self) -> AudioSamples<'b, T> {
         match self.data() {
@@ -161,14 +163,20 @@ where
                 // Reverse the 1D array using ndarray's reverse slicing
                 let reversed = arr.slice(s![..;-1]).to_owned();
 
-                AudioSamples::new_mono(reversed, self.sample_rate())
-                    .unwrap_or_else(|_| unreachable!("self was valid, therefore reversed is valid"))
+                // SAFETY: `reversed` has as many samples as `self`, which is non-empty.
+                AudioSamples::new(
+                    unsafe { AudioData::from_array1(reversed) },
+                    self.sample_rate(),
+                )
             }
             AudioData::Multi(arr) => {
                 // Reverse along the time axis (axis 1)
                 let reversed = arr.slice(s![.., ..;-1]).to_owned();
-                AudioSamples::new_multi_channel(reversed, self.sample_rate())
-                    .unwrap_or_else(|_| unreachable!("self was valid, therefore reversed is valid"))
+                // SAFETY: `reversed` has the same shape as `self`, which is non-empty.
+                AudioSamples::new(
+                    unsafe { AudioData::from_array2(reversed) },
+                    self.sample_rate(),
+                )
             }
         }
     }
@@ -222,9 +230,10 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     Array1::<f32>::zeros(100), sample_rate!(100),
-    /// ).unwrap();
-    /// let trimmed = audio.trim(0.25, 0.75).unwrap();
+    /// )?;
+    /// let trimmed = audio.trim(0.25, 0.75)?;
     /// assert_eq!(trimmed.samples_per_channel().get(), 50);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn trim<'b>(
         &self,
@@ -306,12 +315,13 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     Array1::from_elem(5, 1.0f32), sample_rate!(10),
-    /// ).unwrap();
+    /// )?;
     /// // 0.2 s at 10 Hz = 2 samples each side
-    /// let padded = audio.pad(0.2, 0.2, 0.0).unwrap();
+    /// let padded = audio.pad(0.2, 0.2, 0.0)?;
     /// assert_eq!(padded.samples_per_channel().get(), 9);
     /// assert_eq!(padded[0], 0.0);
     /// assert_eq!(padded[2], 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn pad<'b>(
         &self,
@@ -404,10 +414,11 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0], sample_rate!(44100),
-    /// ).unwrap();
-    /// let padded = audio.pad_samples_right(6, 0.0).unwrap();
+    /// )?;
+    /// let padded = audio.pad_samples_right(6, 0.0)?;
     /// assert_eq!(padded.samples_per_channel().get(), 6);
     /// assert_eq!(padded[3], 0.0); // padded region is silent
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn pad_samples_right<'b>(
         &self,
@@ -500,10 +511,11 @@ where
     /// // 100 samples at 100 Hz = 1.0 s
     /// let audio = AudioSamples::new_mono(
     ///     Array1::<f32>::ones(100), sample_rate!(100),
-    /// ).unwrap();
+    /// )?;
     /// // Pad to 1.5 s on the right → 50 extra samples of silence
-    /// let padded = audio.pad_to_duration(1.5, 0.0, PadSide::Right).unwrap();
+    /// let padded = audio.pad_to_duration(1.5, 0.0, PadSide::Right)?;
     /// assert_eq!(padded.samples_per_channel().get(), 150);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn pad_to_duration<'b>(
         &self,
@@ -578,10 +590,11 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     Array1::<f32>::zeros(100), sample_rate!(100),
-    /// ).unwrap();
-    /// let segments = audio.split(0.25).unwrap();
+    /// )?;
+    /// let segments = audio.split(0.25)?;
     /// assert_eq!(segments.len(), 4);
     /// assert_eq!(segments[0].samples_per_channel().get(), 25);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn split(
         &self,
@@ -656,13 +669,14 @@ where
     /// ```
     /// use audio_samples::{AudioSamples, AudioEditing, sample_rate};
     /// use ndarray::array;
-    /// use non_empty_slice::NonEmptyVec;
+    /// use non_empty_slice::non_empty_vec;
     ///
-    /// let a = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
-    /// let b = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100)).unwrap();
-    /// let segments = NonEmptyVec::new(vec![a, b]).unwrap();
-    /// let joined = AudioSamples::concatenate(&segments).unwrap();
-    /// assert_eq!(joined.as_slice().unwrap(), &[1.0, 2.0, 3.0, 4.0]);
+    /// let a = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
+    /// let b = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100))?;
+    /// let segments = non_empty_vec![a, b];
+    /// let joined = AudioSamples::concatenate(&segments)?;
+    /// assert_eq!(joined.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 2.0, 3.0, 4.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn concatenate<'b>(
         segments: &'b NonEmptySlice<AudioSamples<'b, T>>,
@@ -778,14 +792,15 @@ where
     /// use ndarray::array;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let ch1 = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
-    /// let ch2 = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100)).unwrap();
-    /// let sources = NonEmptyVec::new(vec![ch1, ch2]).unwrap();
-    /// let stereo = AudioSamples::stack(&sources).unwrap();
+    /// let ch1 = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
+    /// let ch2 = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100))?;
+    /// let sources = NonEmptyVec::new(vec![ch1, ch2])?;
+    /// let stereo = AudioSamples::stack(&sources)?;
     /// assert_eq!(stereo.num_channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn stack(sources: &NonEmptySlice<Self>) -> AudioSampleResult<AudioSamples<'static, T>> {
-        if sources.len() == NonZeroUsize::new(1).expect("1 is non-zero") {
+        if sources.len() == NonZeroUsize::MIN {
             return Ok(sources[0].clone().into_owned());
         }
 
@@ -878,12 +893,13 @@ where
     /// use ndarray::Array1;
     /// use non_empty_slice::NonEmptyVec;
     ///
-    /// let a = AudioSamples::new_mono(Array1::from_elem(4, 1.0f32), sample_rate!(44100)).unwrap();
-    /// let b = AudioSamples::new_mono(Array1::from_elem(4, 3.0f32), sample_rate!(44100)).unwrap();
-    /// let sources = NonEmptyVec::new(vec![a, b]).unwrap();
-    /// let mixed = AudioSamples::mix(&sources, None).unwrap();
+    /// let a = AudioSamples::new_mono(Array1::from_elem(4, 1.0f32), sample_rate!(44100))?;
+    /// let b = AudioSamples::new_mono(Array1::from_elem(4, 3.0f32), sample_rate!(44100))?;
+    /// let sources = NonEmptyVec::new(vec![a, b])?;
+    /// let mixed = AudioSamples::mix(&sources, None)?;
     /// // Equal weighting: (1.0 + 3.0) / 2 = 2.0
     /// assert_eq!(mixed[0], 2.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn mix(
         sources: &NonEmptySlice<Self>,
@@ -1056,10 +1072,11 @@ where
     ///
     /// let mut audio = AudioSamples::new_mono(
     ///     Array1::<f32>::ones(100), sample_rate!(100),
-    /// ).unwrap();
-    /// audio.fade_in_in_place(0.5, FadeCurve::Linear).unwrap();
+    /// )?;
+    /// audio.fade_in_in_place(0.5, FadeCurve::Linear)?;
     /// // First sample is at position 0 → gain 0
-    /// assert_eq!(audio.as_slice().unwrap()[0], 0.0);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?[0], 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn fade_in_in_place(
         &mut self,
@@ -1146,11 +1163,12 @@ where
     ///
     /// let mut audio = AudioSamples::new_mono(
     ///     Array1::<f32>::ones(100), sample_rate!(100),
-    /// ).unwrap();
-    /// audio.fade_out_in_place(0.5, FadeCurve::Linear).unwrap();
+    /// )?;
+    /// audio.fade_out_in_place(0.5, FadeCurve::Linear)?;
     /// // Last sample has position p = 1/n = 1/50 → linear gain 0.02
-    /// let last = *audio.as_slice().unwrap().last().unwrap();
+    /// let last = *audio.as_slice().ok_or("the samples are not contiguous")?.last().ok_or("no values")?;
     /// assert!(last < 0.1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn fade_out_in_place(
         &mut self,
@@ -1232,9 +1250,10 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0], sample_rate!(44100),
-    /// ).unwrap();
-    /// let tiled = audio.repeat(3).unwrap();
-    /// assert_eq!(tiled.as_slice().unwrap(), &[1.0, 2.0, 1.0, 2.0, 1.0, 2.0]);
+    /// )?;
+    /// let tiled = audio.repeat(3)?;
+    /// assert_eq!(tiled.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 2.0, 1.0, 2.0, 1.0, 2.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn repeat(&self, count: usize) -> AudioSampleResult<AudioSamples<'static, T>> {
         if count == 0 {
@@ -1307,9 +1326,10 @@ where
     ///
     /// // 3 silent samples, 2 loud samples, 3 silent samples
     /// let data = array![0.0f32, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(8)).unwrap();
-    /// let trimmed = audio.trim_silence(-10.0).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(8))?;
+    /// let trimmed = audio.trim_silence(-10.0)?;
     /// assert_eq!(trimmed.samples_per_channel().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn trim_silence(&self, threshold_db: f64) -> AudioSampleResult<AudioSamples<'static, T>> {
         // Convert dB threshold to linear amplitude
@@ -1370,7 +1390,7 @@ where
 
                 if !found_start {
                     return Ok(AudioSamples::zeros_multi(
-                        ChannelCount::new(arr.nrows().get() as u32).expect("Guaranteed non-zero"),
+                        self.num_channels(),
                         arr.len(),
                         self.sample_rate(),
                     ));
@@ -1603,13 +1623,14 @@ where
     /// ```
     /// use audio_samples::{AudioSamples, AudioEditing, sample_rate};
     /// use ndarray::array;
-    /// use non_empty_slice::NonEmptyVec;
+    /// use non_empty_slice::non_empty_vec;
     ///
-    /// let a = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100)).unwrap();
-    /// let b = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100)).unwrap();
-    /// let segments = NonEmptyVec::new(vec![a, b]).unwrap();
-    /// let joined = AudioSamples::concatenate_owned(segments).unwrap();
+    /// let a = AudioSamples::new_mono(array![1.0f32, 2.0], sample_rate!(44100))?;
+    /// let b = AudioSamples::new_mono(array![3.0f32, 4.0], sample_rate!(44100))?;
+    /// let segments = non_empty_vec![a, b];
+    /// let joined = AudioSamples::concatenate_owned(segments)?;
     /// assert_eq!(joined.samples_per_channel().get(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn concatenate_owned<'b>(
         segments: NonEmptyVec<AudioSamples<'_, T>>,

@@ -1,6 +1,14 @@
 //! Integration test for the `educational::explain` API: every explainer runs,
 //! renders to text, Markdown and HTML, and carries formulas.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::time::Duration;
 
 use audio_samples::educational::{

@@ -48,8 +48,11 @@ fn power(v: &[f64]) -> f64 {
     v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64
 }
 
-fn mono(v: Vec<f64>, fs: std::num::NonZeroU32) -> AudioSamples<'static, f64> {
-    AudioSamples::new_mono(Array1::from(v), fs).expect("non-empty")
+fn mono(
+    v: Vec<f64>,
+    fs: std::num::NonZeroU32,
+) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
+    Ok(AudioSamples::new_mono(Array1::from(v), fs)?)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. The convention.
     // ------------------------------------------------------------------
     println!("1. Integer <-> float convention (i16)");
-    let edge = mono(vec![-1.0, -0.5, 0.0, 0.5, 1.0], sample_rate!(16000));
+    let edge = mono(vec![-1.0, -0.5, 0.0, 0.5, 1.0], sample_rate!(16000))?;
     let codes = edge.to_format::<i16>();
     let codes = codes.as_slice().ok_or("audio is not contiguous")?.to_vec();
     println!("   [-1, -0.5, 0, 0.5, 1] -> {codes:?}");
@@ -122,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "crate i16 round trip == plain-Rust requantiser"
     );
     let noise: Vec<f64> = back_s.iter().zip(&x).map(|(q, v)| q - v).collect();
-    let sqnr_crate = snr(&x_audio, &mono(noise, fs))?;
+    let sqnr_crate = snr(&x_audio, &mono(noise, fs)?)?;
     let sqnr_explain = doc16
         .quantity("SQNR (full-scale sine)")
         .ok_or("missing quantity")?
@@ -160,7 +163,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!((dither_ratio - 1.0).abs() < 0.03);
 
     let quantise_i16 = |v: Vec<f64>| -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-        Ok(mono(v, fs)
+        Ok(mono(v, fs)?
             .to_format::<i16>()
             .to_format::<f64>()
             .as_slice()
@@ -182,7 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Distortion: the error spectrum at the 3rd harmonic (2991 Hz, bin 2991
     // of a 16000-point DFT) relative to the error's average power per bin.
     let spur_db = |e: &[f64]| -> Result<f64, Box<dyn std::error::Error>> {
-        let a = mono(e.to_vec(), fs);
+        let a = mono(e.to_vec(), fs)?;
         let mag = a
             .rfft(NonZeroUsize::new(n).ok_or("n is 0")?)?
             .row(0)

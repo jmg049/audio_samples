@@ -435,7 +435,8 @@ fn store_block<F: AudioFloat, const QB: usize, const TB: usize>(
 pub(crate) fn log10_max_in_place<F: AudioFloat>(v: &mut [F], amin: F) -> F {
     match as_f32(v) {
         Some(v32) => {
-            let amin32 = amin.to_f32().expect("f32 input has an f32 amin");
+            // `F` is `f32` here, so the round trip through `f64` is exact.
+            let amin32 = amin.as_f64() as f32;
             for x in v32.iter_mut() {
                 *x = amin32.max(*x);
             }

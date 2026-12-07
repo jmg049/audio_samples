@@ -45,7 +45,7 @@ use std::time::Instant;
 
 use audio_samples::AudioFloat;
 
-pub use ctx::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+pub use ctx::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 // ---------------------------------------------------------------------------
 // Counting allocator
@@ -143,7 +143,9 @@ struct Opts {
     no_alloc: bool,
 }
 
-fn parse_args() -> Opts {
+type BenchResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn parse_args() -> BenchResult<Opts> {
     let mut o = Opts {
         signals: "target/librosa_bench/signals".into(),
         pairs: String::new(),
@@ -152,17 +154,19 @@ fn parse_args() -> Opts {
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
-        let mut val = || args.next().expect("missing value for argument");
+        let mut val = || args.next().ok_or(format!("missing value for {a}"));
         match a.as_str() {
-            "--signals" => o.signals = val(),
-            "--pairs" => o.pairs = val(),
-            "--min-time" => o.min_time = val().parse().expect("--min-time"),
+            "--signals" => o.signals = val()?,
+            "--pairs" => o.pairs = val()?,
+            "--min-time" => o.min_time = val()?.parse()?,
             "--no-alloc" => o.no_alloc = true,
-            other => panic!("unknown argument {other}"),
+            other => return Err(format!("unknown argument {other}").into()),
         }
     }
-    assert!(!o.pairs.is_empty(), "--pairs FILE is required");
-    o
+    if o.pairs.is_empty() {
+        return Err("--pairs FILE is required".into());
+    }
+    Ok(o)
 }
 
 fn time_call(f: &mut Thunk<'_>, min_time: f64) -> Vec<f64> {
@@ -243,23 +247,35 @@ enum Ctxs<F: AudioFloat> {
     Seq(SeqCtx<F>),
 }
 
-fn make_ctx<F: AudioFloat>(config: &str, signals: &str) -> Ctxs<F> {
-    match config.split('_').next().unwrap() {
+fn make_ctx<F: AudioFloat>(config: &str, signals: &str) -> BenchResult<Ctxs<F>> {
+    Ok(match config.split('_').next().unwrap_or_default() {
         "const" => Ctxs::Const(ConstCtx::new()),
         "vec" => Ctxs::Vec(VecCtx::new()),
         "seq" => Ctxs::Seq(SeqCtx::new()),
-        _ => Ctxs::Audio(Box::new(AudioCtx::load(config, signals))),
-    }
+        _ => Ctxs::Audio(Box::new(AudioCtx::load(config, signals)?)),
+    })
 }
 
-fn run<F: AudioFloat>(pairs: &[(String, String)], opts: &Opts, out: &mut impl Write) {
+fn run<F: AudioFloat>(
+    pairs: &[(String, String)],
+    opts: &Opts,
+    out: &mut impl Write,
+) -> BenchResult {
     let mut current: Option<(String, Ctxs<F>)> = None;
     for (case, config) in pairs {
         if current.as_ref().is_none_or(|(c, _)| c != config) {
             drop(current.take()); // free the previous configuration's inputs first
-            current = Some((config.clone(), make_ctx::<F>(config, &opts.signals)));
+            match make_ctx::<F>(config, &opts.signals) {
+                Ok(ctx) => current = Some((config.clone(), ctx)),
+                Err(e) => {
+                    eprintln!("rust     {case:34} {config:22} (configuration failed: {e})");
+                    continue;
+                }
+            }
         }
-        let ctx = &current.as_ref().unwrap().1;
+        let Some((_, ctx)) = current.as_ref() else {
+            continue;
+        };
         let Some(mut f) = build(case, ctx) else {
             eprintln!("rust     {case:34} {config:22} (no native case)");
             continue;
@@ -286,30 +302,35 @@ fn run<F: AudioFloat>(pairs: &[(String, String)], opts: &Opts, out: &mut impl Wr
         }
         rec.push('}');
         eprintln!("rust     {case:34} {config:22} {med:10.3} ms");
-        writeln!(out, "{rec}").unwrap();
-        out.flush().unwrap();
+        writeln!(out, "{rec}")?;
+        out.flush()?;
         drop(f);
     }
+    Ok(())
 }
 
 /// A `(case, config)` pair to run.
 type Pair = (String, String);
 
-fn main() {
+fn main() -> BenchResult {
     warm_up_core();
-    let opts = parse_args();
-    let text = std::fs::read_to_string(&opts.pairs).expect("read --pairs");
-    let pairs = text.lines().filter(|l| !l.trim().is_empty()).map(|l| {
+    let opts = parse_args()?;
+    let text = std::fs::read_to_string(&opts.pairs)?;
+    let mut pairs = Vec::new();
+    for l in text.lines().filter(|l| !l.trim().is_empty()) {
         let mut it = l.split_whitespace();
-        (it.next().unwrap().to_owned(), it.next().unwrap().to_owned())
-    });
+        let (Some(case), Some(config)) = (it.next(), it.next()) else {
+            return Err(format!("{}: expected `case config` lines, got {l:?}", opts.pairs).into());
+        };
+        pairs.push((case.to_owned(), config.to_owned()));
+    }
     let (mut f32s, mut f64s): (Vec<Pair>, Vec<Pair>) =
-        pairs.partition(|(_, c)| c.ends_with("_f32"));
+        pairs.into_iter().partition(|(_, c)| c.ends_with("_f32"));
     // group by configuration so each input is loaded once
     f32s.sort_by(|a, b| a.1.cmp(&b.1));
     f64s.sort_by(|a, b| a.1.cmp(&b.1));
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    run::<f32>(&f32s, &opts, &mut out);
-    run::<f64>(&f64s, &opts, &mut out);
+    run::<f32>(&f32s, &opts, &mut out)?;
+    run::<f64>(&f64s, &opts, &mut out)
 }

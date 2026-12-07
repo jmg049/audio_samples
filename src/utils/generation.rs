@@ -60,10 +60,10 @@ use num_traits::FloatConst;
 ///     .sine_wave(440.0, Duration::from_millis(100), 1.0)
 ///     .silence(Duration::from_millis(50))
 ///     .sine_wave(880.0, Duration::from_millis(100), 0.5)
-///     .build()
-///     .unwrap();
+///     .build()?;
 ///
 /// assert_eq!(audio.num_channels().get(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "editing")]
 #[derive(Debug, Clone)]

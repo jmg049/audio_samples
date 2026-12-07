@@ -190,8 +190,9 @@ impl PitchClass {
     /// ```rust
     /// use audio_samples::operations::pitch_analysis::PitchClass;
     ///
-    /// assert_eq!(PitchClass::from_index(9).unwrap(), PitchClass::A);
+    /// assert_eq!(PitchClass::from_index(9)?, PitchClass::A);
     /// assert!(PitchClass::from_index(12).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn from_index(index: u8) -> AudioSampleResult<Self> {
@@ -360,9 +361,7 @@ where
         }
 
         let samples = self.to_format::<f64>();
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("detect_pitch_yin")?;
         let sample_rate_f = self.sample_rate_hz();
 
         // Calculate tau (lag) limits based on frequency constraints
@@ -449,9 +448,7 @@ where
         }
 
         let samples = self.to_format::<f64>();
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("detect_pitch_autocorr")?;
 
         let sample_rate = self.sample_rate_hz();
 
@@ -644,9 +641,7 @@ where
         // The signal is converted to f64 once; the low-level detectors run on
         // sub-slices of that buffer.
         let samples = self.as_f64();
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("track_pitch")?;
 
         let sample_rate = self.sample_rate_hz();
         let total_results = (0..samples_slice.len()).step_by(hop_size).count();
@@ -795,9 +790,7 @@ where
         let sample_rate = self.sample_rate_hz();
 
         let samples = self.as_f64();
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("harmonic_to_noise_ratio")?;
         // safety: samples is guaranteed non-empty by construction
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         let planner = SpectrogramPlanner::new();
@@ -923,9 +916,7 @@ where
         }
 
         let samples = self.as_f64();
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("harmonic_analysis")?;
 
         // safety: samples is guaranteed non-empty by construction
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
@@ -1023,9 +1014,7 @@ where
     fn estimate_key(&self, stft_params: &StftParams) -> AudioSampleResult<Key> {
         let samples = self.to_format::<f64>();
 
-        let samples_slice = samples
-            .as_slice()
-            .expect("mono samples are always a contiguous slice");
+        let samples_slice = samples.contiguous_slice("estimate_key")?;
         // safety: samples is guaranteed non-empty by construction
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         let sample_rate_f = self.sample_rate_hz();
@@ -1407,8 +1396,9 @@ const HPS_HARMONICS: usize = 5;
 ///         (1..=4).map(|h| (std::f64::consts::TAU * 200.0 * h as f64 * t).sin() / h as f64).sum()
 ///     })
 ///     .collect();
-/// let f0 = hps_pitch_detection(&frame, sr, 60.0, 800.0).unwrap();
+/// let f0 = hps_pitch_detection(&frame, sr, 60.0, 800.0).ok_or("no pitch found")?;
 /// assert!((f0 - 200.0).abs() < 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn hps_pitch_detection(

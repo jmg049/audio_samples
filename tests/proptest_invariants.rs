@@ -25,6 +25,14 @@
 //!   output (no NaN/Inf/blowup).
 //! - In-place == borrowing: `x.op(args)` equals cloning then `x.op_in_place(args)`.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::num::NonZeroUsize;
 
 use audio_samples::operations::types::{FilterResponse, IirFilterDesign};

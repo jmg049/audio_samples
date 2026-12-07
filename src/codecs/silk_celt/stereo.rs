@@ -17,15 +17,15 @@
 //!         if c == 0 { 0.5 * x } else { 0.4 * x }
 //!     }),
 //!     sample_rate!(48000),
-//! )
-//! .unwrap();
+//! )?;
 //!
 //! let mid = SilkCeltConfig::with_mode(SilkCeltMode::Celt, 96_000);
 //! let side = SilkCeltConfig::with_mode(SilkCeltMode::Celt, 32_000);
 //! let codec = SilkCeltStereoCodec::new(mid, side, WindowType::Hanning);
-//! let encoded = encode(&stereo, codec).unwrap();
-//! let decoded = decode::<SilkCeltStereoCodec, f32>(encoded).unwrap();
+//! let encoded = encode(&stereo, codec)?;
+//! let decoded = decode::<SilkCeltStereoCodec, f32>(encoded)?;
 //! assert_eq!(decoded.num_channels().get(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::num::NonZeroU32;
@@ -140,22 +140,14 @@ impl AudioCodec for SilkCeltStereoCodec {
         let original_length = audio.samples_per_channel().get();
 
         // Extract L/R as f32.
-        // `to_format` always returns freshly allocated contiguous storage,
-        // so `as_slice()` on each channel is guaranteed to succeed here.
         let audio_f32 = audio.to_format::<f32>();
-        let mut channels = audio_f32.channels();
-        let left = channels
-            .next()
-            .expect("validated 2 channels")
-            .as_slice()
-            .expect("to_format always contiguous")
-            .to_vec();
-        let right = channels
-            .next()
-            .expect("validated 2 channels")
-            .as_slice()
-            .expect("to_format always contiguous")
-            .to_vec();
+        let [left, right]: [Vec<f32>; 2] = audio_f32.channel_vecs().try_into().map_err(|_| {
+            crate::LayoutError::channel_count_unsupported(
+                "SilkCeltStereoCodec::encode",
+                crate::ChannelRequirement::Stereo,
+                audio.num_channels().get(),
+            )
+        })?;
 
         // M/S matrix encode.
         let (mid_samples, side_samples) = mid_side_encode(&left, &right);
@@ -197,17 +189,9 @@ impl AudioCodec for SilkCeltStereoCodec {
         let mid_f32 = SilkCeltCodec::decode::<f32>(encoded.mid)?;
         let side_f32 = SilkCeltCodec::decode::<f32>(encoded.side)?;
 
-        let mid_ch = mid_f32
-            .channels()
-            .next()
-            .expect("SilkCeltCodec::decode returns mono");
-        let side_ch = side_f32
-            .channels()
-            .next()
-            .expect("SilkCeltCodec::decode returns mono");
-
-        let mid_samples = mid_ch.as_slice().expect("mono contiguous");
-        let side_samples = side_ch.as_slice().expect("mono contiguous");
+        // `SilkCeltCodec::decode` returns mono audio, so its samples are the one channel.
+        let mid_samples = mid_f32.contiguous_slice("SilkCeltStereoCodec::decode")?;
+        let side_samples = side_f32.contiguous_slice("SilkCeltStereoCodec::decode")?;
 
         // M/S matrix decode → L/R.
         let (left, right) = mid_side_decode(mid_samples, side_samples);
@@ -224,11 +208,8 @@ impl AudioCodec for SilkCeltStereoCodec {
                 operation: "silk_celt stereo encode".to_string(),
             })?;
 
-        let stereo_f32: AudioSamples<'static, f32> = AudioSamples::from_interleaved_vec(
-            interleaved_ne,
-            NonZeroU32::new(2).expect("2 > 0"),
-            sample_rate,
-        )?;
+        let stereo_f32: AudioSamples<'static, f32> =
+            AudioSamples::from_interleaved_vec(interleaved_ne, crate::channels!(2), sample_rate)?;
 
         Ok(stereo_f32.to_format::<U>())
     }

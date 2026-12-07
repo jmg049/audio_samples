@@ -96,8 +96,7 @@ let speech = MonoSampleBuilder::<f64>::new(sr)
     .add_sample(vowel)
     .white_noise(Duration::from_millis(200), 0.1, Some(1)) // the "s"
     .silence(Duration::from_millis(300))
-    .build()
-    ?;
+    .build()?;
 let floor = white_noise::<f64>(Duration::from_millis(1200), sr, 1e-3, Some(2))?;
 let x: Vec<f64> = speech.as_slice().ok_or("audio is not contiguous")?.iter().zip(floor.as_slice().ok_or("audio is not contiguous")?).map(|(a, b)| a + b).collect();
 let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sr);

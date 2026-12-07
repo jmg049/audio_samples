@@ -11,7 +11,10 @@ use spectrograms::WindowType;
 use crate::codecs::perceptual::codec::AudioCodec;
 use crate::codecs::perceptual::{BandLayout, PsychoacousticConfig};
 use crate::traits::AudioTypeConversion;
-use crate::{AudioSampleError, AudioSampleResult, AudioSamples, StandardSample};
+use crate::{
+    AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, ProcessingError,
+    StandardSample,
+};
 
 use super::celt::{CeltEncodedFrame, celt_decode_frame, celt_encode_frame};
 use super::hybrid::{HybridEncodedFrame, hybrid_decode_frame, hybrid_encode_frame};
@@ -245,22 +248,18 @@ impl AudioCodec for SilkCeltCodec {
         // Frame size and CELT band layout - computed once for all frames.
         let frame_size = compute_frame_size(sample_rate.get(), self.config.frame_size_ms);
         // `compute_frame_size` always returns an even number >= 4 (see its doc),
-        // so `frame_size / 2 >= 2` and `NonZeroUsize::new` always succeeds here.
-        let n_bins = NonZeroUsize::new(frame_size / 2)
-            .expect("frame_size is always even and >= 4, so frame_size/2 >= 2");
+        // so `frame_size / 2 >= 2`.
+        let n_bins = NonZeroUsize::new(frame_size / 2).ok_or_else(|| {
+            ProcessingError::algorithm_failure("silk_celt", "frame size is below 2 samples")
+        })?;
         let band_layout = resolve_band_layout(&self.band_layout, sample_rate.get(), n_bins);
         let n_bands = band_layout.len();
         let psych_config = resolve_psych_config(&self.psych_config, n_bands);
 
         // Convert to f32 once.
         let audio_f32 = audio.to_format::<f32>();
-        let channel = audio_f32
-            .channels()
-            .next()
-            .expect("mono channel validated above");
-        // `to_format` always returns freshly allocated contiguous storage,
-        // so `as_slice()` is guaranteed to succeed here.
-        let all_samples: &[f32] = channel.as_slice().expect("to_format always contiguous");
+        // The audio is mono (checked above), so its samples are the one channel.
+        let all_samples: &[f32] = audio_f32.contiguous_slice("SilkCeltCodec::encode")?;
 
         let n_frames_estimate = original_length.div_ceil(frame_size);
         let mut frames: Vec<SilkCeltEncodedFrame> = Vec::with_capacity(n_frames_estimate);
@@ -307,8 +306,9 @@ impl AudioCodec for SilkCeltCodec {
                         AudioSamples::from_mono_vec(ne, sample_rate);
 
                     // n_samples >= 4 guaranteed by the guard above.
-                    let window_size = NonZeroUsize::new((n_samples / 2) * 2)
-                        .expect("n_samples >= 4 ensures (n_samples/2)*2 >= 4");
+                    let window_size = NonZeroUsize::new((n_samples / 2) * 2).ok_or_else(|| {
+                        ParameterError::invalid_value("frame", "must hold at least 4 samples")
+                    })?;
 
                     let celt_frame = celt_encode_frame(
                         &frame_audio,

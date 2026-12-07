@@ -13,12 +13,13 @@
 //! let audio = AudioSamples::new_mono(
 //!     array![1.0f32, -0.5, 0.25],
 //!     sample_rate!(44100),
-//! ).unwrap();
+//! )?;
 //! let envelope = audio.amplitude_envelope();
 //! if let NdResult::Mono(env) = envelope {
 //!     assert_eq!(env[0], 1.0f32);
 //!     assert_eq!(env[1], 0.5f32); // |-0.5| = 0.5
 //! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Conventions
@@ -81,12 +82,13 @@ where
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, -0.5, 0.25],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let envelope = audio.amplitude_envelope();
     /// if let NdResult::Mono(env) = envelope {
     ///     assert_eq!(env[0], 1.0f32);
     ///     assert_eq!(env[1], 0.5f32); // |-0.5| = 0.5
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn amplitude_envelope(&self) -> NdResult<Self::Sample> {
@@ -131,19 +133,21 @@ where
     /// use audio_samples::operations::traits::AudioEnvelopes;
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // A constant ±1 signal has RMS of 1.0 per window
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, -1.0, 1.0, -1.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
-    /// let w = NonZeroUsize::new(2).unwrap();
-    /// let h = NonZeroUsize::new(2).unwrap();
+    /// )?;
+    /// let w = nzu!(2);
+    /// let h = nzu!(2);
     /// let envelope = audio.rms_envelope(w, h);
     /// if let NdResult::Mono(env) = envelope {
     ///     assert_eq!(env.len(), 2);
     ///     assert!((env[0] - 1.0).abs() < 1e-6);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn rms_envelope(
@@ -217,7 +221,7 @@ where
     /// let audio = AudioSamples::new_mono(
     ///     array![0.0f32, 0.0, 0.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let follower = EnvelopeFollower::new(
     ///     1.0, 10.0, 44100.0, DynamicRangeMethod::Peak,
     /// );
@@ -226,6 +230,7 @@ where
     /// if let NdResult::Mono(env) = attack {
     ///     assert!(env.iter().all(|&v| v.abs() < 1e-6));
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn attack_decay_envelope(
@@ -300,9 +305,10 @@ where
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 0.0, -1.0, 0.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let envelope = audio.analytic_envelope();
     /// assert!(matches!(envelope, NdResult::Mono(_)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn analytic_envelope(&self) -> NdResult<Self::Sample> {
@@ -350,20 +356,22 @@ where
     /// use audio_samples::operations::traits::AudioEnvelopes;
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // signal [0, 2, 4, 6]: window means are 1.0 and 5.0
     /// let audio = AudioSamples::new_mono(
     ///     array![0.0f32, 2.0, 4.0, 6.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
-    /// let w = NonZeroUsize::new(2).unwrap();
-    /// let h = NonZeroUsize::new(2).unwrap();
+    /// )?;
+    /// let w = nzu!(2);
+    /// let h = nzu!(2);
     /// let envelope = audio.moving_average_envelope(w, h);
     /// if let NdResult::Mono(env) = envelope {
     ///     assert_eq!(env.len(), 2);
     ///     assert!((env[0] - 1.0).abs() < 1e-6);
     ///     assert!((env[1] - 5.0).abs() < 1e-6);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn moving_average_envelope(

@@ -551,7 +551,8 @@ impl ExplainDoc {
     /// use audio_samples::educational::topics;
     ///
     /// let doc = topics::sampling(48_000.0);
-    /// assert_eq!(doc.quantity("Nyquist frequency").unwrap().value, 24_000.0);
+    /// assert_eq!(doc.quantity("Nyquist frequency").ok_or("no quantity")?.value, 24_000.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn quantity(&self, name: &str) -> Option<&Quantity> {

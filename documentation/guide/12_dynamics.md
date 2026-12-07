@@ -103,9 +103,10 @@ cfg.ratio = 4.0;
 cfg.knee_type = KneeType::Hard;
 cfg.knee_width_db = 0.0;
 cfg.makeup_gain_db = 0.0;
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(vec![0.5f64; 16]).unwrap(), sample_rate!(48000));
-let curve = audio.get_compression_curve(&cfg, NonEmptySlice::new(&[-30.0, -20.0, -8.0]).unwrap()).unwrap();
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(vec![0.5f64; 16])?, sample_rate!(48000));
+let curve = audio.get_compression_curve(&cfg, NonEmptySlice::new(&[-30.0, -20.0, -8.0]).ok_or("the input is empty")?)?;
 assert_eq!(curve, vec![-30.0, -20.0, -17.0]);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch12-static-curve -->
@@ -124,25 +125,30 @@ use non_empty_slice::NonEmptyVec;
 
 let fs: f64 = 48_000.0;
 let x: Vec<f64> = std::iter::repeat_n(0.01, 4_800).chain(std::iter::repeat_n(1.0, 9_600)).collect();
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sample_rate!(48000));
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sample_rate!(48000));
 let mut cfg = CompressorConfig::new();
 // Set four fields at once (a destructuring assignment): threshold -20 dBFS,
 // ratio 4:1, hard knee, knee width 0 dB.
 (cfg.threshold_db, cfg.ratio, cfg.knee_type, cfg.knee_width_db) = (-20.0, 4.0, KneeType::Hard, 0.0);
 (cfg.attack_ms, cfg.release_ms, cfg.detection_method) = (5.0, 50.0, DynamicRangeMethod::Peak);
 
-let gr = audio.get_gain_reduction(&cfg).unwrap();
+let gr = audio.get_gain_reduction(&cfg)?;
 let env = |n: usize| 10f64.powf((-20.0 + gr[n] / 0.75) / 20.0); // valid while gr > 0
-let reach = |level: f64| (4_800..).find(|&n| gr[n] > 0.0 && env(n) >= level).unwrap();
+let reach = |level: f64| {
+    (4_800..)
+        .find(|&n| gr[n] > 0.0 && env(n) >= level)
+        .ok_or("the gain never reaches the level")
+};
 let (lo, hi) = (0.01, 1.0);
 // Sample 4800 is the first at the new level and already one update of the recursion.
-let t63_ms = (reach(lo + (1.0 - (-1f64).exp()) * (hi - lo)) - 4_800 + 1) as f64 / fs * 1e3;
-let rise_ms = (reach(lo + 0.9 * (hi - lo)) - reach(lo + 0.1 * (hi - lo))) as f64 / fs * 1e3;
+let t63_ms = (reach(lo + (1.0 - (-1f64).exp()) * (hi - lo))? - 4_800 + 1) as f64 / fs * 1e3;
+let rise_ms = (reach(lo + 0.9 * (hi - lo))? - reach(lo + 0.1 * (hi - lo))?) as f64 / fs * 1e3;
 // One sample is 0.021 ms, so both are within 0.03 ms of theory.
 assert!((t63_ms - 5.0).abs() < 0.03); // tau_A
 assert!((rise_ms - 5.0 * 9f64.ln()).abs() < 0.03); // 10.99 ms = 2.2 tau_A
 // Settled: the envelope is 0 dBFS, 20 dB over the threshold, so 15 dB of reduction.
 assert!((gr[14_000] - 15.0).abs() < 1e-6);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch12-attack -->
@@ -165,13 +171,13 @@ let x: Vec<f64> = [(0.01, 4_800), (1.0, 9_600), (0.01, 14_400)]
     .iter()
     .flat_map(|&(v, n)| std::iter::repeat_n(v, n))
     .collect();
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone()).unwrap(), sample_rate!(48000));
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone())?, sample_rate!(48000));
 let (t, ratio, w) = (-20.0, 4.0, 6.0);
 let mut cfg = CompressorConfig::new();
 (cfg.threshold_db, cfg.ratio, cfg.knee_type, cfg.knee_width_db) = (t, ratio, KneeType::Soft, w);
 (cfg.attack_ms, cfg.release_ms, cfg.detection_method) = (5.0, 50.0, DynamicRangeMethod::Peak);
 (cfg.makeup_gain_db, cfg.lookahead_ms) = (0.0, 0.0);
-let lib = audio.apply_compressor(&cfg).unwrap();
+let lib = audio.apply_compressor(&cfg)?;
 
 let (a_att, a_rel) = ((-1.0 / (0.005 * fs)).exp(), (-1.0 / (0.050 * fs)).exp());
 let reduction = |l: f64| {
@@ -190,9 +196,10 @@ let mine: Vec<f64> = x
         v * 10f64.powf(-reduction(level) / 20.0)
     })
     .collect();
-let err = mine.iter().zip(lib.as_slice().unwrap()).map(|(p, q)| (p - q).abs()).fold(0.0, f64::max);
+let err = mine.iter().zip(lib.as_slice().ok_or("the samples are not contiguous")?).map(|(p, q)| (p - q).abs()).fold(0.0, f64::max);
 // Same operations in the same order, so only last-bit differences remain.
 assert!(err < 1e-12);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch12-compressor-step -->
@@ -211,20 +218,21 @@ use non_empty_slice::NonEmptyVec;
 
 let fs: f64 = 48_000.0;
 let x: Vec<f64> = std::iter::repeat_n(0.0, 960).chain(std::iter::repeat_n(1.0, 2_400)).collect();
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sample_rate!(48000));
-let peak_db = |lookahead_ms: f64| {
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sample_rate!(48000));
+let peak_db = |lookahead_ms: f64| -> Result<f64, Box<dyn std::error::Error>> {
     // Arguments: ceiling -6 dBFS, attack 1 ms, release 100 ms, hard knee of
     // width 0 dB, peak detection, the lookahead in ms, and `false` for the
     // inter-sample-peak option (left off here).
     let lim = LimiterConfig::new(-6.0, 1.0, 100.0, KneeType::Hard, 0.0, DynamicRangeMethod::Peak, lookahead_ms, false);
-    let y = audio.apply_limiter(&lim).unwrap();
-    20.0 * y.as_slice().unwrap().iter().fold(0.0f64, |m, v| m.max(v.abs())).log10()
+    let y = audio.apply_limiter(&lim)?;
+    Ok(20.0 * y.as_slice().ok_or("the samples are not contiguous")?.iter().fold(0.0f64, |m, v| m.max(v.abs())).log10())
 };
-assert!(peak_db(0.0).abs() < 1e-9); // the step passes at 0 dBFS: 6 dB over the ceiling
+assert!(peak_db(0.0)?.abs() < 1e-9); // the step passes at 0 dBFS: 6 dB over the ceiling
 let a: f64 = (-1.0 / (0.001 * fs)).exp();
 let predicted = -20.0 * (1.0 - a.powi(241)).log10();
 assert!((predicted - 0.0575).abs() < 1e-3);
-assert!((peak_db(5.0) - (-6.0 + predicted)).abs() < 1e-9);
+assert!((peak_db(5.0)? - (-6.0 + predicted)).abs() < 1e-9);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch12-lookahead -->
@@ -286,10 +294,11 @@ use non_empty_slice::{NonEmptySlice, NonEmptyVec};
 
 let mut cfg = CompressorConfig::new();
 (cfg.threshold_db, cfg.ratio, cfg.knee_type, cfg.makeup_gain_db) = (-18.0, 3.0, KneeType::Hard, 0.0);
-let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(vec![0.0f64; 4]).unwrap(), sample_rate!(16000));
-let y = audio.get_compression_curve(&cfg, NonEmptySlice::new(&[-2.0]).unwrap()).unwrap();
+let audio: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(vec![0.0f64; 4])?, sample_rate!(16000));
+let y = audio.get_compression_curve(&cfg, NonEmptySlice::new(&[-2.0]).ok_or("the input is empty")?)?;
 assert!((y[0] - (-18.0 + 16.0 / 3.0)).abs() < 1e-12);
 assert!((y[0] + 12.67).abs() < 0.005);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 2. $(1 - 1/3) \cdot 6 / 8 = 0.5$ dB.
@@ -312,8 +321,9 @@ use audio_samples::operations::types::DynamicRangeMethod;
 let a = (-1.0f64 / 160.0).exp();
 assert!((a - 0.99377).abs() < 1e-5);
 let mut f = EnvelopeFollower::new(10.0, 100.0, 16_000.0, DynamicRangeMethod::Peak);
-let k = (1..).find(|_| f.process(1.0) >= 1.0 - (-1f64).exp()).unwrap();
+let k = (1..).find(|_| f.process(1.0) >= 1.0 - (-1f64).exp()).ok_or("not found")?;
 assert_eq!(k, 160);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 4. Solve $-20\log_{10}(1 - a^{N_L+1}) < 0.01$: $a^{N_L+1} < 1 - 10^{-0.0005}$,
@@ -323,9 +333,10 @@ assert_eq!(k, 160);
 ```rust
 let a: f64 = (-1.0 / 48.0f64).exp(); // 1 ms at 48 kHz
 let overshoot = |n: i32| -20.0 * (1.0 - a.powi(n + 1)).log10();
-let n_min = (0..2_000).find(|&n| overshoot(n) < 0.01).unwrap();
+let n_min = (0..2_000).find(|&n| overshoot(n) < 0.01).ok_or("not found")?;
 assert_eq!(n_min, 324);
 assert!(overshoot(323) >= 0.01);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

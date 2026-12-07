@@ -8,6 +8,14 @@
 //! cargo test --test channel_pipeline --no-default-features --features channels,processing,editing
 //! ```
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::time::Duration;
 
 use audio_samples::{

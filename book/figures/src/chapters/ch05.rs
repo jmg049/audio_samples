@@ -8,11 +8,11 @@ use audio_samples::{AudioProcessing, AudioSamples, AudioTransforms};
 use guide_figures::*;
 use non_empty_slice::NonEmptySlice;
 use num_complex::Complex;
-use spectrograms::{WindowType, make_window};
+use spectrograms::{WindowType, try_make_window};
 
 fn main() -> Result {
     let mut figs = Figures::new("ch05")?;
-    let lp = windowed_sinc(63, 2000.0, 16_000.0);
+    let lp = windowed_sinc(63, 2000.0, 16_000.0)?;
     impulse_response(&mut figs, &lp)?;
     responses(&mut figs, &lp)?;
     convolution(&mut figs, &lp)?;
@@ -26,8 +26,8 @@ fn mono(v: Vec<f64>, fs: u32) -> Result<AudioSamples<'static, f64>> {
 
 /// The chapter's 63-tap Hamming windowed-sinc low-pass (the crate has no FIR
 /// designer, so the chapter designs it by hand).
-fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Vec<f64> {
-    let w = make_window::<f64>(WindowType::Hamming, NonZeroUsize::new(m).expect("m > 0"));
+fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Result<Vec<f64>> {
+    let w = try_make_window::<f64>(WindowType::Hamming, NonZeroUsize::new(m).ok_or("no taps")?)?;
     let wc = 2.0 * fc / fs;
     let centre = (m - 1) as f64 / 2.0;
     let mut h: Vec<f64> = (0..m)
@@ -43,7 +43,7 @@ fn windowed_sinc(m: usize, fc: f64, fs: f64) -> Vec<f64> {
         .collect();
     let dc: f64 = h.iter().sum();
     h.iter_mut().for_each(|v| *v /= dc);
-    h
+    Ok(h)
 }
 
 /// The chapter's `measured_gain`: filter one second of a sine with

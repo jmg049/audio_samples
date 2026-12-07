@@ -17,9 +17,9 @@
 //! floating-point rounding. Quantising the residual is the only lossy step. The
 //! `*_stateful` variants carry the filter memory from one frame to the next.
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroUsize;
 
-use non_empty_slice::NonEmptyVec;
+use non_empty_slice::NonEmptySlice;
 
 use crate::AudioSamples;
 use crate::operations::traits::AudioStatistics;
@@ -118,10 +118,9 @@ pub fn compute_autocorrelation(samples: &[f32], max_lag: usize) -> Vec<f64> {
     // Wrap the windowed frame as a temporary mono AudioSamples so we can
     // call AudioStatistics::autocorrelation (FFT-based, O(n log n)).
     // Sample rate is irrelevant for autocorrelation; 1 Hz is a valid placeholder.
-    let ne = NonEmptyVec::new(windowed).expect("n > 0 checked above");
-    let audio = AudioSamples::<'static, f32>::from_mono_vec(ne, NonZeroU32::new(1).expect("1 > 0"));
-
-    if let Some(lag_nz) = NonZeroUsize::new(effective_max) {
+    let lag_and_frame = NonZeroUsize::new(effective_max).zip(NonEmptySlice::new(&windowed));
+    if let Some((lag_nz, frame)) = lag_and_frame {
+        let audio = AudioSamples::new_mono_from_slice(frame, crate::sample_rate!(1));
         if let Some(normalized) = audio.autocorrelation(lag_nz) {
             // `autocorrelation` divides each lag-k value by (n - k), yielding
             // the unbiased estimator. Multiplying back recovers the biased form
@@ -133,14 +132,7 @@ pub fn compute_autocorrelation(samples: &[f32], max_lag: usize) -> Vec<f64> {
     }
 
     // Fallback: effective_max == 0 (single-sample frame) or FFT failure.
-    // Recover the windowed data from the contiguous mono storage and compute directly.
-    // `from_mono_vec` always produces contiguous storage, so `as_slice()` succeeds.
-    let w64: Vec<f64> = audio
-        .as_slice()
-        .expect("from_mono_vec is always contiguous")
-        .iter()
-        .map(|&x| x as f64)
-        .collect();
+    let w64: Vec<f64> = windowed.iter().map(|&x| x as f64).collect();
     (0..=effective_max)
         .map(|lag| (0..n - lag).map(|i| w64[i] * w64[i + lag]).sum::<f64>())
         .collect()

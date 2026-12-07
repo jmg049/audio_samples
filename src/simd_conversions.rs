@@ -13,13 +13,14 @@
 //! // Same scaling as `ConvertTo`: 1.0 maps to i16::MAX, -1.0 to i16::MIN.
 //! let float = [1.0f32, -1.0, 0.0, 0.5];
 //! let mut pcm = [0i16; 4];
-//! convert(&float, &mut pcm).unwrap();
+//! convert(&float, &mut pcm)?;
 //! assert_eq!(pcm, [i16::MAX, i16::MIN, 0, 16384]);
 //!
 //! // Planar [L0, L1, R0, R1] to interleaved [L0, R0, L1, R1].
 //! let mut interleaved = [0i16; 4];
-//! interleave_stereo(&pcm, &mut interleaved).unwrap();
+//! interleave_stereo(&pcm, &mut interleaved)?;
 //! assert_eq!(interleaved, [i16::MAX, 0, i16::MIN, 16384]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## How it works
@@ -79,11 +80,10 @@ pub fn convert_f32_to_i16_simd(input: &[f32], output: &mut [i16]) -> AudioSample
     // `to_int_unchecked`. The result lies in [-32768, 32767], so the
     // `i32 -> i16` narrow is lossless.
     let zero = f32x8::splat(0.0);
-    for i in 0..chunks {
+    for (i, chunk) in input.as_chunks::<8>().0.iter().enumerate() {
         let start_idx = i * 8;
 
-        let chunk: [f32; 8] = input[start_idx..start_idx + 8].try_into().unwrap();
-        let f32_vec = f32x8::from(chunk);
+        let f32_vec = f32x8::from(*chunk);
         let clamped = f32_vec.max(f32x8::splat(-1.0)).min(f32x8::splat(1.0));
         let half = clamped
             .simd_lt(zero)
@@ -205,11 +205,10 @@ pub fn convert_f32_to_i32_simd(input: &[f32], output: &mut [i32]) -> AudioSample
     // truncation, so +2^31 becomes i32::MAX exactly like the scalar `as`.
     // (`fast_trunc_int` would WRAP to i32::MIN and must not be used.)
     let zero = f32x8::splat(0.0);
-    for i in 0..chunks {
+    for (i, chunk) in input.as_chunks::<8>().0.iter().enumerate() {
         let start_idx = i * 8;
 
-        let chunk: [f32; 8] = input[start_idx..start_idx + 8].try_into().unwrap();
-        let f32_vec = f32x8::from(chunk);
+        let f32_vec = f32x8::from(*chunk);
         let clamped = f32_vec.max(f32x8::splat(-1.0)).min(f32x8::splat(1.0));
         let scaled = clamped * f32x8::splat(2_147_483_648.0);
         let half = clamped
@@ -1141,7 +1140,8 @@ mod tests {
 // include negative, zero, max, and fractional values that would ROUND
 // differently than they TRUNCATE (e.g. x where x*MAX has fractional part
 // >= 0.5), since the conversions round half away from zero.
-#[cfg(all(test, feature = "simd"))]
+#[cfg(test)]
+#[cfg(feature = "simd")]
 mod simd_matches_scalar_tests {
     use super::*;
 

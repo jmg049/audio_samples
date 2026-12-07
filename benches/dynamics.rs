@@ -8,7 +8,6 @@
 //! Run with:
 //!   cargo bench --bench dynamics --features "dynamic-range statistics"
 
-use std::num::NonZeroU32;
 use std::time::Duration;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
@@ -33,13 +32,22 @@ fn signal(len: usize) -> Array1<f32> {
     Array1::from_vec(v)
 }
 
-fn make_audio(len: usize) -> AudioSamples<'static, f32> {
-    AudioSamples::new_mono(signal(len), NonZeroU32::new(SR).unwrap()).unwrap()
+/// The test signal, or `None` after printing why it could not be made.
+fn make_audio(len: usize) -> Option<AudioSamples<'static, f32>> {
+    match AudioSamples::new_mono(signal(len), audio_samples::sample_rate!(SR)) {
+        Ok(audio) => Some(audio),
+        Err(e) => {
+            eprintln!("could not make the test signal: {e}");
+            None
+        }
+    }
 }
 
 fn bench_dynamics(c: &mut Criterion) {
     let len = SR as usize * SECONDS;
-    let base = make_audio(len);
+    let Some(base) = make_audio(len) else {
+        return;
+    };
 
     let mut g = c.benchmark_group("dynamic_range_in_place_f32");
     g.throughput(Throughput::Elements(len as u64));
@@ -49,8 +57,8 @@ fn bench_dynamics(c: &mut Criterion) {
         b.iter_batched(
             || base.clone(),
             |mut audio| {
-                audio.apply_compressor_in_place(&comp).unwrap();
-                std::hint::black_box(audio)
+                let status = audio.apply_compressor_in_place(&comp);
+                std::hint::black_box((audio, status))
             },
             BatchSize::SmallInput,
         )
@@ -61,8 +69,8 @@ fn bench_dynamics(c: &mut Criterion) {
         b.iter_batched(
             || base.clone(),
             |mut audio| {
-                audio.apply_limiter_in_place(&lim).unwrap();
-                std::hint::black_box(audio)
+                let status = audio.apply_limiter_in_place(&lim);
+                std::hint::black_box((audio, status))
             },
             BatchSize::SmallInput,
         )
@@ -73,8 +81,8 @@ fn bench_dynamics(c: &mut Criterion) {
         b.iter_batched(
             || base.clone(),
             |mut audio| {
-                audio.apply_gate_in_place(&gate).unwrap();
-                std::hint::black_box(audio)
+                let status = audio.apply_gate_in_place(&gate);
+                std::hint::black_box((audio, status))
             },
             BatchSize::SmallInput,
         )

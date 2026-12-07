@@ -1,6 +1,14 @@
 //! The alternate `Display` form of multi-channel audio iterates over the
 //! channels and does not panic for buffers with more samples than channels.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use audio_samples::{AudioSamples, sample_rate};
 use ndarray::array;
 
@@ -67,7 +75,7 @@ fn mono<T: audio_samples::StandardSample + 'static>(samples: Vec<T>) -> AudioSam
 fn integer_arithmetic_saturates() {
     let a = mono(vec![30000i16, -30000, 100]);
     assert_eq!(
-        (a.clone() + a.clone()).as_slice().unwrap(),
+        (a.clone() + a.clone()).unwrap().as_slice().unwrap(),
         &[32767, -32768, 200]
     );
     assert_eq!(
@@ -79,23 +87,23 @@ fn integer_arithmetic_saturates() {
         &[20000, -32768, -9900]
     );
     assert_eq!(
-        (a.clone() * a.clone()).as_slice().unwrap(),
+        (a.clone() * a.clone()).unwrap().as_slice().unwrap(),
         &[32767, 32767, 10000]
     );
 
     let wide = mono(vec![i32::MAX, i32::MIN]);
     assert_eq!(
-        (wide.clone() + wide.clone()).as_slice().unwrap(),
+        (wide.clone() + wide.clone()).unwrap().as_slice().unwrap(),
         &[i32::MAX, i32::MIN]
     );
     assert_eq!((-wide).as_slice().unwrap(), &[-i32::MAX, i32::MAX]);
 
     let top = audio_samples::I24::saturating_from_i32(8_388_607);
-    let sum = mono(vec![top]) + mono(vec![top]);
+    let sum = (mono(vec![top]) + mono(vec![top])).unwrap();
     assert_eq!(sum.as_slice().unwrap()[0].to_i32(), 8_388_607);
 
     let mut in_place = mono(vec![30000i16]);
-    in_place += mono(vec![30000i16]);
+    in_place.add_in_place(&mono(vec![30000i16])).unwrap();
     assert_eq!(in_place.as_slice().unwrap(), &[32767]);
 }
 
@@ -103,7 +111,7 @@ fn integer_arithmetic_saturates() {
 fn integer_division_by_zero_gives_the_limit() {
     let a = mono(vec![100i16, -100, 0, 9]);
     let b = mono(vec![0i16, 0, 0, 2]);
-    assert_eq!((a / b).as_slice().unwrap(), &[32767, -32768, 0, 4]);
+    assert_eq!((a / b).unwrap().as_slice().unwrap(), &[32767, -32768, 0, 4]);
 }
 
 /// `u8` samples are offset binary: 128 is silence.
@@ -112,19 +120,34 @@ fn u8_arithmetic_respects_the_offset() {
     let a = mono(vec![128u8, 138, 255, 0]);
     let silence = mono(vec![128u8; 4]);
     assert_eq!(
-        (a.clone() + silence).as_slice().unwrap(),
+        (a.clone() + silence).unwrap().as_slice().unwrap(),
         a.as_slice().unwrap()
     );
-    assert_eq!((a.clone() - a.clone()).as_slice().unwrap(), &[128; 4]);
-    assert_eq!((a.clone() + a).as_slice().unwrap(), &[128, 148, 255, 0]);
+    assert_eq!(
+        (a.clone() - a.clone()).unwrap().as_slice().unwrap(),
+        &[128; 4]
+    );
+    assert_eq!(
+        (a.clone() + a).unwrap().as_slice().unwrap(),
+        &[128, 148, 255, 0]
+    );
 }
 
 #[test]
 fn float_arithmetic_is_plain() {
     let a = mono(vec![0.5f32, -0.25]);
-    assert_eq!((a.clone() + a.clone()).as_slice().unwrap(), &[1.0, -0.5]);
-    assert_eq!((a.clone() * a.clone()).as_slice().unwrap(), &[0.25, 0.0625]);
-    assert_eq!((a.clone() / a.clone()).as_slice().unwrap(), &[1.0, 1.0]);
+    assert_eq!(
+        (a.clone() + a.clone()).unwrap().as_slice().unwrap(),
+        &[1.0, -0.5]
+    );
+    assert_eq!(
+        (a.clone() * a.clone()).unwrap().as_slice().unwrap(),
+        &[0.25, 0.0625]
+    );
+    assert_eq!(
+        (a.clone() / a.clone()).unwrap().as_slice().unwrap(),
+        &[1.0, 1.0]
+    );
     assert_eq!((-a).as_slice().unwrap(), &[-0.5, 0.25]);
 }
 
@@ -354,4 +377,122 @@ mod resize_frames {
         strided.resize_frames(nz(3), 0.5).unwrap();
         assert_eq!(strided.as_slice().unwrap(), &[1.0, 2.0, 0.5, 3.0, 4.0, 0.5]);
     }
+}
+
+fn stereo(rows: [[f32; 3]; 2], rate: u32) -> AudioSamples<'static, f32> {
+    AudioSamples::new_multi_channel(
+        ndarray::array![rows[0], rows[1]],
+        std::num::NonZeroU32::new(rate).unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn audio_operators_return_errors_on_mismatch() {
+    use audio_samples::{AudioSampleError, LayoutError, ParameterError};
+    let a = stereo([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], 8000);
+
+    let other_rate = stereo([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], 16000);
+    let err = (a.clone() + other_rate.clone()).unwrap_err();
+    assert!(matches!(
+        err,
+        AudioSampleError::Parameter(ParameterError::InvalidValue { .. })
+    ));
+    assert!(err.to_string().contains("16000") && err.to_string().contains("8000"));
+
+    let mono_one = mono(vec![1.0f32, 2.0, 3.0]);
+    let err = (a.clone() - mono_one.clone()).unwrap_err();
+    assert!(matches!(
+        err,
+        AudioSampleError::Layout(LayoutError::ChannelCountUnsupported { .. })
+    ));
+
+    let longer = AudioSamples::new_multi_channel(
+        ndarray::array![[1.0f32, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]],
+        sample_rate!(8000),
+    )
+    .unwrap();
+    let err = (a.clone() * longer.clone()).unwrap_err();
+    assert!(matches!(
+        err,
+        AudioSampleError::Parameter(ParameterError::InvalidValue { .. })
+    ));
+    assert!(err.to_string().contains('4') && err.to_string().contains('3'));
+
+    let mut in_place = a.clone();
+    assert!(in_place.div_in_place(&longer).is_err());
+    assert!(in_place.add_in_place(&other_rate).is_err());
+    assert_eq!(
+        in_place, a,
+        "a failed in-place operation leaves the audio unchanged"
+    );
+}
+
+#[test]
+fn unchecked_and_in_place_operators_match_the_checked_ones() {
+    let a = stereo([[1.0, -2.0, 3.5], [4.0, 0.5, -6.0]], 8000);
+    let b = stereo([[0.5, 2.0, -1.0], [2.0, 0.25, 3.0]], 8000);
+    // Borrowed left-hand sides take the copying path, owned ones the in-place path.
+    let data: &'static ndarray::Array2<f32> = Box::leak(Box::new(ndarray::array![
+        [1.0f32, -2.0, 3.5],
+        [4.0, 0.5, -6.0]
+    ]));
+    let borrowed = AudioSamples::new_multi_channel_from_slice(
+        non_empty_slice::NonEmptySlice::new(data.as_slice().unwrap()).unwrap(),
+        audio_samples::channels!(2),
+        sample_rate!(8000),
+    )
+    .unwrap();
+    for (checked, unchecked, in_place) in [
+        (
+            (a.clone() + b.clone()).unwrap(),
+            // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+            unsafe { a.clone().add_unchecked(&b) },
+            {
+                let mut x = a.clone();
+                x.add_in_place(&b).unwrap();
+                x
+            },
+        ),
+        (
+            (a.clone() - b.clone()).unwrap(),
+            // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+            unsafe { borrowed.clone().sub_unchecked(&b) },
+            {
+                let mut x = a.clone();
+                // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+                unsafe { x.sub_in_place_unchecked(&b) };
+                x
+            },
+        ),
+        (
+            (a.clone() * b.clone()).unwrap(),
+            // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+            unsafe { a.clone().mul_unchecked(&b) },
+            {
+                let mut x = borrowed.clone();
+                x.mul_in_place(&b).unwrap();
+                x.into_owned()
+            },
+        ),
+        (
+            (a.clone() / b.clone()).unwrap(),
+            // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+            unsafe { borrowed.clone().div_unchecked(&b) },
+            {
+                let mut x = a.clone();
+                // SAFETY: `a`, `b` and `borrowed` have the same rate, channels and length.
+                unsafe { x.div_in_place_unchecked(&b) };
+                x
+            },
+        ),
+    ] {
+        assert_eq!(checked, unchecked);
+        assert_eq!(checked, in_place);
+    }
+    let sum = (a + b).unwrap();
+    assert_eq!(
+        sum.as_multi_channel().unwrap().view(),
+        ndarray::array![[1.5f32, 0.0, 2.5], [6.0, 0.75, -3.0]]
+    );
 }

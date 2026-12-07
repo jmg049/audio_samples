@@ -100,9 +100,9 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Key estimation needs tonal context, not a single tone: use a D major
     // chord (D4, F#4, A4).
-    let chord = sine_wave::<f64>(293.66, Duration::from_secs(2), sr, 0.3)?
-        + sine_wave::<f64>(369.99, Duration::from_secs(2), sr, 0.3)?
-        + sine_wave::<f64>(440.0, Duration::from_secs(2), sr, 0.3)?;
+    let chord = ((sine_wave::<f64>(293.66, Duration::from_secs(2), sr, 0.3)?
+        + sine_wave::<f64>(369.99, Duration::from_secs(2), sr, 0.3)?)?
+        + sine_wave::<f64>(440.0, Duration::from_secs(2), sr, 0.3)?)?;
     let stft_params = StftParams::builder()
         .n_fft(audio_samples::nzu!(4096))
         .hop_size(audio_samples::nzu!(1024))

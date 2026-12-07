@@ -46,31 +46,29 @@ pub fn audio<'a, F: AudioFloat>(_case: &str, _x: &'a AudioCtx<F>) -> Option<Thun
 pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Thunk<'a>> {
     match case {
         "pythagorean_intervals" => thunk(|| n::pythagorean_intervals(53, true)),
-        "plimit_intervals" => thunk(|| n::plimit_intervals(&[3, 5], 24, true).unwrap()),
-        "interval_frequencies" => thunk(|| {
-            n::interval_frequencies(84, 32.7, &n::TuningSystem::Ji5, 12, 0.0, true).unwrap()
-        }),
-        "fifths_to_note" => thunk(|| n::fifths_to_note("C", 7, true).unwrap()),
+        "plimit_intervals" => thunk(|| n::plimit_intervals(&[3, 5], 24, true)),
+        "interval_frequencies" => {
+            thunk(|| n::interval_frequencies(84, 32.7, &n::TuningSystem::Ji5, 12, 0.0, true))
+        }
+        "fifths_to_note" => thunk(|| n::fifths_to_note("C", 7, true)),
         "interval_to_fjs" => thunk(|| {
             RATIOS
                 .iter()
-                .map(|&r| n::interval_to_fjs(r, "C", FJS_TOLERANCE, true).unwrap())
+                .map(|&r| n::interval_to_fjs(r, "C", FJS_TOLERANCE, true))
                 .collect::<Vec<_>>()
         }),
-        "interval_to_fjs_tiny" => {
-            thunk(|| n::interval_to_fjs(1.5, "C", FJS_TOLERANCE, true).unwrap())
-        }
+        "interval_to_fjs_tiny" => thunk(|| n::interval_to_fjs(1.5, "C", FJS_TOLERANCE, true)),
         "hz_to_fjs" => thunk(|| {
             RATIOS
                 .iter()
-                .map(|&r| n::hz_to_fjs(220.0 * r, 220.0, Some("A"), false).unwrap())
+                .map(|&r| n::hz_to_fjs(220.0 * r, 220.0, Some("A"), false))
                 .collect::<Vec<_>>()
         }),
         "list_mela" => thunk(n::list_mela),
         "list_thaat" => thunk(n::list_thaat),
-        "thaat_to_degrees" => thunk(|| n::thaat_to_degrees("kafi").unwrap()),
-        "mela_to_degrees" => thunk(|| n::mela_to_degrees(29).unwrap()),
-        "mela_to_svara" => thunk(|| n::mela_to_svara(29, true, true).unwrap()),
+        "thaat_to_degrees" => thunk(|| n::thaat_to_degrees("kafi")),
+        "mela_to_degrees" => thunk(|| n::mela_to_degrees(29)),
+        "mela_to_svara" => thunk(|| n::mela_to_svara(29, true, true)),
         "midi_to_svara_h" => {
             let m = midi();
             thunk(move || {
@@ -84,7 +82,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             let m = midi();
             thunk(move || {
                 m.iter()
-                    .map(|&v| n::midi_to_svara_c(v, 60.0, 29, true, true, true).unwrap())
+                    .map(|&v| n::midi_to_svara_c(v, 60.0, 29, true, true, true))
                     .collect::<Vec<_>>()
             })
         }
@@ -100,7 +98,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             let f = hz();
             thunk(move || {
                 f.iter()
-                    .map(|&v| n::hz_to_svara_c(v, 261.63, 29, true, true, true).unwrap())
+                    .map(|&v| n::hz_to_svara_c(v, 261.63, 29, true, true, true))
                     .collect::<Vec<_>>()
             })
         }
@@ -108,7 +106,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             let t = notes();
             thunk(move || {
                 t.iter()
-                    .map(|v| n::note_to_svara_h(v, "C4", true, true, true).unwrap())
+                    .map(|v| n::note_to_svara_h(v, "C4", true, true, true))
                     .collect::<Vec<_>>()
             })
         }
@@ -116,7 +114,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             let t = notes();
             thunk(move || {
                 t.iter()
-                    .map(|v| n::note_to_svara_c(v, "C4", 29, true, true, true).unwrap())
+                    .map(|v| n::note_to_svara_c(v, "C4", 29, true, true, true))
                     .collect::<Vec<_>>()
             })
         }

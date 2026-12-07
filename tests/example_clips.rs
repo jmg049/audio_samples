@@ -1,6 +1,14 @@
 //! The example clips contain what their documentation says, as recovered by the crate's own
 //! analysis, and render to the same integer PCM on every platform.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::num::NonZeroUsize;
 use std::time::Duration;
 

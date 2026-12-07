@@ -221,7 +221,7 @@ fn fold(f: f64, fs: f64) -> f64 {
 // (both are a handful of exact operations on multiples of 250).
 for i in 0..=200 {
     let f = 250.0 * f64::from(i);
-    let lib = topics::aliasing(f, 16_000.0).quantity("Alias frequency").unwrap().value;
+    let lib = topics::aliasing(f, 16_000.0).quantity("Alias frequency").ok_or("missing quantity")?.value;
     assert_eq!(fold(f, 16_000.0), lib);
     assert!(lib <= 8_000.0);
 }
@@ -235,6 +235,7 @@ for n in 0..1000 {
     let b = -(2.0 * PI * 5_000.0 * t).sin();
     assert!((a - b).abs() < 1e-9);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The sampling theorem says a band-limited signal can be recovered *between* its
@@ -270,16 +271,17 @@ a tone is above the Nyquist frequency.
 use audio_samples::educational::{WarningLevel, topics};
 
 let s = topics::sampling(16_000.0);
-assert_eq!(s.quantity("Nyquist frequency").unwrap().value, 8_000.0);
-assert_eq!(s.quantity("Sampling period").unwrap().value, 0.0625); // ms
+assert_eq!(s.quantity("Nyquist frequency").ok_or("missing quantity")?.value, 8_000.0);
+assert_eq!(s.quantity("Sampling period").ok_or("missing quantity")?.value, 0.0625); // ms
 // 8 kHz is below the 20 kHz limit of hearing: an informational note.
 assert!(s.has_warning(WarningLevel::Info));
 
 let a = topics::aliasing(25_000.0, 16_000.0);
-assert_eq!(a.quantity("Alias frequency").unwrap().value, 7_000.0);
+assert_eq!(a.quantity("Alias frequency").ok_or("missing quantity")?.value, 7_000.0);
 assert!(a.has_warning(WarningLevel::Caution));
 assert!(a.has_warning_containing("will alias to 7000 Hz"));
 println!("{a}"); // formulas, symbols, the table of look-alike tones, the warning
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

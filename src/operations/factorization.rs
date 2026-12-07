@@ -11,9 +11,10 @@
 //! let s = Array2::from_shape_fn((16, 8), |(f, t)| {
 //!     if f < 8 { (t % 2) as f64 + 0.1 } else { ((t + 1) % 2) as f64 + 0.1 }
 //! });
-//! let d = decompose(s.view(), &NmfConfig::new(2), false).unwrap();
+//! let d = decompose(s.view(), &NmfConfig::new(2), false)?;
 //! assert_eq!(d.components.dim(), (16, 2));
 //! assert_eq!(d.activations.dim(), (2, 8));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! [`nmf`] approximates a non-negative matrix `X` by `W H` with both factors
@@ -44,7 +45,7 @@ use ndarray::{Array1, Array2, ArrayView2, Axis, Zip};
 
 use crate::operations::linalg::{SmallRng, truncated_svd};
 use crate::utils::array_ops::{AxisSortKey, axis_sort};
-use crate::{AudioFloat, AudioSampleResult, ParameterError};
+use crate::{AudioFloat, AudioSampleResult, LayoutError, ParameterError};
 use ndarray::linalg::general_mat_mul;
 
 fn invalid<T>(parameter: &str, reason: impl Into<String>) -> AudioSampleResult<T> {
@@ -371,13 +372,13 @@ fn coordinate_sweep<F: AudioFloat>(
     xht: &Array2<F>,
     order: &[usize],
     buffers: &mut SweepBuffers<F>,
-) -> F {
+) -> AudioSampleResult<F> {
     let (rows, k) = w.dim();
     let hht = hht.as_standard_layout();
     let (Some(by_row), Some(products), Some(targets)) =
         (w.as_slice_mut(), hht.as_slice(), xht.as_slice())
     else {
-        unreachable!("the coordinates and their products are in standard layout");
+        return Err(LayoutError::non_contiguous("nmf coordinate descent").into());
     };
     let columns = &mut buffers.columns[..rows * k];
     let gradient = &mut buffers.gradient[..rows];
@@ -400,7 +401,7 @@ fn coordinate_sweep<F: AudioFloat>(
             row[c] = *value;
         }
     }
-    violation
+    Ok(violation)
 }
 
 /// [`sweep_columns`] compiled for AVX2. No operation is fused, so the values do not depend
@@ -505,7 +506,7 @@ fn update_coordinates<F: AudioFloat>(
     l2: f64,
     order: &[usize],
     buffers: &mut SweepBuffers<F>,
-) -> F {
+) -> AudioSampleResult<F> {
     let mut oot = other.dot(&other.t());
     if l2 != 0.0 {
         let l2 = of::<F>(l2);
@@ -535,7 +536,7 @@ fn run_coordinate_descent<F: AudioFloat>(
     h: &mut Array2<F>,
     cfg: &NmfConfig,
     update_h: bool,
-) -> usize {
+) -> AudioSampleResult<usize> {
     let reg = Regularisation::new(cfg, x.nrows(), x.ncols());
     let k = cfg.n_components;
     let mut rng = SmallRng::new(cfg.seed.wrapping_add(2));
@@ -565,7 +566,7 @@ fn run_coordinate_descent<F: AudioFloat>(
             reg.l2_w,
             &order_w,
             &mut buffers,
-        );
+        )?;
         if update_h {
             let order_h = if cfg.shuffle {
                 shuffled(k, &mut rng)
@@ -581,7 +582,7 @@ fn run_coordinate_descent<F: AudioFloat>(
                 reg.l2_h,
                 &order_h,
                 &mut buffers,
-            );
+            )?;
         }
         match first {
             None => {
@@ -598,7 +599,7 @@ fn run_coordinate_descent<F: AudioFloat>(
         }
     }
     *h = ht.t().as_standard_layout().into_owned();
-    iter
+    Ok(iter)
 }
 
 /// The β-divergence between `x` and `wh`.
@@ -757,8 +758,9 @@ fn run_multiplicative<F: AudioFloat>(
 /// use ndarray::array;
 ///
 /// let x = array![[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]];
-/// let r = nmf(x.view(), &NmfConfig::new(2)).unwrap();
+/// let r = nmf(x.view(), &NmfConfig::new(2))?;
 /// assert!(r.reconstruction_err < 1e-3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nmf<F: AudioFloat>(
     x: ArrayView2<'_, F>,
@@ -820,7 +822,7 @@ pub fn nmf_from<F: AudioFloat>(
         return invalid("w", "the starting factors must be finite and non-negative");
     }
     let n_iter = match config.solver {
-        NmfSolver::CoordinateDescent => run_coordinate_descent(x, &mut w, &mut h, config, true),
+        NmfSolver::CoordinateDescent => run_coordinate_descent(x, &mut w, &mut h, config, true)?,
         NmfSolver::Multiplicative => run_multiplicative(x, &mut w, &mut h, config, true),
     };
     let reconstruction_err = (2.0 * beta_divergence(x, &w.dot(&h), config.beta)).sqrt();
@@ -852,8 +854,9 @@ pub fn nmf_from<F: AudioFloat>(
 ///
 /// let x = array![[2.0_f64, 0.0], [0.0, 3.0]];
 /// let h = array![[1.0, 0.0], [0.0, 1.0]];
-/// let w = nmf_transform(x.view(), h.view(), &NmfConfig::new(2)).unwrap();
+/// let w = nmf_transform(x.view(), h.view(), &NmfConfig::new(2))?;
 /// assert!((w[[0, 0]] - 2.0).abs() < 1e-6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nmf_transform<F: AudioFloat>(
     x: ArrayView2<'_, F>,
@@ -876,7 +879,7 @@ pub fn nmf_transform<F: AudioFloat>(
     let mut fixed = h.to_owned();
     match cfg.solver {
         NmfSolver::CoordinateDescent => {
-            run_coordinate_descent(x, &mut w, &mut fixed, &cfg, false);
+            run_coordinate_descent(x, &mut w, &mut fixed, &cfg, false)?;
         }
         NmfSolver::Multiplicative => {
             run_multiplicative(x, &mut w, &mut fixed, &cfg, false);

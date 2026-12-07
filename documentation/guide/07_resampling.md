@@ -169,29 +169,30 @@ use non_empty_slice::NonEmptyVec;
 
 let mut x = vec![0.0f64; 12_000];
 x[3_000] = 1.0;
-let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone()).unwrap(), sample_rate!(48000));
+let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x.clone())?, sample_rate!(48000));
 for q in [ResamplingQuality::Fast, ResamplingQuality::Medium, ResamplingQuality::High] {
-    let y = resample(&input, sample_rate!(16000), q).unwrap();
-    let y = y.as_slice().unwrap();
-    let peak = (0..y.len()).max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs())).unwrap();
+    let y = resample(&input, sample_rate!(16000), q)?;
+    let y = y.as_slice().ok_or("the samples are not contiguous")?;
+    let peak = (0..y.len()).max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs())).ok_or("no values")?;
     assert_eq!(peak, 1_000);
     // Symmetric filter: the response is symmetric about the peak.
     assert!((y[peak - 1] - y[peak + 1]).abs() < 1e-12);
 
-    let mut stream = StreamingResampler::<f64>::new(sample_rate!(48000), sample_rate!(16000), channels!(1), q).unwrap();
+    let mut stream = StreamingResampler::<f64>::new(sample_rate!(48000), sample_rate!(16000), channels!(1), q)?;
     let mut streamed = Vec::new();
     for chunk in x.chunks(1_000) {
-        let piece = AudioSamples::from_mono_vec(NonEmptyVec::new(chunk.to_vec()).unwrap(), sample_rate!(48000));
-        if let Some(out) = stream.process_chunk(&piece).unwrap() {
-            streamed.extend_from_slice(out.as_slice().unwrap());
+        let piece = AudioSamples::from_mono_vec(NonEmptyVec::new(chunk.to_vec())?, sample_rate!(48000));
+        if let Some(out) = stream.process_chunk(&piece)? {
+            streamed.extend_from_slice(out.as_slice().ok_or("the samples are not contiguous")?);
         }
     }
-    if let Some(out) = stream.finish().unwrap() {
-        streamed.extend_from_slice(out.as_slice().unwrap());
+    if let Some(out) = stream.finish()? {
+        streamed.extend_from_slice(out.as_slice().ok_or("the samples are not contiguous")?);
     }
     assert_eq!(streamed.len(), y.len());
     assert!(streamed.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-12));
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## How it works
@@ -278,10 +279,11 @@ for n in 1_200..2_800 {
     assert!((y[n] - ideal).abs() < 1e-5);
 }
 // And the library's High tier, also centred, gives the same samples to 1e-5.
-let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sample_rate!(48000));
-let lib = resample(&input, sample_rate!(16000), ResamplingQuality::High).unwrap();
-let lib = lib.as_slice().unwrap();
+let input: AudioSamples<f64> = AudioSamples::from_mono_vec(NonEmptyVec::new(x)?, sample_rate!(48000));
+let lib = resample(&input, sample_rate!(16000), ResamplingQuality::High)?;
+let lib = lib.as_slice().ok_or("the samples are not contiguous")?;
 assert!((1_200..2_800).all(|n| (lib[n] - y[n]).abs() < 1e-5));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **Linear interpolation is a poor interpolation filter.** For a 6 kHz tone
@@ -357,13 +359,14 @@ use audio_samples::educational::topics;
 
 let doc = topics::resampling(48_000.0, 16_000.0);
 println!("{doc}");
-assert!((doc.quantity("Ratio").unwrap().value - 1.0 / 3.0).abs() < 1e-12);
-assert_eq!(doc.quantity("Output Nyquist").unwrap().value, 8_000.0);
+assert!((doc.quantity("Ratio").ok_or("missing quantity")?.value - 1.0 / 3.0).abs() < 1e-12);
+assert_eq!(doc.quantity("Output Nyquist").ok_or("missing quantity")?.value, 8_000.0);
 // Medium's pass band ends at 0.90 x 8 kHz.
-assert!((doc.quantity("Sinc pass-band edge").unwrap().value - 7_200.0).abs() < 1e-9);
+assert!((doc.quantity("Sinc pass-band edge").ok_or("missing quantity")?.value - 7_200.0).abs() < 1e-9);
 assert!(doc.has_warning_containing("Downsampling"));
 // Upsampling discards nothing, so there is no such warning.
 assert!(!topics::resampling(16_000.0, 48_000.0).has_warning_containing("Downsampling"));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

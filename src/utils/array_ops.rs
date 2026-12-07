@@ -22,12 +22,13 @@
 //! use audio_samples::utils::array_ops::{localmax, match_events};
 //! use ndarray::{Axis, array};
 //!
-//! let peaks = localmax(&array![1.0, 0.0, 1.0, 2.0, -1.0, 0.0, -2.0, 1.0], Axis(0)).unwrap();
+//! let peaks = localmax(&array![1.0, 0.0, 1.0, 2.0, -1.0, 0.0, -2.0, 1.0], Axis(0))?;
 //! assert_eq!(peaks.to_vec(), vec![false, false, false, true, false, true, false, true]);
 //!
 //! // Each source event goes to the nearest target event.
-//! let matched = match_events(&[1.0, 4.9, 9.0], &[0.0, 5.0, 10.0], true, true).unwrap();
+//! let matched = match_events(&[1.0, 4.9, 9.0], &[0.0, 5.0, 10.0], true, true)?;
 //! assert_eq!(matched, vec![0, 1, 2]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! The spline kinds of [`interp1d`] use not-a-knot B-spline interpolation
@@ -149,8 +150,9 @@ fn lane_extrema<A>(
 /// use audio_samples::utils::array_ops::localmax;
 /// use ndarray::{Axis, array};
 ///
-/// let m = localmax(&array![[1.0, 3.0, 2.0], [2.0, 1.0, 5.0]], Axis(1)).unwrap();
+/// let m = localmax(&array![[1.0, 3.0, 2.0], [2.0, 1.0, 5.0]], Axis(1))?;
 /// assert_eq!(m, array![[false, true, false], [false, false, true]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn localmax<A, S, D>(x: &ArrayBase<S, D>, axis: Axis) -> AudioSampleResult<Array<bool, D>>
 where
@@ -181,8 +183,9 @@ where
 /// use audio_samples::utils::array_ops::localmin;
 /// use ndarray::{Axis, array};
 ///
-/// let m = localmin(&array![3.0, 1.0, 2.0, 0.0], Axis(0)).unwrap();
+/// let m = localmin(&array![3.0, 1.0, 2.0, 0.0], Axis(0))?;
 /// assert_eq!(m, array![false, true, false, true]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn localmin<A, S, D>(x: &ArrayBase<S, D>, axis: Axis) -> AudioSampleResult<Array<bool, D>>
 where
@@ -223,8 +226,9 @@ fn sorted_index(values: &[f64]) -> Vec<usize> {
 /// ```
 /// use audio_samples::utils::array_ops::match_events;
 ///
-/// let m = match_events(&[1.0, 6.0], &[0.0, 5.0, 10.0], false, true).unwrap();
+/// let m = match_events(&[1.0, 6.0], &[0.0, 5.0, 10.0], false, true)?;
 /// assert_eq!(m, vec![1, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn match_events(
     events_from: &[f64],
@@ -338,7 +342,8 @@ pub fn valid_intervals(intervals: ArrayView2<'_, f64>) -> AudioSampleResult<()> 
 ///
 /// let from = array![[0.0, 1.0], [2.5, 3.0]];
 /// let to = array![[0.0, 2.0], [2.0, 4.0]];
-/// assert_eq!(match_intervals(from.view(), to.view(), true).unwrap(), vec![0, 1]);
+/// assert_eq!(match_intervals(from.view(), to.view(), true)?, vec![0, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn match_intervals(
     intervals_from: ArrayView2<'_, f64>,
@@ -460,8 +465,9 @@ where
 /// use num_complex::Complex;
 ///
 /// let mut out = Array1::zeros(1);
-/// abs2_into(array![Complex::new(3.0_f64, 4.0)].view(), out.view_mut()).unwrap();
+/// abs2_into(array![Complex::new(3.0_f64, 4.0)].view(), out.view_mut())?;
 /// assert_eq!(out[0], 25.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn abs2_into<F, D>(
     x: ndarray::ArrayView<'_, Complex<F>, D>,
@@ -553,8 +559,9 @@ pub fn tiny<F: AudioFloat>() -> F {
 /// use ndarray::Array2;
 ///
 /// let x = Array2::<f64>::zeros((2, 3));
-/// let y = expand_to(x.view().into_dyn(), 4, &[1, -1]).unwrap();
+/// let y = expand_to(x.view().into_dyn(), 4, &[1, -1])?;
 /// assert_eq!(y.shape(), &[1, 2, 1, 3]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn expand_to<'a, A>(
     x: ArrayViewD<'a, A>,
@@ -649,8 +656,9 @@ pub fn expand_positions(
 ///
 /// let a = array![1.0, 2.0].into_dyn();
 /// let b = array![3.0, 4.0].into_dyn();
-/// let s = stack(&[a.view(), b.view()], Axis(0)).unwrap();
+/// let s = stack(&[a.view(), b.view()], Axis(0))?;
 /// assert_eq!(s.shape(), &[2, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn stack<A: Clone>(arrays: &[ArrayViewD<'_, A>], axis: Axis) -> AudioSampleResult<ArrayD<A>> {
     let Some(first) = arrays.first() else {
@@ -807,8 +815,9 @@ enum PadSide<A> {
 /// use audio_samples::utils::array_ops::{PadMode, pad_center};
 /// use ndarray::{Axis, array};
 ///
-/// let y = pad_center(&array![1.0, 2.0], 5, Axis(0), PadMode::Constant(0.0)).unwrap();
+/// let y = pad_center(&array![1.0, 2.0], 5, Axis(0), PadMode::Constant(0.0))?;
 /// assert_eq!(y, array![0.0, 1.0, 2.0, 0.0, 0.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn pad_center<A, S, D>(
     data: &ArrayBase<S, D>,
@@ -891,8 +900,9 @@ where
 /// ```
 /// use audio_samples::utils::array_ops::fix_frames;
 ///
-/// let f = fix_frames(&[3, 7, 7, 20], Some(0), Some(10), true).unwrap();
+/// let f = fix_frames(&[3, 7, 7, 20], Some(0), Some(10), true)?;
 /// assert_eq!(f, vec![0, 3, 7, 10]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fix_frames(
     frames: &[i64],
@@ -950,9 +960,10 @@ pub struct IndexSlice {
 /// ```
 /// use audio_samples::utils::array_ops::index_to_slice;
 ///
-/// let s = index_to_slice(&[2, 5], Some(0), Some(8), None, true).unwrap();
+/// let s = index_to_slice(&[2, 5], Some(0), Some(8), None, true)?;
 /// assert_eq!((s[0].start, s[0].stop), (0, 2));
 /// assert_eq!(s.len(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn index_to_slice(
     idx: &[i64],
@@ -1005,9 +1016,10 @@ pub enum AxisSortKey {
 /// use ndarray::{Axis, array};
 ///
 /// let s = array![[0.0, 1.0], [1.0, 0.0]];
-/// let (sorted, idx) = axis_sort(s.view(), Axis(1), AxisSortKey::Argmax).unwrap();
+/// let (sorted, idx) = axis_sort(s.view(), Axis(1), AxisSortKey::Argmax)?;
 /// assert_eq!(idx, vec![1, 0]);
 /// assert_eq!(sorted, array![[1.0, 0.0], [0.0, 1.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn axis_sort<A: PartialOrd + Clone>(
     s: ArrayView2<'_, A>,
@@ -1149,8 +1161,9 @@ fn track_best<'a, A: PartialOrd + Clone + 'a>(
 /// use audio_samples::utils::array_ops::shear;
 /// use ndarray::{Axis, array};
 ///
-/// let y = shear(array![[1, 0], [0, 1]].view(), 1, Axis(1)).unwrap();
+/// let y = shear(array![[1, 0], [0, 1]].view(), 1, Axis(1))?;
 /// assert_eq!(y, array![[1, 1], [0, 0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn shear<A: Clone>(
     x: ArrayView2<'_, A>,
@@ -1262,8 +1275,9 @@ impl Magnitude for Complex<f64> {
 /// use audio_samples::utils::array_ops::sparsify_rows;
 /// use ndarray::array;
 ///
-/// let m = sparsify_rows(array![[0.01, 1.0, 2.0]].view(), 0.1).unwrap();
+/// let m = sparsify_rows(array![[0.01, 1.0, 2.0]].view(), 0.1)?;
 /// assert_eq!(m.indices, vec![1, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn sparsify_rows<A: Magnitude>(
     x: ArrayView2<'_, A>,
@@ -1333,8 +1347,9 @@ pub fn sparsify_rows<A: Magnitude>(
 /// use audio_samples::utils::array_ops::cyclic_gradient;
 /// use ndarray::{Axis, array};
 ///
-/// let g = cyclic_gradient(&array![0.0, 1.0, 2.0, 3.0], Axis(0)).unwrap();
+/// let g = cyclic_gradient(&array![0.0, 1.0, 2.0, 3.0], Axis(0))?;
 /// assert_eq!(g, array![-1.0, 1.0, 1.0, -1.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn cyclic_gradient<F, S, D>(
     data: &ArrayBase<S, D>,
@@ -1378,9 +1393,10 @@ where
 /// use ndarray::Array2;
 ///
 /// let mut x = Array2::from_elem((4, 4), 1.0);
-/// fill_off_diagonal(x.view_mut(), 0.25, 0.0).unwrap();
+/// fill_off_diagonal(x.view_mut(), 0.25, 0.0)?;
 /// assert_eq!(x[[0, 0]], 1.0);
 /// assert_eq!(x[[0, 1]], 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fill_off_diagonal<A: Clone>(
     mut x: ArrayViewMut2<'_, A>,
@@ -1518,8 +1534,9 @@ fn distinct_values<A: UniqueKey>(lane: ArrayView1<'_, A>, buffer: &mut Vec<A>) -
 /// use audio_samples::utils::array_ops::count_unique;
 /// use ndarray::{Axis, array};
 ///
-/// let c = count_unique(&array![[0, 1, 1], [2, 2, 2]], Axis(1)).unwrap();
+/// let c = count_unique(&array![[0, 1, 1], [2, 2, 2]], Axis(1))?;
 /// assert_eq!(c, array![2, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn count_unique<A, S, D>(
     data: &ArrayBase<S, D>,
@@ -1556,8 +1573,9 @@ where
 /// use audio_samples::utils::array_ops::is_unique;
 /// use ndarray::{Axis, array};
 ///
-/// let u = is_unique(&array![[0, 1, 2], [2, 2, 2]], Axis(1)).unwrap();
+/// let u = is_unique(&array![[0, 1, 2], [2, 2, 2]], Axis(1))?;
 /// assert_eq!(u, array![true, false]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn is_unique<A, S, D>(
     data: &ArrayBase<S, D>,
@@ -1817,8 +1835,9 @@ fn build_plan(x: &[f64], xi: &[f64], kind: InterpKind) -> AudioSampleResult<Plan
 ///
 /// let y = array![0.0_f64, 1.0, 8.0, 27.0].into_dyn();
 /// let xi = array![1.5].into_dyn();
-/// let v = interp1d(&[0.0, 1.0, 2.0, 3.0], y.view(), xi.view(), InterpKind::Cubic, 0.0, Axis(0)).unwrap();
+/// let v = interp1d(&[0.0, 1.0, 2.0, 3.0], y.view(), xi.view(), InterpKind::Cubic, 0.0, Axis(0))?;
 /// assert!((v[[0]] - 3.375).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn interp1d<F: AudioFloat>(
     x: &[f64],
@@ -1995,9 +2014,10 @@ pub fn interp1d<F: AudioFloat>(
 /// let a = array![1.0, 2.0].into_dyn();
 /// let b = array![10.0, 30.0, 50.0].into_dyn();
 /// let (ya, yb) = interp_broadcast(a.view(), &[0.0, 1.0], b.view(), &[0.0, 0.5, 1.0],
-///     None, InterpKind::Linear, 0.0, -1).unwrap();
-/// assert_eq!(ya.as_slice().unwrap(), &[1.0, 2.0]);
-/// assert_eq!(yb.as_slice().unwrap(), &[10.0, 50.0]);
+///     None, InterpKind::Linear, 0.0, -1)?;
+/// assert_eq!(ya.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 2.0]);
+/// assert_eq!(yb.as_slice().ok_or("the samples are not contiguous")?, &[10.0, 50.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn interp_broadcast<F: AudioFloat>(
     x1: ArrayViewD<'_, F>,
@@ -2060,8 +2080,9 @@ pub fn interp_broadcast<F: AudioFloat>(
 /// ```
 /// use audio_samples::utils::array_ops::buf_to_float;
 ///
-/// let y: Vec<f32> = buf_to_float(&[0x00, 0x80, 0x00, 0x40], 2).unwrap();
+/// let y: Vec<f32> = buf_to_float(&[0x00, 0x80, 0x00, 0x40], 2)?;
 /// assert_eq!(y, vec![-1.0, 0.5]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn buf_to_float<F: AudioFloat>(buffer: &[u8], n_bytes: usize) -> AudioSampleResult<Vec<F>> {
     check_pcm(buffer, n_bytes)?;
@@ -2101,8 +2122,9 @@ fn check_pcm(buffer: &[u8], n_bytes: usize) -> AudioSampleResult<()> {
 /// use audio_samples::utils::array_ops::buf_to_float_into;
 ///
 /// let mut y = [0.0_f32; 1];
-/// buf_to_float_into(&[0x00, 0x40], 2, &mut y).unwrap();
+/// buf_to_float_into(&[0x00, 0x40], 2, &mut y)?;
 /// assert_eq!(y[0], 0.5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn buf_to_float_into<F: AudioFloat>(
     buffer: &[u8],
@@ -2235,8 +2257,9 @@ fn all_finite<F: AudioFloat>(values: &[F]) -> bool {
 /// use audio_samples::utils::array_ops::zero_crossings;
 /// use ndarray::{Axis, array};
 ///
-/// let z = zero_crossings(&array![1.0, -1.0, 2.0], 0.0, true, true, Axis(0)).unwrap();
+/// let z = zero_crossings(&array![1.0, -1.0, 2.0], 0.0, true, true, Axis(0))?;
 /// assert_eq!(z, array![true, true, true]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn zero_crossings<F, S, D>(
     y: &ArrayBase<S, D>,
@@ -2406,7 +2429,8 @@ pub enum IntCast {
 /// ```
 /// use audio_samples::utils::array_ops::{IntCast, valid_int};
 ///
-/// assert_eq!(valid_int(2.7, IntCast::Floor).unwrap(), 2);
+/// assert_eq!(valid_int(2.7, IntCast::Floor)?, 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn valid_int(x: f64, cast: IntCast) -> AudioSampleResult<i64> {
     let r = match cast {
@@ -2505,10 +2529,10 @@ fn normalise_path(path: &Path) -> PathBuf {
 ///     std::fs::write(dir.join(name), b"")?;
 /// }
 ///
-/// let found = find_files(&dir, &FindFilesConfig::new()).unwrap();
+/// let found = find_files(&dir, &FindFilesConfig::new())?;
 /// assert_eq!(found.len(), 2); // any letter case, subdirectories searched
 /// std::fs::remove_dir_all(&dir)?;
-/// # Ok::<(), std::io::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// A leading `~` stands for the home directory, as in `find_files("~/Music", ...)`.
@@ -2549,10 +2573,10 @@ struct FoundFile {
 /// }
 ///
 /// let mut n = 0;
-/// find_files_each(&dir, &FindFilesConfig::new(), |_| n += 1).unwrap();
+/// find_files_each(&dir, &FindFilesConfig::new(), |_| n += 1)?;
 /// assert_eq!(n, 2);
 /// std::fs::remove_dir_all(&dir)?;
-/// # Ok::<(), std::io::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn find_files_each(
     directory: impl AsRef<Path>,

@@ -11,6 +11,13 @@
 //! `uv run --project tests/reference/analysis tests/reference/analysis/generate_analysis_fixtures.py`.
 
 #![allow(dead_code)]
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 mod common;
 

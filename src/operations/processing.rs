@@ -56,12 +56,13 @@
 //! use non_empty_slice::NonEmptySlice;
 //!
 //! // N = 5 samples, M = 2 taps: valid output has N - M + 1 = 4 samples.
-//! let x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0, 4.0, 5.0], sample_rate!(8000)).unwrap();
+//! let x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0, 4.0, 5.0], sample_rate!(8000))?;
 //! let h = [1.0f64, 0.5];
-//! let y = x.apply_filter(NonEmptySlice::new(&h).unwrap()).unwrap();
+//! let y = x.apply_filter(NonEmptySlice::new(&h).ok_or("the input is empty")?)?;
 //! assert_eq!(y.samples_per_channel().get(), 4);
 //! // y[0] = h[0]·x[1] + h[1]·x[0] = 2 + 0.5
 //! assert_eq!(y[0], 2.5);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ### FIR group delay and linear phase
@@ -282,7 +283,7 @@ where
     Err(AudioSampleError::Layout(LayoutError::dimension_mismatch(
         format!("window length ({window_len})"),
         format!("audio length ({num_samples})"),
-        "apply_window",
+        "apply_window_f64",
     )))
 }
 
@@ -429,10 +430,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -3.0, 2.0, -1.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap()
-    ///     .normalize(NormalizationConfig::peak(1.0))
-    ///     .unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?
+    ///     .normalize(NormalizationConfig::peak(1.0))?;
     /// assert!(audio.peak() <= 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn normalize_in_place(
@@ -604,10 +605,11 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 0.5];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// audio.scale_in_place(2.0);
     /// assert_eq!(audio[0], 2.0);
     /// assert_eq!(audio[1], -2.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn scale_in_place(&mut self, factor: f64) {
@@ -638,10 +640,11 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![2.0f32, 3.0, 4.0, 5.0]; // Has DC offset
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.remove_dc_offset_in_place().unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.remove_dc_offset_in_place()?;
     /// let mean: f64 = audio.mean();
     /// assert!(mean.abs() < 1e-6); // Mean is now ~0
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn remove_dc_offset_in_place(&mut self) -> AudioSampleResult<()> {
@@ -670,11 +673,12 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![2.0f32, -3.0, 1.5, -0.5];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.clip_in_place(-1.0f32, 1.0f32).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.clip_in_place(-1.0f32, 1.0f32)?;
     /// assert_eq!(audio[0], 1.0);
     /// assert_eq!(audio[1], -1.0);
     /// assert_eq!(audio[3], -0.5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn clip_in_place(
@@ -695,41 +699,6 @@ where
         match self.data_mut() {
             AudioData::Mono(arr) => arr.mapv_inplace(|x| x.clamp_to(min_val, max_val)),
             AudioData::Multi(arr) => arr.mapv_inplace(|x| x.clamp_to(min_val, max_val)),
-        }
-        Ok(())
-    }
-
-    /// Multiplies each sample by the corresponding window coefficient, with
-    /// the window given in the sample type.
-    ///
-    /// Deprecated: an integer sample type cannot hold window coefficients
-    /// between 0 and 1. Use
-    /// [`apply_window_f64_in_place`](AudioProcessing::apply_window_f64_in_place).
-    /// The product is computed in the sample type, so for integer types it can
-    /// overflow.
-    ///
-    /// # Errors
-    /// - [`crate::AudioSampleError::Layout`] if the window length does not
-    ///   match the audio length.
-    #[inline]
-    fn apply_window_in_place(
-        &mut self,
-        window: &NonEmptySlice<Self::Sample>,
-    ) -> AudioSampleResult<()> {
-        check_window_len(self, window.len().get())?;
-        match self.data_mut() {
-            AudioData::Mono(arr) => {
-                for (sample, &win_coeff) in arr.iter_mut().zip(window.iter()) {
-                    *sample *= win_coeff;
-                }
-            }
-            AudioData::Multi(arr) => {
-                for mut channel in arr.axis_iter_mut(Axis(0)) {
-                    for (sample, &win_coeff) in channel.iter_mut().zip(window.iter()) {
-                        *sample *= win_coeff;
-                    }
-                }
-            }
         }
         Ok(())
     }
@@ -836,10 +805,11 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![0.5f32, -0.5];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.mu_compress_in_place(255.0).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.mu_compress_in_place(255.0)?;
     /// assert!(audio[0] > 0.0); // Positive input stays positive
     /// assert!(audio[1] < 0.0); // Negative input stays negative
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn mu_compress_in_place(&mut self, mu: Self::Sample) -> AudioSampleResult<()> {
@@ -910,11 +880,12 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![0.0f32, 0.5, -0.5];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.mu_expand_in_place(255.0).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.mu_expand_in_place(255.0)?;
     /// assert_eq!(audio[0], 0.0); // Zero maps to zero
     /// assert!(audio[1] > 0.0);   // Sign is preserved
     /// assert!(audio[2] < 0.0);   // Sign is preserved
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn mu_expand_in_place(&mut self, mu: Self::Sample) -> AudioSampleResult<()> {
@@ -975,10 +946,11 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.low_pass_filter_in_place(1000.0).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.low_pass_filter_in_place(1000.0)?;
     /// // A Nyquist-rate tone is strongly attenuated
     /// assert!(audio[7].abs() < 0.2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn low_pass_filter_in_place(&mut self, cutoff_hz: f64) -> AudioSampleResult<()> {
@@ -1012,9 +984,10 @@ where
     ///
     /// // A DC (constant) signal decays to zero through a high-pass filter.
     /// let data = Array1::from_elem(4410, 1.0f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.high_pass_filter_in_place(100.0).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.high_pass_filter_in_place(100.0)?;
     /// assert!(audio[4409].abs() < 1e-3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn high_pass_filter_in_place(&mut self, cutoff_hz: f64) -> AudioSampleResult<()> {
@@ -1046,9 +1019,10 @@ where
     /// use ndarray::array;
     ///
     /// let data = array![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// audio.band_pass_filter_in_place(100.0, 5000.0).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// audio.band_pass_filter_in_place(100.0, 5000.0)?;
     /// assert!(audio[0].is_finite());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn band_pass_filter_in_place(
@@ -1511,8 +1485,9 @@ fn mu_law_compress_f64_fast(x: f64, mu: f64, inv_den: f64) -> f64 {
 /// ```
 /// use audio_samples::mu_law_encode;
 ///
-/// let codes = mu_law_encode(&[-1.0, -0.5, 0.0, 0.5, 1.0], 255.0).unwrap();
+/// let codes = mu_law_encode(&[-1.0, -0.5, 0.0, 0.5, 1.0], 255.0)?;
 /// assert_eq!(codes, vec![-128, -112, 0, 112, 127]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1605,14 +1580,15 @@ pub fn mu_law_encode(x: &[f64], mu: f64) -> AudioSampleResult<Vec<i64>> {
 /// ```
 /// use audio_samples::{mu_law_decode, mu_law_encode};
 ///
-/// let decoded = mu_law_decode(&[-128, 0, 127], 255.0).unwrap();
+/// let decoded = mu_law_decode(&[-128, 0, 127], 255.0)?;
 /// assert_eq!(decoded[0], -1.0);
 /// assert_eq!(decoded[1], 0.0);
 /// assert!((decoded[2] - 0.957_437).abs() < 1e-6);
 ///
 /// let x = [0.25, -0.75];
-/// let back = mu_law_decode(&mu_law_encode(&x, 255.0).unwrap(), 255.0).unwrap();
+/// let back = mu_law_decode(&mu_law_encode(&x, 255.0)?, 255.0)?;
 /// assert!((back[0] - x[0]).abs() < 0.05 && (back[1] - x[1]).abs() < 0.05);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1678,11 +1654,11 @@ where
     ///         }
     ///     }
     /// };
-    /// let mut audio = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(array![0.1f32, 0.2, 0.3], sample_rate!(44100))?;
     /// audio.apply_with_error_in_place(double_below(0.5))?;
-    /// assert_eq!(audio.as_slice().unwrap(), &[0.2, 0.4, 0.6]);
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[0.2, 0.4, 0.6]);
     /// assert!(audio.apply_with_error_in_place(double_below(0.5)).is_err());
-    /// # Ok::<(), AudioSampleError>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -1721,14 +1697,14 @@ where
     /// use ndarray::array;
     ///
     /// // Replace each sample with the running sum, and return the total.
-    /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(array![1.0f32, 2.0, 3.0], sample_rate!(44100))?;
     /// let total = audio.try_fold(0.0f32, |acc, sample| {
     ///     *acc += sample;
     ///     Ok(*acc)
     /// })?;
     /// assert_eq!(total, 6.0);
-    /// assert_eq!(audio.as_slice().unwrap(), &[1.0, 3.0, 6.0]);
-    /// # Ok::<(), AudioSampleError>(())
+    /// assert_eq!(audio.as_slice().ok_or("the samples are not contiguous")?, &[1.0, 3.0, 6.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -1866,26 +1842,6 @@ mod tests {
         let audio = audio.clip(-2.0, 2.0).unwrap();
 
         let expected = array![-2.0f32, -1.0, 0.0, 1.0, 2.0];
-        match audio.data() {
-            AudioData::Mono(arr) => {
-                for (actual, expected) in arr.iter().zip(expected.iter()) {
-                    assert_approx_eq!(*actual as f64, *expected as f64, 1e-6);
-                }
-            }
-            _ => panic!("Expected mono data"),
-        }
-    }
-
-    #[test]
-    #[allow(deprecated)] // checks the float behaviour of the deprecated sample-typed window
-    fn test_apply_window() {
-        let data = array![1.0f32, 1.0, 1.0, 1.0];
-        let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-        let window = [0.5f32, 1.0, 1.0, 0.5];
-        let window_slice = NonEmptySlice::new(&window).unwrap();
-        let audio = audio.apply_window(window_slice).unwrap();
-
-        let expected = array![0.5f32, 1.0, 1.0, 0.5];
         match audio.data() {
             AudioData::Mono(arr) => {
                 for (actual, expected) in arr.iter().zip(expected.iter()) {

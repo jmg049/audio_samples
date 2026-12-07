@@ -19,7 +19,7 @@ use audio_samples::utils::audio_math::{
 use audio_samples::{AudioFloat, nzu};
 
 use crate::ctx::VEC_N;
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 const SR: f64 = 22050.0;
 const HOP: NonZeroUsize = nzu!(512);
@@ -84,7 +84,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             // allocation per name, as librosa's array of fixed-width strings.
             thunk(move || {
                 hz.iter()
-                    .map(|&f| frequency_to_note_static(f).unwrap())
+                    .map(|&f| frequency_to_note_static(f))
                     .collect::<Vec<_>>()
             })
         }
@@ -93,26 +93,25 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             // Note names as &'static str (midi_to_note_static).
             thunk(move || {
                 m.iter()
-                    .map(|&v| midi_to_note_static(v).unwrap())
+                    .map(|&v| midi_to_note_static(v))
                     .collect::<Vec<_>>()
             })
         }
         "note_to_hz" | "note_to_midi" => {
-            let notes: Vec<String> = midis().iter().map(|&v| midi_to_note(v).unwrap()).collect();
+            let notes: Vec<String> = midis()
+                .iter()
+                .map(|&v| midi_to_note(v))
+                .collect::<Result<_, _>>()
+                .or_report()?;
             if case == "note_to_hz" {
                 thunk(move || {
                     notes
                         .iter()
-                        .map(|n| note_to_frequency(n).unwrap())
+                        .map(|n| note_to_frequency(n))
                         .collect::<Vec<_>>()
                 })
             } else {
-                thunk(move || {
-                    notes
-                        .iter()
-                        .map(|n| note_to_midi(n).unwrap())
-                        .collect::<Vec<_>>()
-                })
+                thunk(move || notes.iter().map(|n| note_to_midi(n)).collect::<Vec<_>>())
             }
         }
         "key_to_notes" => {
@@ -121,17 +120,13 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
             // key_to_notes: the loop holds references, not new strings.
             thunk(move || {
                 k.iter()
-                    .map(|k| key_to_notes_static(k, true, false).unwrap())
+                    .map(|k| key_to_notes_static(k, true, false))
                     .collect::<Vec<_>>()
             })
         }
         "key_to_degrees" => {
             let k = keys();
-            thunk(move || {
-                k.iter()
-                    .map(|k| key_to_degrees(k).unwrap())
-                    .collect::<Vec<_>>()
-            })
+            thunk(move || k.iter().map(|k| key_to_degrees(k)).collect::<Vec<_>>())
         }
         _ => None,
     }

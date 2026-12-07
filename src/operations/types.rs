@@ -2178,11 +2178,13 @@ impl IirFilterDesign {
     /// ```
     /// use audio_samples::operations::types::{BesselNorm, FilterResponse, IirFilterDesign};
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // Fourth-order Bessel low-pass at 1 kHz with phase normalisation.
-    /// let design = IirFilterDesign::bessel(FilterResponse::LowPass, NonZeroUsize::new(4).unwrap(), 1000.0)
+    /// let design = IirFilterDesign::bessel(FilterResponse::LowPass, nzu!(4), 1000.0)
     ///     .with_bessel_norm(BesselNorm::Phase);
     /// assert_eq!(design.bessel_norm, BesselNorm::Phase);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -5141,11 +5143,11 @@ impl Default for PeakPickingConfig {
         adaptive_threshold.min_threshold = 0.1;
         Self {
             adaptive_threshold,
-            min_peak_separation: NonZeroUsize::new(3).expect("Must be non-zero"),
+            min_peak_separation: crate::nzu!(3),
             pre_emphasis: false,
             pre_emphasis_coeff: 0.97,
             median_filter: false,
-            median_filter_length: NonZeroUsize::new(3).expect("Must be non-zero"),
+            median_filter_length: crate::nzu!(3),
             normalize_onset_strength: true,
             normalization_method: NormalizationMethod::Peak,
         }

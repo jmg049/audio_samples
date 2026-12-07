@@ -136,8 +136,7 @@ assert_eq!(d.dim(), (1, 1025, 44));
 // librosa.istft(D, length=len(y))
 let n = y.samples_per_channel();
 let y_hat =
-    AudioSamples::<f32>::istft_matrix(&d, &StftConfig::librosa(), sample_rate!(22050), Some(n))
-        ?;
+    AudioSamples::<f32>::istft_matrix(&d, &StftConfig::librosa(), sample_rate!(22050), Some(n))?;
 assert_eq!(y_hat.samples_per_channel(), n);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -229,22 +228,23 @@ for k in 0..8 {
         y[k * sr / 2 + n] = (-(n as f32) / 30.0).exp();
     }
 }
-let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
+let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
 
 // librosa.onset.onset_strength(y=y, sr=sr): (channels, n_frames)
-let env = audio.onset_strength(&OnsetStrengthConfig::librosa()).unwrap();
+let env = audio.onset_strength(&OnsetStrengthConfig::librosa())?;
 assert_eq!(env.nrows(), 1);
 
 // librosa.onset.onset_detect(y=y, sr=sr, units="time")
-let onsets = audio.onset_detect(&OnsetDetectConfig::librosa()).unwrap();
+let onsets = audio.onset_detect(&OnsetDetectConfig::librosa())?;
 let onset_times: Vec<f64> = onsets.times();
 assert!(onset_times.len() >= 7);
 
 // tempo, beats = librosa.beat.beat_track(y=y, sr=sr)
-let track = audio.beat_track(&BeatTrackConfig::librosa()).unwrap();
+let track = audio.beat_track(&BeatTrackConfig::librosa())?;
 assert!((track.tempo - 120.0).abs() < 5.0);
 let beat_times = track.beats.times();
 assert!(!beat_times.is_empty());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Effects and resampling

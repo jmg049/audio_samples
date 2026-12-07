@@ -188,8 +188,9 @@ psychoacoustic data.
 ```rust
 use audio_samples::{MaskerType, PsychoacousticConfig, spreading_attenuation};
 use std::num::NonZeroUsize;
+use audio_samples::nzu;
 
-let w = PsychoacousticConfig::uniform_weights(NonZeroUsize::new(24).unwrap());
+let w = PsychoacousticConfig::uniform_weights(nzu!(24));
 let cfg = PsychoacousticConfig::mpeg1(w.as_non_empty_slice());
 let above = spreading_attenuation(10.0, 12.0, MaskerType::Tonal, &cfg);
 let below = spreading_attenuation(10.0, 8.0, MaskerType::Tonal, &cfg);
@@ -197,6 +198,7 @@ assert!((above - 64.5).abs() < 1e-4);
 assert!((below - 26.5).abs() < 1e-4);
 // Noise maskers use the smaller 5.5 dB offset: they mask more.
 assert!((spreading_attenuation(10.0, 10.0, MaskerType::Noise, &cfg) - 5.5).abs() < 1e-6);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch14-masking -->
@@ -260,8 +262,7 @@ for f in (20..=16_000).step_by(10) {
 // Minimum: about -5 dB SPL near 3.3 kHz.
 let (f_min, t_min) = (20..=16_000)
     .map(|f| (f, terhardt(f as f64)))
-    .min_by(|a, b| a.1.total_cmp(&b.1))
-    .unwrap();
+    .min_by(|a, b| a.1.total_cmp(&b.1)).ok_or("no values")?;
 assert!((f_min as f64 - 3_320.0).abs() <= 20.0 && (t_min + 4.98).abs() < 0.01);
 
 // Schroeder et al. (1979): shallow above the masker, steep below.
@@ -270,6 +271,7 @@ let upper_slope = (s(10.0) - s(8.0)) / 2.0; // dB per Bark, far above the masker
 let lower_slope = (s(-8.0) - s(-10.0)) / 2.0; // dB per Bark, far below (rising towards it)
 assert!((upper_slope + 10.0).abs() < 0.3);
 assert!((lower_slope - 25.0).abs() < 0.3);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **G.711 μ-law, from the standard.** Encode a 14-bit sample to an 8-bit code
@@ -282,7 +284,8 @@ use std::f64::consts::PI;
 fn ulaw_encode(x: i32) -> u8 {
     let (mag, sign) = if x < 0 { (-x, 0x80u8) } else { (x, 0x00u8) };
     let biased = (mag.min(8_159) + 33).min(8_191); // clip, bias, saturate
-    let seg = (0..8).find(|&s| biased < (64 << s)).unwrap(); // segment 0..7
+    // `biased < 8192 = 64 << 7`, so the search ends at segment 7 at the latest.
+    let seg = (0..8).find(|&s| biased < (64 << s)).unwrap_or(7); // segment 0..7
     let mant = ((biased >> (seg + 1)) & 0x0F) as u8; // 4-bit mantissa
     !(sign | ((seg as u8) << 4) | mant) // G.711 transmits the code inverted
 }
@@ -296,7 +299,7 @@ assert_eq!(ulaw_encode(0), 0xFF); // positive zero
 assert_eq!(ulaw_decode(ulaw_encode(8_159)), 8_031); // largest magnitude
 // The error never exceeds half a step: 2^seg in segment seg (1, 2, ..., 128).
 for x in -8_159i32..=8_159 {
-    let seg = (0..8).find(|&s| (x.abs() + 33).min(8_191) < (64 << s)).unwrap();
+    let seg = (0..8).find(|&s| (x.abs() + 33).min(8_191) < (64 << s)).ok_or("not found")?;
     assert!((x - ulaw_decode(ulaw_encode(x))).abs() <= 1 << seg);
 }
 // The segment/mantissa index (0..127) stays within 2 codes of 127 F(x), mu = 255.
@@ -328,6 +331,7 @@ assert!(su.iter().all(|s| (34.0..40.5).contains(s)));
 assert!((sl[0] - 49.9).abs() < 0.5);
 assert!((sl[0] - sl[4] - 40.0).abs() < 1.5);
 assert!(su[4] > sl[4] + 20.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch14-mulaw -->
@@ -343,17 +347,18 @@ let mu: f64 = 255.0;
 let f = |x: f64| x.signum() * (1.0 + mu * x.abs()).ln() / (1.0 + mu).ln();
 let xs = [-0.9, -0.3, -0.01, 0.0, 0.02, 0.5, 1.0];
 let audio: AudioSamples<f64> =
-    AudioSamples::from_mono_vec(NonEmptyVec::new(xs.to_vec()).unwrap(), sample_rate!(8000));
-let compressed = audio.mu_compress(255.0).unwrap();
-for (x, y) in xs.iter().zip(compressed.as_slice().unwrap()) {
+    AudioSamples::from_mono_vec(NonEmptyVec::new(xs.to_vec())?, sample_rate!(8000));
+let compressed = audio.mu_compress(255.0)?;
+for (x, y) in xs.iter().zip(compressed.as_slice().ok_or("the samples are not contiguous")?) {
     assert!((f(*x) - y).abs() < 1e-12);
 }
-assert_eq!(compressed.as_slice().unwrap()[3], 0.0); // F(0) = 0
-assert!((compressed.as_slice().unwrap()[6] - 1.0).abs() < 1e-12); // F(1) = 1
-let back = compressed.mu_expand(255.0).unwrap();
-for (x, y) in xs.iter().zip(back.as_slice().unwrap()) {
+assert_eq!(compressed.as_slice().ok_or("the samples are not contiguous")?[3], 0.0); // F(0) = 0
+assert!((compressed.as_slice().ok_or("the samples are not contiguous")?[6] - 1.0).abs() < 1e-12); // F(1) = 1
+let back = compressed.mu_expand(255.0)?;
+for (x, y) in xs.iter().zip(back.as_slice().ok_or("the samples are not contiguous")?) {
     assert!((x - y).abs() < 1e-12);
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Ask the library to explain
@@ -369,8 +374,9 @@ use audio_samples::educational::topics;
 let doc = topics::quantisation(8);
 println!("{doc}");
 // 6.02 * 8 + 1.76 = 49.9 dB for a full-scale sine with 8-bit uniform quantisation.
-assert!((doc.quantity("Rule of thumb").unwrap().value - 49.92).abs() < 0.01);
-assert!((doc.quantity("SQNR (full-scale sine)").unwrap().value - 49.92).abs() < 0.1);
+assert!((doc.quantity("Rule of thumb").ok_or("missing quantity")?.value - 49.92).abs() < 0.01);
+assert!((doc.quantity("SQNR (full-scale sine)").ok_or("missing quantity")?.value - 49.92).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Exercises

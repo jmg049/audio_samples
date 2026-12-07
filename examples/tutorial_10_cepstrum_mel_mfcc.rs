@@ -62,21 +62,22 @@ fn vowel(f0_period: usize, n: usize) -> Vec<f64> {
     y
 }
 
-fn mono(x: Vec<f64>) -> AudioSamples<'static, f64> {
-    AudioSamples::new_mono(Array1::from(x), sample_rate!(16000)).expect("non-empty")
+fn mono(x: Vec<f64>) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
+    Ok(AudioSamples::new_mono(
+        Array1::from(x),
+        sample_rate!(16000),
+    )?)
 }
 
 /// Real cepstrum of `frame` (length N): c[q] = (1/N) sum_k log|X[k]| e^{j 2 pi k q / N},
 /// computed from the library's one-sided FFT using the even symmetry of log|X|.
-fn real_cepstrum(frame: Vec<f64>) -> Vec<f64> {
+fn real_cepstrum(frame: Vec<f64>) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
     let n = frame.len();
-    let spec = mono(frame)
-        .fft(NonZeroUsize::new(n).expect("n > 0"))
-        .expect("fft");
+    let spec = mono(frame)?.fft(NonZeroUsize::new(n).ok_or("the frame is empty")?)?;
     let logmag: Vec<f64> = (0..=n / 2)
         .map(|k| spec[[0, k]].norm().max(1e-12).ln())
         .collect();
-    (0..=n / 2)
+    Ok((0..=n / 2)
         .map(|q| {
             let mut s = logmag[0] + logmag[n / 2] * (PI * q as f64).cos();
             for (k, lk) in logmag.iter().enumerate().take(n / 2).skip(1) {
@@ -84,7 +85,7 @@ fn real_cepstrum(frame: Vec<f64>) -> Vec<f64> {
             }
             s / n as f64
         })
-        .collect()
+        .collect())
 }
 
 fn hann(n: usize, i: usize) -> f64 {
@@ -104,7 +105,7 @@ fn dct2(l: &[f64], k_out: usize) -> Vec<f64> {
         .collect()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 10: cepstrum, mel and MFCC ==\n");
 
     // ------------------------------------------------------------ 1. Cepstrum
@@ -112,11 +113,11 @@ fn main() {
     let period = 100; // f0 = 160 Hz
     let y = vowel(period, 3000);
     let frame: Vec<f64> = (0..n).map(|i| hann(n, i) * y[1500 + i]).collect();
-    let ceps = real_cepstrum(frame);
+    let ceps = real_cepstrum(frame)?;
     let (qmin, qmax) = ((FS / 400.0) as usize, (FS / 60.0) as usize);
     let qpeak = (qmin..=qmax)
         .max_by(|&a, &b| ceps[a].total_cmp(&ceps[b]))
-        .expect("range");
+        .ok_or("no values")?;
     println!(
         "1. Real cepstrum of a 1024-sample Hann-windowed vowel frame (f0 = 160 Hz, period 100 samples)"
     );
@@ -144,7 +145,7 @@ fn main() {
     let doc = topics::cepstrum(n, FS);
     let f0_min = doc
         .quantity("Lowest detectable f0")
-        .expect("quantity")
+        .ok_or("missing quantity")?
         .value;
     assert_eq!(f0_min, 31.25);
     assert!(doc.has_warning_containing("no stand-alone cepstrum"));
@@ -170,17 +171,17 @@ fn main() {
 
     // ------------------------------------------------------------ 3. Filterbank
     println!("\n3. Mel filterbank re-built and applied to the library's power spectrogram");
-    let audio = mono(y);
-    let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true).expect("stft");
-    let sp = SpectrogramParams::new(stft.clone(), FS).expect("params");
+    let audio = mono(y)?;
+    let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?;
+    let sp = SpectrogramParams::new(stft.clone(), FS)?;
     let n_mels = 40;
-    let mel = MelParams::new(NonZeroUsize::new(n_mels).expect("nz"), 0.0, FS / 2.0).expect("mel");
-    let lin = audio
-        .linear_power_spectrogram(&sp)
-        .expect("power spectrogram");
-    let melp = audio
-        .mel_power_spectrogram(&sp, &mel)
-        .expect("mel spectrogram");
+    let mel = MelParams::new(
+        NonZeroUsize::new(n_mels).ok_or("the value must be greater than 0")?,
+        0.0,
+        FS / 2.0,
+    )?;
+    let lin = audio.linear_power_spectrogram(&sp)?;
+    let melp = audio.mel_power_spectrogram(&sp, &mel)?;
     let (lin, melp) = (lin.data(), melp.data());
     let (m_lo, m_hi) = (slaney_hz_to_mel(0.0), slaney_hz_to_mel(FS / 2.0));
     let edges: Vec<f64> = (0..n_mels + 2)
@@ -207,7 +208,10 @@ fn main() {
     // Same sums of products in a different order: agreement to ~1e-13.
     assert!(worst < 1e-10);
     let explained = mel.explain_with(&ExplainContext::new().with_sample_rate(FS).with_n_fft(512));
-    let lowest = explained.quantity("Lowest band centre").expect("q").value;
+    let lowest = explained
+        .quantity("Lowest band centre")
+        .ok_or("missing quantity")?
+        .value;
     println!(
         "   lowest band centre {lowest:.3} Hz (explain) vs {:.3} Hz (ours)",
         edges[1]
@@ -217,9 +221,11 @@ fn main() {
     // ------------------------------------------------------------ 4. MFCC
     println!("\n4. MFCC = DCT-II(10 log10 max(P_mel, 1e-8)) with lifter 22, re-derived");
     let params = MfccParams::speech_standard();
-    let mfcc = audio
-        .mfcc(&stft, NonZeroUsize::new(n_mels).expect("nz"), &params)
-        .expect("mfcc");
+    let mfcc = audio.mfcc(
+        &stft,
+        NonZeroUsize::new(n_mels).ok_or("the value must be greater than 0")?,
+        &params,
+    )?;
     let mut worst = 0.0f64;
     for t in 0..melp.ncols() {
         let l: Vec<f64> = (0..n_mels)
@@ -239,13 +245,11 @@ fn main() {
     assert!(worst < 1e-8);
 
     // Relation to the orthonormal DCT-II (no lifter).
-    let plain = audio
-        .mfcc(
-            &stft,
-            NonZeroUsize::new(n_mels).expect("nz"),
-            &params.with_lifter(0),
-        )
-        .expect("mfcc");
+    let plain = audio.mfcc(
+        &stft,
+        NonZeroUsize::new(n_mels).ok_or("the value must be greater than 0")?,
+        &params.with_lifter(0),
+    )?;
     let t = 10;
     let l: Vec<f64> = (0..n_mels)
         .map(|i| 10.0 * melp[[i, t]].max(1e-8).log10())
@@ -271,18 +275,20 @@ fn main() {
 
     // ------------------------------------------------------------ 5. Explain
     println!("\n5. Empty mel bands: 128 bands, n_fft = 256 at 16 kHz");
-    let m128 = MelParams::new(nzu!(128), 0.0, 8000.0).expect("mel");
+    let m128 = MelParams::new(nzu!(128), 0.0, 8000.0)?;
     let ctx = ExplainContext::new().with_sample_rate(FS).with_n_fft(256);
     let doc = m128.explain_with(&ctx);
-    let empty = doc.quantity("Empty filters").expect("q").value as usize;
+    let empty = doc
+        .quantity("Empty filters")
+        .ok_or("missing quantity")?
+        .value as usize;
     assert_eq!(empty, 13);
     assert!(doc.has_warning(WarningLevel::Caution));
     let sp256 = SpectrogramParams::new(
-        StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true).expect("stft"),
+        StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true)?,
         FS,
-    )
-    .expect("params");
-    let m = audio.mel_power_spectrogram(&sp256, &m128).expect("mel");
+    )?;
+    let m = audio.mel_power_spectrogram(&sp256, &m128)?;
     let zero_rows = m
         .data()
         .rows()
@@ -296,7 +302,9 @@ fn main() {
 
     let mdoc = params.explain_with(&ExplainContext::new().with_n_mels(n_mels));
     assert_eq!(
-        mdoc.quantity("Largest lifter weight").expect("q").value,
+        mdoc.quantity("Largest lifter weight")
+            .ok_or("missing quantity")?
+            .value,
         12.0
     );
     let bad = MfccParams::speech_standard()
@@ -305,4 +313,5 @@ fn main() {
     assert!(bad.has_warning(WarningLevel::Caution)); // negative lifter weights
     println!("\n{mdoc}");
     println!("{doc}");
+    Ok(())
 }

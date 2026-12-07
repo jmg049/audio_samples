@@ -21,8 +21,11 @@ fn main() -> Result {
     figs.finish()
 }
 
+/// `(time in seconds, value)` points of one curve.
+type Curve = Vec<(f64, f64)>;
+
 /// Peak envelope per block, so that the SVG stays small.
-fn envelope(x: &[f32], fs: f64, block: usize) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+fn envelope(x: &[f32], fs: f64, block: usize) -> (Curve, Curve) {
     let mut top = Vec::new();
     let mut bottom = Vec::new();
     for (k, chunk) in x.chunks(block).enumerate() {

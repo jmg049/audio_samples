@@ -391,11 +391,12 @@ fn normalize_strided_lanes<F: AudioFloat>(
 ///
 /// let s = array![[-1.0, 0.0, 2.0], [3.0, 0.0, 1.0]];
 /// // Max-norm per column (the default).
-/// let n = normalize_array(&s, &NormalizeConfig::default()).unwrap();
+/// let n = normalize_array(&s, &NormalizeConfig::default())?;
 /// assert_eq!(n, array![[-1.0 / 3.0, 0.0, 1.0], [1.0, 0.0, 0.5]]);
 /// // L1 per row; the all-zero middle column is untouched by default.
-/// let r = normalize_array(&s, &NormalizeConfig::new().with_norm(Some(1.0)).with_axis(Some(-1))).unwrap();
+/// let r = normalize_array(&s, &NormalizeConfig::new().with_norm(Some(1.0)).with_axis(Some(-1)))?;
 /// assert_eq!(r, array![[-1.0 / 3.0, 0.0, 2.0 / 3.0], [0.75, 0.0, 0.25]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn normalize_array<F, S, D>(
     data: &ArrayBase<S, D>,
@@ -639,12 +640,13 @@ impl ChromaFilterbankConfig {
 /// use audio_samples::nzu;
 /// use audio_samples::operations::tonal::{ChromaFilterbankConfig, chroma_filterbank};
 ///
-/// let fb = chroma_filterbank(22050.0, nzu!(2048), &ChromaFilterbankConfig::default()).unwrap();
+/// let fb = chroma_filterbank(22050.0, nzu!(2048), &ChromaFilterbankConfig::default())?;
 /// assert_eq!(fb.dim(), (12, 1025));
 /// // The column of the bin nearest 440 Hz peaks at pitch class A (row 9).
 /// let col = fb.column(41); // 41 * 22050 / 2048 = 441.4 Hz
-/// let argmax = (0..12usize).max_by(|&a, &b| col[a].total_cmp(&col[b])).unwrap();
+/// let argmax = (0..12usize).max_by(|&a, &b| col[a].total_cmp(&col[b])).ok_or("no values")?;
 /// assert_eq!(argmax, 9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Precision
@@ -1172,11 +1174,12 @@ fn piptrack_columns<F: AudioFloat>(
 /// let cfg = PiptrackConfig::new()
 ///     .with_stft(StftConfig::new().with_n_fft(nzu!(64)))
 ///     .with_fmin(0.0);
-/// let (pitches, mags) = piptrack_from_spectrogram(s.view(), 6400.0, &cfg).unwrap();
+/// let (pitches, mags) = piptrack_from_spectrogram(s.view(), 6400.0, &cfg)?;
 /// // Bin spacing is 100 Hz; the parabola's vertex is at bin 10 + 0.15/0.7.
 /// assert!((pitches[[0, 10, 0]] - (10.0 + 0.15 / 0.7) * 100.0).abs() < 1e-9);
 /// assert!(mags[[0, 10, 0]] > 1.0);
 /// assert_eq!(pitches.iter().filter(|&&p| p > 0.0).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1267,9 +1270,10 @@ fn check_bins(n_bins: usize, n_fft: usize, operation: &str) -> AudioSampleResult
 ///
 /// // Notes 25 cents sharp.
 /// let freqs = cqt_frequencies(24, 55.0, nzu!(12), 0.25);
-/// let tuning = pitch_tuning(&freqs, 0.01, nzu!(12)).unwrap();
+/// let tuning = pitch_tuning(&freqs, 0.01, nzu!(12))?;
 /// assert!((tuning - 0.25).abs() < 1e-9);
-/// assert_eq!(pitch_tuning(&[], 0.01, nzu!(12)).unwrap(), 0.0);
+/// assert_eq!(pitch_tuning(&[], 0.01, nzu!(12))?, 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn pitch_tuning(
     frequencies: &[f64],
@@ -1488,9 +1492,10 @@ impl TuningConfig {
 /// // A tone 30 cents above A440.
 /// let f = 440.0 * 2f64.powf(0.3 / 12.0);
 /// let x = Array2::from_shape_fn((1, 22050), |(_, n)| (2.0 * std::f64::consts::PI * f * n as f64 / 22050.0).sin());
-/// let s = stft(x.view(), &StftConfig::default()).unwrap().mapv(|z| z.norm());
-/// let t = estimate_tuning_from_spectrogram(s.view(), 22050.0, &TuningConfig::default()).unwrap();
+/// let s = stft(x.view(), &StftConfig::default())?.mapv(|z| z.norm());
+/// let t = estimate_tuning_from_spectrogram(s.view(), 22050.0, &TuningConfig::default())?;
 /// assert!((t - 0.3).abs() < 0.03);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn estimate_tuning_from_spectrogram<F: AudioFloat>(
     spectrogram: ArrayView3<'_, F>,
@@ -1545,8 +1550,9 @@ pub fn estimate_tuning_from_spectrogram<F: AudioFloat>(
 ///
 /// let f = 440.0 * 2f64.powf(-0.2 / 12.0); // 20 cents flat
 /// let x = Array2::from_shape_fn((1, 22050), |(_, n)| (2.0 * std::f64::consts::PI * f * n as f64 / 22050.0).sin());
-/// let t = estimate_tuning_from_signal(x.view(), 22050.0, &TuningConfig::default()).unwrap();
+/// let t = estimate_tuning_from_signal(x.view(), 22050.0, &TuningConfig::default())?;
 /// assert!((t + 0.2).abs() < 0.03);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn estimate_tuning_from_signal<F: AudioFloat>(
     signal: ArrayView2<'_, F>,
@@ -1782,13 +1788,14 @@ impl ChromaStftConfig {
 /// use ndarray::Array3;
 ///
 /// let s = Array3::<f64>::ones((2, 1025, 3));
-/// let chroma = chroma_stft_from_spectrogram(s.view(), 22050.0, &ChromaStftConfig::default()).unwrap();
+/// let chroma = chroma_stft_from_spectrogram(s.view(), 22050.0, &ChromaStftConfig::default())?;
 /// assert_eq!(chroma.dim(), (2, 12, 3));
 ///
 /// // An f32 spectrogram gives an f32 chromagram.
 /// let s32 = Array3::<f32>::ones((1, 1025, 3));
-/// let c32 = chroma_stft_from_spectrogram(s32.view(), 22050.0, &ChromaStftConfig::default()).unwrap();
+/// let c32 = chroma_stft_from_spectrogram(s32.view(), 22050.0, &ChromaStftConfig::default())?;
 /// assert_eq!(c32.dim(), (1, 12, 3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Precision and FFT length

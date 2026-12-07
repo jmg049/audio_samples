@@ -78,7 +78,7 @@ for k in 0..4 {
         x[start + i] = 0.9 * (-(i as f64) / 24.0).exp() * r;
     }
 }
-let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(44100)).unwrap();
+let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(44100))?;
 
 let config = OnsetDetectionConfig::default();
 // Peak-picking lengths count frames: a 9-frame threshold window (104.5 ms at
@@ -90,7 +90,7 @@ assert!((1000.0f64 * 3.0 * 512.0 / 44_100.0 - 34.8).abs() < 0.05);
 assert_eq!((pp.adaptive_threshold.delta, pp.adaptive_threshold.min_threshold), (0.07, 0.1));
 assert!(!pp.pre_emphasis && !pp.median_filter);
 
-let onsets = audio.detect_onsets(&config).unwrap();
+let onsets = audio.detect_onsets(&config)?;
 println!("{onsets:.4?}");
 assert_eq!(onsets.len(), 4);
 // Peaks fall on frames 21, 64, 107, 151.
@@ -103,6 +103,7 @@ for (k, t) in onsets.iter().enumerate() {
     let lead = 0.25 + 0.5 * k as f64 - t;
     assert!(lead.abs() < 0.0078, "lead {lead}");
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Onset times are quantised to whole frames: 0.5 s is 43.07 frames, so each burst
@@ -169,14 +170,14 @@ use spectrograms::{SpectrogramParams, StftParams};
 #         x[start + i] = 0.9 * (-(i as f64) / 24.0).exp() * r;
 #     }
 # }
-# let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(44100)).unwrap();
+# let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(44100))?;
 let fs = 44_100.0;
 let config = OnsetDetectionConfig::default();
 
 // 1. Spectral flux on the CQT magnitude.
 let mut raw = config.clone();
 raw.adaptive_threshold = false;
-let (_, odf_lib) = audio.onset_detection_function(&raw).unwrap();
+let (_, odf_lib) = audio.onset_detection_function(&raw)?;
 let n_w = raw.effective_window_size(fs); // floor(4 * 44100 / 55) = 3207 samples
 assert_eq!(n_w.get(), 3207);
 let stft = StftParams::builder()
@@ -184,11 +185,9 @@ let stft = StftParams::builder()
     .hop_size(raw.hop_size)
     .window(raw.cqt_params.window.clone())
     .centre(true)
-    .build()
-    .unwrap();
+    .build()?;
 let cqt = audio
-    .cqt_magnitude_spectrogram(&SpectrogramParams::new(stft, fs).unwrap(), &raw.cqt_params)
-    .unwrap();
+    .cqt_magnitude_spectrogram(&SpectrogramParams::new(stft, fs)?, &raw.cqt_params)?;
 let m = cqt.data(); // (bins, frames)
 for t in 1..m.ncols() {
     let flux: f64 = (0..m.nrows()).map(|b| (m[[b, t]] - m[[b, t - 1]]).max(0.0)).sum();
@@ -198,7 +197,7 @@ for t in 1..m.ncols() {
 
 // 2. Peak picking with the default settings (on the ODF detect_onsets uses):
 //    peak normalisation, threshold, local maxima, separation.
-let (_, odf) = audio.onset_detection_function(&config).unwrap();
+let (_, odf) = audio.onset_detection_function(&config)?;
 let max = odf.iter().fold(0.0f64, |a, v| a.max(v.abs()));
 let o: Vec<f64> = odf.iter().map(|v| v / max).collect();
 let (half, delta, floor, sep) = (9 / 2, 0.07, 0.1, 3);
@@ -222,7 +221,8 @@ peaks.sort_unstable();
 
 // 3. Frames to seconds: t = i H / f_s.
 let ours: Vec<f64> = peaks.iter().map(|&i| i as f64 * 512.0 / fs).collect();
-assert_eq!(ours, audio.detect_onsets(&config).unwrap());
+assert_eq!(ours, audio.detect_onsets(&config)?);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The lab also prints the ODF peak heights of its five loud bursts: 1.94, 4.41,
@@ -261,7 +261,7 @@ let clicks = |bpm: f64, off: f64, seconds: f64| {
         t += 60.0 / bpm;
         k += 1;
     }
-    AudioSamples::new_mono(Array1::from(x), sample_rate!(44100)).unwrap()
+    AudioSamples::new_mono(Array1::from(x), sample_rate!(44100))
 };
 
 let tempo = |env: &[f64]| -> (f64, usize) {
@@ -286,9 +286,9 @@ let tempo = |env: &[f64]| -> (f64, usize) {
 
 let config = BeatTrackingConfig::new(120.0, None, OnsetDetectionConfig::default());
 for (bpm, off, expected_lag) in [(120.0, 1.0, 43), (80.0, 1.0, 65), (80.0, 0.2, 129)] {
-    let audio = clicks(bpm, off, 8.5);
-    let lib = audio.estimate_tempo(&config).unwrap();
-    let env = onset_strength_envelope(&audio, &config.onset_config, None).unwrap();
+    let audio = clicks(bpm, off, 8.5)?;
+    let lib = audio.estimate_tempo(&config)?;
+    let env = onset_strength_envelope(&audio, &config.onset_config, None)?;
     let (ours, lag) = tempo(&env);
     println!("{bpm} BPM clicks (off-beats x{off}): estimate {lib:.2} BPM (lag {lag} frames)");
     assert!((ours - lib).abs() < 1e-9);
@@ -300,6 +300,7 @@ for (bpm, off, expected_lag) in [(120.0, 1.0, 43), (80.0, 1.0, 65), (80.0, 0.2, 
 assert!((60.0 * fs / (hop * 43.0) - 120.19).abs() < 0.005);
 assert!((60.0 * fs / (hop * 65.0) - 79.51).abs() < 0.005);
 assert!((60.0 * fs / (hop * 129.0) - 40.06).abs() < 0.005);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 <!-- figure: ch13-tempo -->
@@ -324,12 +325,13 @@ use audio_samples::operations::onset::OnsetDetectionConfig;
 let config = OnsetDetectionConfig::default();
 let doc = config.explain_with(&ExplainContext::new().with_sample_rate(44_100.0));
 println!("{doc}");
-assert_eq!(doc.quantity("Window size").unwrap().value, 3207.0);
-assert!((doc.quantity("Window duration").unwrap().value - 72.72).abs() < 0.005);
-assert!((doc.quantity("Time resolution").unwrap().value - 11.61).abs() < 0.005);
-assert!((doc.quantity("Minimum peak separation").unwrap().value - 34.83).abs() < 0.005);
-assert_eq!(doc.quantity("CQT bins").unwrap().value, 144.0);
+assert_eq!(doc.quantity("Window size").ok_or("missing quantity")?.value, 3207.0);
+assert!((doc.quantity("Window duration").ok_or("missing quantity")?.value - 72.72).abs() < 0.005);
+assert!((doc.quantity("Time resolution").ok_or("missing quantity")?.value - 11.61).abs() < 0.005);
+assert!((doc.quantity("Minimum peak separation").ok_or("missing quantity")?.value - 34.83).abs() < 0.005);
+assert_eq!(doc.quantity("CQT bins").ok_or("missing quantity")?.value, 144.0);
 assert!(doc.has_warning_containing("counts onset-function frames"));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The explanation converts every frame count into milliseconds and flags the
@@ -357,10 +359,11 @@ let frames = (0.05f64 * 44_100.0 / 256.0).ceil() as usize;
 assert_eq!(frames, 9);
 let mut c = OnsetDetectionConfig::percussive(audio_samples::sample_rate!(44100)); // hop 256
 assert_eq!(c.hop_size.get(), 256);
-c.peak_picking.min_peak_separation = NonZeroUsize::new(frames).unwrap();
+c.peak_picking.min_peak_separation = NonZeroUsize::new(frames).ok_or("the value must be greater than 0")?;
 let ms = c.explain_with(&ExplainContext::new().with_sample_rate(44_100.0))
-    .quantity("Minimum peak separation").unwrap().value;
+    .quantity("Minimum peak separation").ok_or("missing quantity")?.value;
 assert!((ms - 52.24).abs() < 0.005);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **2.** Lags 42, 43 and 44 frames: 123.05, 120.19 and 117.45 BPM. Lag 41

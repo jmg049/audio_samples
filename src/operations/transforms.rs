@@ -11,12 +11,13 @@
 //! use ndarray::array;
 //!
 //! // x = [1, 0, -1, 0] is a cosine at f_s/4: all its energy is in bin k = 1.
-//! let audio = AudioSamples::new_mono(array![1.0f32, 0.0, -1.0, 0.0], sample_rate!(44100)).unwrap();
+//! let audio = AudioSamples::new_mono(array![1.0f32, 0.0, -1.0, 0.0], sample_rate!(44100))?;
 //!
-//! let spectrum = audio.fft(nzu!(4)).unwrap();
+//! let spectrum = audio.fft(nzu!(4))?;
 //! assert_eq!(spectrum.shape(), &[1, 3]); // one channel, N/2 + 1 bins
 //! assert!((spectrum[[0, 1]].re - 2.0).abs() < 1e-12); // unnormalised: X[1] = N/2
 //! assert!(spectrum[[0, 0]].norm() < 1e-12 && spectrum[[0, 2]].norm() < 1e-12);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Conventions
@@ -264,11 +265,13 @@ where
     /// use audio_samples::{AudioSamples, AudioTransforms, sample_rate};
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let data  = array![1.0f32, 0.0, -1.0, 0.0];
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
-    /// let spectrum = audio.fft(NonZeroUsize::new(4).unwrap()).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
+    /// let spectrum = audio.fft(nzu!(4))?;
     /// assert_eq!(spectrum.shape()[0], 1); // one row per channel
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn fft(&self, n_fft: NonZeroUsize) -> AudioSampleResult<Array2<Complex<f64>>> {
@@ -279,9 +282,7 @@ where
 
         with_fft_planner(|fft_planner| -> AudioSampleResult<()> {
             for ch in working_samples.channels() {
-                let ch_slice = ch
-                    .as_slice()
-                    .expect("Can always get a mono channel as a slice");
+                let ch_slice = ch.contiguous_slice("fft")?;
                 // safety: ch_slice is non-empty since audio has samples
                 let working_ch_slice = unsafe { NonEmptySlice::new_unchecked(ch_slice) };
                 let channel_fft: Array1<Complex<f64>> = fft_planner.fft(working_ch_slice, n_fft)?;
@@ -347,9 +348,7 @@ where
         }
 
         let samples = self.to_format::<f64>();
-        let samples_slice = samples
-            .as_slice()
-            .expect("Safe since we have ensured mono audio samples");
+        let samples_slice = samples.contiguous_slice("stft")?;
         // safety: samples_slice is non-empty since audio has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         let spect_params = SpectrogramParams::new(params.to_owned(), self.sample_rate_hz())?;
@@ -464,7 +463,7 @@ where
             ));
         }
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("linear_spectrogram")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         LinearSpectrogram::<AmpScale>::compute(samples_slice, params, db).map_err(Into::into)
@@ -524,7 +523,7 @@ where
             ));
         }
         let samples: AudioSamples<'static, f64> = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("log_frequency_spectrogram")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         LogHzSpectrogram::<AmpScale>::compute(samples_slice, params, loghz, db).map_err(Into::into)
@@ -602,7 +601,7 @@ where
             ));
         }
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("mel_spectrogram")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         MelSpectrogram::<AmpScale>::compute(samples_slice, params, mel, db).map_err(Into::into)
@@ -673,7 +672,7 @@ where
         }
 
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("mfcc")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         let sample_rate_f = self.sample_rate_hz();
@@ -737,7 +736,7 @@ where
         }
 
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("chromagram")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         let sample_rate_f = self.sample_rate_hz();
@@ -809,7 +808,7 @@ where
         }
 
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("gammatone_spectrogram")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         GammatoneSpectrogram::<AmpScale>::compute(samples_slice, params, gammatone_params, db)
@@ -881,7 +880,7 @@ where
         }
 
         let samples = self.as_f64();
-        let samples_slice = samples.as_slice().expect("Safe since we have ensured mono");
+        let samples_slice = samples.contiguous_slice("constant_q_transform")?;
         // safety: Guaranteed non-empty since audio is mono and has samples
         let samples_slice = unsafe { NonEmptySlice::new_unchecked(samples_slice) };
         spectrograms::cqt(
@@ -948,9 +947,7 @@ where
         }
 
         let working_samples = self.as_f64();
-        let working_samples_slice = working_samples
-            .as_slice()
-            .expect("Safe since we have ensured mono");
+        let working_samples_slice = working_samples.contiguous_slice("cqt_spectrogram")?;
 
         // safety: working_samples_slice is non-empty since audio is mono and has samples
         let working_samples_slice = unsafe { NonEmptySlice::new_unchecked(working_samples_slice) };
@@ -1048,9 +1045,7 @@ where
         }
 
         let samples = self.to_format::<f64>();
-        let signal = samples
-            .as_slice()
-            .expect("Safe since we have ensured mono audio samples");
+        let signal = samples.contiguous_slice("power_spectral_density")?;
 
         let win = window_size.get();
         let hop = ((1.0 - overlap) * win as f64).floor().max(1.0) as usize;
@@ -1088,7 +1083,7 @@ where
         // fs·Σw², and double every bin
         // except DC and (for even `win`) Nyquist to fold in negative frequencies.
         let count = segment_count as f64;
-        let window = spectrograms::make_window::<f64>(WindowType::Hanning, window_size);
+        let window = spectrograms::try_make_window::<f64>(WindowType::Hanning, window_size)?;
         let window_power: f64 = window.iter().map(|w| w * w).sum();
         let scale = 1.0 / (count * sample_rate * window_power);
         let n_bins = sum.len();
@@ -1710,7 +1705,7 @@ fn mono_f64<T: StandardSample>(audio: &AudioSamples<'_, T>) -> AudioSampleResult
         ));
     }
     let working = audio.to_format::<f64>();
-    let ch = working.as_slice().expect("validated single channel");
+    let ch = working.contiguous_slice("mono_f64")?;
     Ok(ch.to_vec())
 }
 

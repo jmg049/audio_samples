@@ -42,7 +42,7 @@
 //! let audio = AudioSamples::new_multi_channel(
 //!     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
 //!     sample_rate!(44100),
-//! ).unwrap();
+//! )?;
 //!
 //! // Three frames of two samples each.
 //! assert_eq!(audio.frames().count(), 3);
@@ -53,6 +53,7 @@
 //! // Two channels of three samples each.
 //! let channels: Vec<_> = audio.channels().collect();
 //! assert_eq!(channels[1].samples_per_channel().get(), 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 #[cfg(feature = "editing")]
@@ -101,7 +102,7 @@ where
     /// let audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0], [3.0, 4.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Each frame has one sample per channel; two time steps → two frames.
     /// let mut count = 0;
@@ -110,6 +111,7 @@ where
     ///     count += 1;
     /// }
     /// assert_eq!(count, 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn frames<'iter>(&'iter self) -> FrameIterator<'iter, 'a, T>
     where
@@ -138,11 +140,12 @@ where
     /// let audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// let channels: Vec<_> = audio.channels().collect();
     /// assert_eq!(channels.len(), 2);
     /// assert_eq!(channels[0].samples_per_channel().get(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn channels<'iter>(&'iter self) -> ChannelIterator<'iter, 'a, T>;
 
@@ -248,7 +251,7 @@ where
     /// let audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Three time steps → three frames.
     /// assert_eq!(audio.frames().count(), 3);
@@ -257,6 +260,7 @@ where
     /// for frame in audio.frames() {
     ///     assert_eq!(frame.num_channels().get(), 2);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -293,11 +297,12 @@ where
     /// let audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// let channels: Vec<_> = audio.channels().collect();
     /// assert_eq!(channels.len(), 2);
     /// assert_eq!(channels[0].samples_per_channel().get(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -336,19 +341,21 @@ where
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Non-overlapping windows of size 3.
     /// let windows: Vec<_> = audio
-    ///     .windows(NonZeroUsize::new(3).unwrap(), NonZeroUsize::new(3).unwrap())
+    ///     .windows(nzu!(3), nzu!(3))
     ///     .collect();
     /// assert_eq!(windows.len(), 2);
     /// assert_eq!(windows[0].samples_per_channel().get(), 3);
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -401,22 +408,24 @@ where
     /// use audio_samples::iterators::WindowView;
     /// use ndarray::array;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Overlapping windows of size 4, hop 2 - zero-copy views.
     /// let windows: Vec<_> = audio
-    ///     .windows_ref(NonZeroUsize::new(4).unwrap(), NonZeroUsize::new(2).unwrap())
+    ///     .windows_ref(nzu!(4), nzu!(2))
     ///     .collect();
     /// assert_eq!(windows.len(), 2); // only fully-contained windows
     /// match windows[0] {
     ///     WindowView::Mono(view) => assert_eq!(view.to_vec(), vec![1.0, 2.0, 3.0, 4.0]),
-    ///     WindowView::Multi(_) => unreachable!(),
+    ///     WindowView::Multi(_) => return Err("expected a mono window".into()),
     /// }
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -464,7 +473,7 @@ where
     /// let mut audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Double every sample frame-by-frame.
     /// audio.apply_to_frames(|_frame_idx, frame| {
@@ -472,9 +481,10 @@ where
     /// });
     ///
     /// assert_eq!(
-    ///     audio.as_multi_channel().unwrap(),
+    ///     audio.as_multi_channel().ok_or("the audio is not multi-channel")?,
     ///     &array![[2.0f32, 4.0, 6.0], [8.0, 10.0, 12.0]],
     /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn apply_to_frames<F>(&mut self, mut f: F)
@@ -548,18 +558,19 @@ where
     /// let mut audio = AudioSamples::new_multi_channel(
     ///     array![[1.0f32, 2.0, 3.0], [4.0, 5.0, 6.0]],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Halve channel 0, double channel 1.
     /// audio.try_apply_to_channel_data(|ch, samples| {
     ///     let gain = if ch == 0 { 0.5 } else { 2.0 };
     ///     for s in samples { *s *= gain; }
-    /// }).unwrap();
+    /// })?;
     ///
     /// assert_eq!(
-    ///     audio.as_multi_channel().unwrap(),
+    ///     audio.as_multi_channel().ok_or("the audio is not multi-channel")?,
     ///     &array![[0.5f32, 1.0, 1.5], [8.0, 10.0, 12.0]],
     /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn try_apply_to_channel_data<F>(&mut self, mut f: F) -> AudioSampleResult<()>
@@ -622,14 +633,15 @@ where
     /// let mut audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0, 4.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Add 10.0 to every sample.
     /// audio.apply_to_channel_data(|_ch, samples| {
     ///     for s in samples { *s += 10.0; }
     /// });
     ///
-    /// assert_eq!(audio.as_mono().unwrap(), &array![11.0f32, 12.0, 13.0, 14.0]);
+    /// assert_eq!(audio.as_mono().ok_or("the audio is not mono")?, &array![11.0f32, 12.0, 13.0, 14.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn apply_to_channel_data<F>(&mut self, mut f: F)
@@ -711,7 +723,7 @@ where
     /// let mut audio = AudioSamples::new_mono(
     ///     array![1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0],
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// // Halve every sample using non-overlapping windows of size 3.
     /// audio.apply_to_windows(3, 3, |_window_idx, window| {
@@ -719,9 +731,10 @@ where
     /// });
     ///
     /// assert_eq!(
-    ///     audio.as_mono().unwrap(),
+    ///     audio.as_mono().ok_or("the audio is not mono")?,
     ///     &array![0.5f32, 1.0, 1.5, 2.0, 2.5, 3.0],
     /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn apply_to_windows<F>(&mut self, window_size: usize, hop_size: usize, mut f: F)

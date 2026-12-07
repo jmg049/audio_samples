@@ -6,6 +6,9 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `AudioSamples::try_from_iter_with_channels` returns an error when the sample count is
+  not a multiple of the channel count.
+
 - `PitchDetectionMethod::HarmonicProduct` works in `track_pitch`, through the new
   `hps_pitch_detection`. It was an error before.
 
@@ -118,6 +121,28 @@ All notable changes to this project are documented here.
     Lissajous plot (all were `ParameterError::InvalidValue`).
   - Saving a spectrogram plot as an image without the `static-plots` feature names that
     feature (it named `plotly_static`, which is not a feature of this crate).
+
+- Library code no longer calls `unwrap`, `expect`, `panic!` or `unreachable!` on internal
+  invariants. Where a function returns a `Result`, a broken invariant is now an error,
+  usually `LayoutError::NonContiguous` for a buffer that should be one slice. The
+  `HpssConfig` presets build their STFT parameters with `StftParams::const_new`, which
+  checks the values at compile time (needs a `spectrograms` release that has it).
+
+- Breaking: `+`, `-`, `*` and `/` between two `AudioSamples` (and between two
+  `AudioData`) return an `AudioSampleResult` instead of panicking. Different sample rates
+  or lengths are a `ParameterError::InvalidValue`, different channel counts a
+  `LayoutError::ChannelCountUnsupported`. The audio-with-audio `+=`, `-=`, `*=` and `/=`
+  are removed; use `add_in_place`, `sub_in_place`, `mul_in_place` and `div_in_place`,
+  which return a `Result` and leave the audio unchanged on error. `add_unchecked` and the
+  other `unsafe` `*_unchecked` and `*_in_place_unchecked` methods skip the checks.
+  Operators and assign operators with a single sample value (`audio * 0.5`,
+  `audio += 0.1`) are unchanged. An owned left-hand side is now updated in place instead
+  of being copied. Migration: `a + b` becomes `(a + b)?`, a chain `a + b + c` becomes
+  `((a + b)? + c)?`, and `a += b` becomes `a.add_in_place(&b)?`.
+
+- `audio[i]` on multi-channel audio is the sample at position `i` in planar order
+  (the order of `as_slice`), `audio[(i / n, i % n)]` with `n` samples per channel. It
+  panicked before. An out-of-range index still panics, like slice indexing.
 
 ### Fixed
 
@@ -595,13 +620,6 @@ The librosa-compatible API is unreleased, so these are changes to the
 
 - `PeakPickConfig::new()` (same as `Default`).
 
-### Deprecated
-
-- `AudioProcessing::apply_window` / `apply_window_in_place`: the window has the
-  sample type and the product is computed in that type, so integer audio can
-  only use the coefficients 0 and 1, and larger values overflow. Use
-  `apply_window_f64`. Behaviour is unchanged.
-
 ### Fixed
 
 - **Signal generators never return empty audio.** `sine_wave`, `cosine_wave`, the square,
@@ -918,8 +936,6 @@ odd-length spectral bin spacing, `frequency_to_note` and
 - `processing` now enables `iir-filtering` (the simple filters are built on it).
 - A multi-band `ParametricEq` is applied as one SOS cascade in a single pass,
   with the output gain folded in.
-- `AudioIirFiltering::frequency_response` is deprecated: it never had a filter
-  to describe and always returned a flat response.
 - `PeakPickingConfig::default()` (used by `OnsetDetectionConfig::default()`, `ComplexOnsetConfig::default()` and `SpectralFluxConfig::complex()`) now uses a 9-frame delta threshold (delta 0.07) with an absolute floor of 0.1, a 3-frame minimum separation and no median filter. The old defaults (1024-frame threshold window, 3-point median filter, 512-frame separation) found about 10% of onsets; `detect_onsets` with the default config now finds all 10 notes of a test sequence (was 1).
 - **The energy onset detectors use a constant-Q CQT.** `OnsetDetectionConfig::default()`,
   `OnsetDetectionConfig::speech()` and `SpectralFluxConfig::musical()` use the new

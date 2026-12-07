@@ -113,18 +113,10 @@ impl HpssConfig {
     /// - Larger harmonic kernel for better tonal separation
     /// - Larger percussive kernel for cleaner transient isolation
     /// - Softer masking for more musical results
-    ///
-    /// # Panics
-    ///
-    /// Does not panic: the fixed STFT parameters always pass the builder's checks.
     #[inline]
     #[must_use]
     pub fn musical() -> Self {
-        let stft_params = StftParamsBuilder::default()
-            .n_fft(crate::nzu!(2048))
-            .hop_size(crate::nzu!(512))
-            .build()
-            .expect("All parameters are set and valid according to the builder");
+        let stft_params = StftParams::const_new::<2048, 512>();
         Self {
             stft_params,
             median_filter_harmonic: 31,
@@ -139,18 +131,10 @@ impl HpssConfig {
     /// - Moderate harmonic filtering
     /// - Strong percussive filtering
     /// - Harder masking for cleaner drum isolation
-    ///
-    /// # Panics
-    ///
-    /// Does not panic: the fixed STFT parameters always pass the builder's checks.
     #[inline]
     #[must_use]
     pub fn percussive() -> Self {
-        let stft_params = StftParamsBuilder::default()
-            .n_fft(crate::nzu!(2048))
-            .hop_size(crate::nzu!(256))
-            .build()
-            .expect("All parameters are set and valid according to the builder");
+        let stft_params = StftParams::const_new::<2048, 256>();
         Self {
             stft_params,
             median_filter_harmonic: 17,
@@ -165,18 +149,10 @@ impl HpssConfig {
     /// - Strong harmonic filtering
     /// - Moderate percussive filtering
     /// - Harder masking for cleaner tonal isolation
-    ///
-    /// # Panics
-    ///
-    /// Does not panic: the fixed STFT parameters always pass the builder's checks.
     #[inline]
     #[must_use]
     pub fn harmonic() -> Self {
-        let stft_params = StftParamsBuilder::default()
-            .n_fft(crate::nzu!(4096))
-            .hop_size(crate::nzu!(512))
-            .build()
-            .expect("All parameters are set and valid according to the builder");
+        let stft_params = StftParams::const_new::<4096, 512>();
 
         Self {
             stft_params,
@@ -192,18 +168,10 @@ impl HpssConfig {
     /// - Smaller window for reduced latency
     /// - Smaller hop size for responsiveness
     /// - Smaller filters for faster processing
-    ///
-    /// # Panics
-    ///
-    /// Does not panic: the fixed STFT parameters always pass the builder's checks.
     #[inline]
     #[must_use]
     pub fn realtime() -> Self {
-        let stft_params = StftParamsBuilder::default()
-            .n_fft(crate::nzu!(1024))
-            .hop_size(crate::nzu!(256))
-            .build()
-            .expect("All parameters are set and valid according to the builder");
+        let stft_params = StftParams::const_new::<1024, 256>();
 
         Self {
             stft_params,
@@ -231,11 +199,12 @@ impl HpssConfig {
     /// use audio_samples::operations::hpss::HpssConfig;
     ///
     /// let mut config = HpssConfig::default();
-    /// config.set_stft_params(nzu!(1024), nzu!(256)).unwrap();
+    /// config.set_stft_params(nzu!(1024), nzu!(256))?;
     /// assert_eq!(config.stft_params.n_fft(), nzu!(1024));
     ///
     /// assert!(config.set_stft_params(nzu!(256), nzu!(1024)).is_err());
     /// assert_eq!(config.stft_params.n_fft(), nzu!(1024));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn set_stft_params(
@@ -380,16 +349,13 @@ impl HpssConfig {
     ///
     /// This equals the number of rows of [`AudioTransforms::stft`] for these
     /// parameters, for even and odd `n_fft` alike.
-    ///
-    /// # Panics
-    ///
-    /// Never panics in practice: `n_fft >= 1`, so `n_fft / 2 + 1 >= 1` and cannot overflow.
     #[inline]
     #[must_use]
     pub const fn num_freq_bins(&self) -> NonZeroUsize {
         // A real FFT of length n has floor(n/2) + 1 non-negative-frequency bins.
         let n = self.stft_params.n_fft().get();
-        NonZeroUsize::new(n / 2 + 1).expect("n_fft >= 1, so n/2 + 1 >= 1 and never overflows")
+        // 1 + n / 2 cannot overflow, so `saturating_add` never saturates.
+        NonZeroUsize::MIN.saturating_add(n / 2)
     }
 
     /// Bin spacing of the STFT in Hz: `sample_rate / n_fft`.
@@ -413,11 +379,7 @@ impl HpssConfig {
 impl Default for HpssConfig {
     #[inline]
     fn default() -> Self {
-        let stft_params = StftParamsBuilder::default()
-            .n_fft(crate::nzu!(2048))
-            .hop_size(crate::nzu!(512))
-            .build()
-            .expect("All parameters are set and valid according to the builder");
+        let stft_params = StftParams::const_new::<2048, 512>();
         Self {
             stft_params,
             median_filter_harmonic: 17,
@@ -750,6 +712,33 @@ fn apply_mask_to_stft<A: AsRef<Array2<Complex<f64>>>>(
 mod tests {
     use super::*;
     use crate::utils::generation::sine_wave;
+
+    /// The presets' compile-time STFT parameters equal what the fallible builder produces.
+    #[test]
+    fn preset_stft_params_match_the_builder() {
+        let presets = [
+            (HpssConfig::default(), 2048, 512),
+            (HpssConfig::musical(), 2048, 512),
+            (HpssConfig::percussive(), 2048, 256),
+            (HpssConfig::harmonic(), 4096, 512),
+            (HpssConfig::realtime(), 1024, 256),
+        ];
+        for (config, n_fft, hop) in presets {
+            let built = StftParamsBuilder::default()
+                .n_fft(NonZeroUsize::new(n_fft).unwrap())
+                .hop_size(NonZeroUsize::new(hop).unwrap())
+                .build()
+                .unwrap();
+            let got = config.stft_params;
+            assert_eq!(got.n_fft(), built.n_fft());
+            assert_eq!(got.hop_size(), built.hop_size());
+            assert_eq!(got.centre(), built.centre());
+            assert_eq!(
+                format!("{:?}", got.window()),
+                format!("{:?}", built.window())
+            );
+        }
+    }
 
     /// `median_filter_1d_view` must give exactly the output of the slice-based
     /// `median_filter_1d` oracle, both for

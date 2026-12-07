@@ -5,6 +5,13 @@
     feature = "peak-picking",
     feature = "vad"
 ))]
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! Regression tests for pitch, key, onset, beat and VAD analysis.
 
 use std::f64::consts::PI;

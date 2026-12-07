@@ -63,8 +63,10 @@ fn db(x: f64) -> f64 {
     20.0 * x.max(1e-300).log10()
 }
 
-fn samples(a: &AudioSamples<'_, f64>) -> Vec<f64> {
-    a.as_slice().expect("mono, contiguous").to_vec()
+fn samples(a: &AudioSamples<'_, f64>) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    Ok(a.as_slice()
+        .ok_or("the samples are not contiguous")?
+        .to_vec())
 }
 
 /// Windowed-sinc low-pass FIR, `2 * half + 1` taps, cutoff `fc` (fraction of fs).
@@ -111,9 +113,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Test signal: a 1 kHz tone (kept) plus a 10 kHz tone (must be removed).
     let keep = sine_wave::<f64>(1_000.0, dur, sample_rate!(48000), 0.5)?;
     let drop = sine_wave::<f64>(10_000.0, dur, sample_rate!(48000), 0.5)?;
-    let x: Vec<f64> = samples(&keep)
+    let x: Vec<f64> = samples(&keep)?
         .iter()
-        .zip(samples(&drop))
+        .zip(samples(&drop)?)
         .map(|(a, b)| a + b)
         .collect();
     let input = AudioSamples::from_mono_vec(
@@ -161,7 +163,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ResamplingQuality::Medium,
         ResamplingQuality::High,
     ] {
-        let y = samples(&resample(&input, sample_rate!(16000), q)?);
+        let y = samples(&resample(&input, sample_rate!(16000), q)?)?;
         assert_eq!(y.len(), 4_000); // ceil(12000 / 3)
         let g1 = db(tone_amplitude(&y[mid.clone()], 1_000.0, fs_out) / 0.5);
         let rej = db(tone_amplitude(&y[mid.clone()], 6_000.0, fs_out) / 0.5);
@@ -190,7 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ResamplingQuality::Medium,
         ResamplingQuality::High,
     ] {
-        let y = samples(&resample(&imp, sample_rate!(16000), q)?);
+        let y = samples(&resample(&imp, sample_rate!(16000), q)?)?;
         let peak = (0..y.len())
             .max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs()))
             .ok_or("nothing to choose from")?;
@@ -261,7 +263,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ResamplingQuality::Medium,
         ResamplingQuality::High,
     ] {
-        let y = samples(&resample(&lo, sample_rate!(48000), q)?);
+        let y = samples(&resample(&lo, sample_rate!(48000), q)?)?;
         let g6 = db(tone_amplitude(&y[mid48.clone()], 6_000.0, fs_in) / 0.5);
         let g10 = db(tone_amplitude(&y[mid48.clone()], 10_000.0, fs_in) / 0.5);
         println!("     {q:>6}: 6 kHz gain {g6:+.2} dB, image at 10 kHz {g10:+.1} dB");

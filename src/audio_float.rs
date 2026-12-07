@@ -9,7 +9,8 @@ use num_traits::{FloatConst, NumAssign};
 
 use crate::repr::SampleRate;
 use crate::{
-    AudioSample, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample,
+    AudioData, AudioSample, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError,
+    ProcessingError, StandardSample,
 };
 
 mod sealed {
@@ -180,12 +181,9 @@ impl AudioFloat for f64 {
 /// The audio as a `(channels, samples)` view of its own sample type (a mono
 /// signal is one row).
 fn audio_rows_view<'a, T: StandardSample>(audio: &'a AudioSamples<'_, T>) -> ArrayView2<'a, T> {
-    if let Some(m) = audio.as_mono() {
-        m.as_view().insert_axis(Axis(0))
-    } else if let Some(m) = audio.as_multi_channel() {
-        m.as_view()
-    } else {
-        unreachable!("audio is either mono or multi-channel")
+    match audio.data() {
+        AudioData::Mono(m) => m.as_view().insert_axis(Axis(0)),
+        AudioData::Multi(m) => m.as_view(),
     }
 }
 
@@ -199,17 +197,6 @@ fn same_type_view<'a, T: 'static, F: 'static>(
         Some(unsafe { std::mem::transmute_copy::<ArrayView2<'a, T>, ArrayView2<'a, F>>(&view) })
     } else {
         None
-    }
-}
-
-/// `rows` as an `Array2<T>` without copying when `F` and `T` are the same
-/// type, else `Err(rows)`.
-fn same_type_array<F: 'static, T: 'static>(rows: Array2<F>) -> Result<Array2<T>, Array2<F>> {
-    if TypeId::of::<T>() == TypeId::of::<F>() {
-        let any: Box<dyn Any> = Box::new(rows);
-        Ok(*any.downcast::<Array2<T>>().expect("the type ids are equal"))
-    } else {
-        Err(rows)
     }
 }
 
@@ -297,9 +284,17 @@ pub(crate) fn float_rows_to_audio<T: StandardSample>(
     if rows.is_empty() {
         return Err(AudioSampleError::empty_data(operation));
     }
-    let converted = match same_type_array::<T::Float, T>(rows) {
-        Ok(same) => same,
-        Err(rows) => rows.mapv(T::from_float),
+    let converted = if TypeId::of::<T>() == TypeId::of::<T::Float>() {
+        // `T` is its own float type: move the rows instead of copying them.
+        let any: Box<dyn Any> = Box::new(rows);
+        *any.downcast::<Array2<T>>().map_err(|_| {
+            ProcessingError::algorithm_failure(
+                operation,
+                "the sample type ids match but the types differ",
+            )
+        })?
+    } else {
+        rows.mapv(T::from_float)
     };
     if converted.nrows() == 1 {
         AudioSamples::new_mono(converted.index_axis_move(Axis(0), 0), sample_rate)

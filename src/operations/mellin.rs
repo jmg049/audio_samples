@@ -9,8 +9,9 @@
 //! use ndarray::{Array1, Axis};
 //!
 //! let y = Array1::from_iter((0..256).map(|i| (-(i as f64) / 64.0).exp())).into_dyn();
-//! let m = mellin_transform(y.view(), &MellinConfig::new(), Axis(0)).unwrap();
+//! let m = mellin_transform(y.view(), &MellinConfig::new(), Axis(0))?;
 //! assert!(m.len() > 100);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## How it works

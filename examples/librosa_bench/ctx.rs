@@ -23,9 +23,38 @@ pub fn thunk<'a, R>(mut f: impl FnMut() -> R + 'a) -> Option<Thunk<'a>> {
     }))
 }
 
+/// Setup that can fail inside a builder: prints the error with the place it
+/// happened and gives `None`, so the case is skipped instead of timed.
+pub trait OrReport<T> {
+    fn or_report(self) -> Option<T>;
+}
+
+impl<T, E: std::fmt::Display> OrReport<T> for Result<T, E> {
+    #[track_caller]
+    fn or_report(self) -> Option<T> {
+        let at = std::panic::Location::caller();
+        self.map_err(|e| eprintln!("setup failed at {at}: {e}"))
+            .ok()
+    }
+}
+
+impl<T> OrReport<T> for Option<T> {
+    #[track_caller]
+    fn or_report(self) -> Option<T> {
+        if self.is_none() {
+            eprintln!(
+                "setup failed at {}: no value",
+                std::panic::Location::caller()
+            );
+        }
+        self
+    }
+}
+
 /// An audio configuration: `{sr}_{seconds}s_{mono|stereo}_{f32|f64}`.
 pub struct AudioCtx<F: AudioFloat> {
     pub sr: u32,
+    rate: SampleRate,
     pub seconds: u32,
     pub channels: usize,
     /// The signal (same samples as the Python half).
@@ -36,13 +65,18 @@ pub struct AudioCtx<F: AudioFloat> {
 }
 
 impl<F: AudioFloat> AudioCtx<F> {
-    pub fn load(config: &str, signals: &str) -> Self {
+    pub fn load(config: &str, signals: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let parts: Vec<&str> = config.split('_').collect();
-        let sr: u32 = parts[0].parse().expect("rate");
-        let seconds: u32 = parts[1].trim_end_matches('s').parse().expect("seconds");
-        let channels = if parts[2] == "mono" { 1 } else { 2 };
+        let [rate_part, seconds_part, layout, ..] = parts[..] else {
+            return Err(
+                format!("configuration {config}: expected rate_seconds_layout_type").into(),
+            );
+        };
+        let sr: u32 = rate_part.parse()?;
+        let seconds: u32 = seconds_part.trim_end_matches('s').parse()?;
+        let channels = if layout == "mono" { 1 } else { 2 };
         let path = format!("{signals}/sig_{sr}_{seconds}s_{channels}ch.f64");
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
         let v: Vec<F> = bytes
             .as_chunks::<8>()
             .0
@@ -50,25 +84,26 @@ impl<F: AudioFloat> AudioCtx<F> {
             .map(|b| F::of(f64::from_le_bytes(*b)))
             .collect();
         let n = v.len() / channels;
-        let y = Array2::from_shape_vec((channels, n), v).unwrap();
-        let rate = SampleRate::new(sr).unwrap();
+        let y = Array2::from_shape_vec((channels, n), v)?;
+        let rate = SampleRate::new(sr).ok_or("the sample rate must be greater than 0")?;
         let audio = if channels == 1 {
-            AudioSamples::new_mono(y.row(0).to_owned(), rate).unwrap()
+            AudioSamples::new_mono(y.row(0).to_owned(), rate)?
         } else {
-            AudioSamples::new_multi_channel(y.clone(), rate).unwrap()
+            AudioSamples::new_multi_channel(y.clone(), rate)?
         };
-        Self {
+        Ok(Self {
             sr,
+            rate,
             seconds,
             channels,
             audio,
             y,
             d: OnceCell::new(),
-        }
+        })
     }
 
     pub fn rate(&self) -> SampleRate {
-        SampleRate::new(self.sr).unwrap()
+        self.rate
     }
 
     /// Samples per channel.
@@ -82,19 +117,22 @@ impl<F: AudioFloat> AudioCtx<F> {
     }
 
     /// `librosa.stft(y)` with librosa's defaults, `(channels, 1025, frames)`.
-    pub fn stft(&self) -> &Array3<Complex<F>> {
-        self.d
-            .get_or_init(|| self.audio.stft_matrix(&StftConfig::librosa()).unwrap())
+    pub fn stft(&self) -> Option<&Array3<Complex<F>>> {
+        if self.d.get().is_none() {
+            let d = self.audio.stft_matrix(&StftConfig::librosa()).or_report()?;
+            let _ = self.d.set(d);
+        }
+        self.d.get()
     }
 
     /// `|stft|`.
-    pub fn s_mag(&self) -> Array3<F> {
-        self.stft().mapv(|c| c.norm())
+    pub fn s_mag(&self) -> Option<Array3<F>> {
+        Some(self.stft()?.mapv(|c| c.norm()))
     }
 
     /// `|stft|^2`.
-    pub fn s_pow(&self) -> Array3<F> {
-        self.stft().mapv(|c| c.norm_sqr())
+    pub fn s_pow(&self) -> Option<Array3<F>> {
+        Some(self.stft()?.mapv(|c| c.norm_sqr()))
     }
 }
 

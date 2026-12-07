@@ -32,35 +32,36 @@ for k in 0..16 {
         y[k * sr / 2 + n] = (-(n as f32) / 30.0).exp();
     }
 }
-let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
+let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
 
 // D = librosa.stft(y): the channel axis is always there.
-let d = audio.stft_matrix(&StftConfig::librosa()).unwrap();
+let d = audio.stft_matrix(&StftConfig::librosa())?;
 assert_eq!(d.dim().0, 1);
 assert_eq!(d.dim().1, 1025);
 
 // S = librosa.feature.melspectrogram(y=y, sr=sr)
-let s = audio.melspectrogram(&MelSpectrogramConfig::librosa()).unwrap();
+let s = audio.melspectrogram(&MelSpectrogramConfig::librosa())?;
 assert_eq!(s.dim().1, 128);
 
 // S_db = librosa.power_to_db(S, ref=np.max)
 let db = DbConfig { reference: DbReference::Max, ..DbConfig::librosa_power() };
-let s_db = power_to_db(&s, &db).unwrap();
+let s_db = power_to_db(&s, &db)?;
 assert!(s_db.iter().all(|&v| v >= -80.0 - 1e-3));
 
 // mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13)
 let cfg = MfccConfig { n_mfcc: audio_samples::nzu!(13), ..MfccConfig::librosa() };
-let mfcc = audio.mfcc_frames(&cfg).unwrap();
+let mfcc = audio.mfcc_frames(&cfg)?;
 assert_eq!(mfcc.dim().1, 13);
 
 // librosa.onset.onset_detect(y=y, sr=sr, units="time")
-let onsets = audio.onset_detect(&OnsetDetectConfig::librosa()).unwrap().times();
+let onsets = audio.onset_detect(&OnsetDetectConfig::librosa())?.times();
 assert!(onsets.len() >= 15);
 
 // tempo, beats = librosa.beat.beat_track(y=y, sr=sr, units="time")
-let track = audio.beat_track(&BeatTrackConfig::librosa()).unwrap();
+let track = audio.beat_track(&BeatTrackConfig::librosa())?;
 assert!((track.tempo - 120.0).abs() < 5.0);
 assert!(!track.beats.times().is_empty());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Defaults and presets
@@ -99,15 +100,16 @@ use audio_samples::{AudioEffects, AudioSamples, AudioSpectrum, MfccConfig, StftC
 use ndarray::{Array1, Array3};
 
 let y = Array1::<i16>::from_shape_fn(22050, |i| ((i as f32 * 0.05).sin() * 8000.0) as i16);
-let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
+let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
 
 // i16 audio: f32 features, computed in f32.
-let mfcc: Array3<f32> = audio.mfcc_frames(&MfccConfig::librosa()).unwrap();
+let mfcc: Array3<f32> = audio.mfcc_frames(&MfccConfig::librosa())?;
 assert_eq!(mfcc.dim().0, 1);
 
 // An effect returns i16 audio again.
-let stretched: AudioSamples<'static, i16> = audio.time_stretch(1.25, &StftConfig::librosa()).unwrap();
+let stretched: AudioSamples<'static, i16> = audio.time_stretch(1.25, &StftConfig::librosa())?;
 assert_eq!(stretched.samples_per_channel().get(), 17640);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Results that are bool
@@ -121,8 +123,9 @@ use audio_samples::operations::sequence::{RecurrenceConfig, recurrence_matrix};
 use ndarray::Array2;
 
 let features = Array2::<f32>::from_shape_fn((4, 30), |(i, j)| ((i * 7 + j * 13) % 11) as f32);
-let links: Array2<bool> = recurrence_matrix(features.view(), &RecurrenceConfig::default()).unwrap();
+let links: Array2<bool> = recurrence_matrix(features.view(), &RecurrenceConfig::default())?;
 assert_eq!(links.dim(), (30, 30));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Reading files
@@ -169,15 +172,16 @@ cqt_frequencies_into(&mut freqs, 32.703195662574764, nzu!(12), 0.0);
 assert!((freqs[12] - 2.0 * freqs[0]).abs() < 1e-9);
 
 let mut lengths = vec![0.0f64; 84];
-wavelet_lengths_into(&freqs, 22050.0, &WaveletConfig::librosa(), &mut lengths).unwrap();
+wavelet_lengths_into(&freqs, 22050.0, &WaveletConfig::librosa(), &mut lengths)?;
 assert!(lengths[0] > lengths[83]);
 
-assert_eq!(midi_to_note_static(69).unwrap(), "A4");
+assert_eq!(midi_to_note_static(69)?, "A4");
 
 // librosa.util.frame(x, frame_length=4, hop_length=2): a view, no copy.
 let x: Vec<f32> = (0..10).map(|i| i as f32).collect();
-let frames = frame_view(&x, nzu!(4), nzu!(2)).unwrap();
+let frames = frame_view(&x, nzu!(4), nzu!(2))?;
 assert_eq!(frames.dim(), (4, 4));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Checking a port

@@ -41,13 +41,14 @@
 //!         y[k * sr / 2 + n] = (-(n as f32) / 30.0).exp();
 //!     }
 //! }
-//! let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
+//! let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
 //!
-//! let onsets = audio.onset_detect(&OnsetDetectConfig::librosa()).unwrap();
+//! let onsets = audio.onset_detect(&OnsetDetectConfig::librosa())?;
 //! assert!(onsets.len() >= 7);
 //!
-//! let beats = audio.beat_track(&BeatTrackConfig::librosa()).unwrap();
+//! let beats = audio.beat_track(&BeatTrackConfig::librosa())?;
 //! assert!((beats.tempo - 120.0).abs() < 5.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Conventions
@@ -393,7 +394,8 @@ impl Aggregate {
 /// use audio_samples::operations::rhythm::{Aggregate, OnsetStrengthConfig};
 ///
 /// let cfg = OnsetStrengthConfig::new().with_lag(nzu!(2)).with_aggregate(Some(Aggregate::Median));
-/// assert_eq!(cfg.hop_length().unwrap().get(), 512);
+/// assert_eq!(cfg.hop_length()?.get(), 512);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnsetStrengthConfig {
@@ -616,11 +618,11 @@ fn contiguous_rows<F>(m: ArrayView2<'_, F>) -> Option<Vec<&[F]>> {
 /// use ndarray::Array3;
 ///
 /// let s = Array3::from_shape_fn((1, 8, 10), |(_, b, t)| if t >= 5 { b as f64 } else { 0.0 });
-/// let env = onset_strength_multi_from_db(s.view(), None, &OnsetStrengthConfig::default(), Some(&[0, 4, 8]))
-///     .unwrap();
+/// let env = onset_strength_multi_from_db(s.view(), None, &OnsetStrengthConfig::default(), Some(&[0, 4, 8]))?;
 /// assert_eq!(env.dim(), (1, 2, 10));
 /// // The rise at frame 5 (mean of bins 4..8) lands at frame 5 - lag + (lag + 2048 / 1024) = 7.
 /// assert_eq!(env[[0, 1, 7]], 5.5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn onset_strength_multi_from_db<F: AudioFloat>(
     s_db: ArrayView3<'_, F>,
@@ -672,10 +674,10 @@ pub fn onset_strength_multi_from_db<F: AudioFloat>(
 ///
 /// let s = Array3::from_shape_fn((1, 8, 10), |(_, b, t)| if t >= 5 { b as f64 } else { 0.0 });
 /// let bands = [Slice::new(0, Some(4), 1), Slice::new(4, None, 2)];
-/// let env = onset_strength_multi_from_db_slices(s.view(), None, &OnsetStrengthConfig::default(), &bands)
-///     .unwrap();
+/// let env = onset_strength_multi_from_db_slices(s.view(), None, &OnsetStrengthConfig::default(), &bands)?;
 /// assert_eq!(env.dim(), (1, 2, 10));
 /// assert_eq!(env[[0, 1, 7]], 5.0); // the mean of bins 4 and 6
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn onset_strength_multi_from_db_slices<F: AudioFloat>(
     s_db: ArrayView3<'_, F>,
@@ -779,7 +781,10 @@ fn onset_multi_bands<F: AudioFloat>(
             // lag or the padding fills the output.)
             for (i, band) in bands.iter().enumerate().filter(|_| len > 0) {
                 let mut orow = oc.row_mut(i);
-                let acc = &mut orow.as_slice_mut().expect("standard layout")[pad..pad + len];
+                let acc = &mut orow
+                    .as_slice_mut()
+                    .ok_or_else(|| LayoutError::non_contiguous("onset_multi_bands"))?
+                    [pad..pad + len];
                 for b in band.iter() {
                     let (sr, rr) = (&srows[b][lag..lag + len], &rrows[b][..len]);
                     for ((a, &x), &y) in acc.iter_mut().zip(sr).zip(rr) {
@@ -866,9 +871,10 @@ fn onset_multi_bands<F: AudioFloat>(
 /// use ndarray::Array3;
 ///
 /// let s = Array3::from_shape_fn((2, 4, 6), |(c, _, t)| (c * t) as f64);
-/// let env = onset_strength_from_db(s.view(), &OnsetStrengthConfig::default()).unwrap();
+/// let env = onset_strength_from_db(s.view(), &OnsetStrengthConfig::default())?;
 /// assert_eq!(env.dim(), (2, 6));
 /// assert_eq!(env[[1, 5]], 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn onset_strength_from_db<F: AudioFloat>(
     s_db: ArrayView3<'_, F>,
@@ -1047,7 +1053,8 @@ impl PeakPickConfig {
 /// let cfg = PeakPickConfig { pre_max: 1, post_max: 2, pre_avg: 2, post_avg: 3, delta: 0.1, wait: 0,
 ///     method: PeakPickMethod::Greedy };
 /// // 0.2 at index 6 is a local maximum but not 0.1 above its local mean (0.275).
-/// assert_eq!(peak_pick(&x, &cfg).unwrap(), vec![1, 4]);
+/// assert_eq!(peak_pick(&x, &cfg)?, vec![1, 4]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1397,9 +1404,9 @@ impl OnsetDetectConfig {
 /// let mut env = vec![0.0_f64; 40];
 /// env[10] = 1.0;
 /// env[25] = 0.8;
-/// let onsets = onset_detect_from_envelope(&env, 22050.0, nzu!(512), &OnsetDetectConfig::librosa(), None)
-///     .unwrap();
+/// let onsets = onset_detect_from_envelope(&env, 22050.0, nzu!(512), &OnsetDetectConfig::librosa(), None)?;
 /// assert_eq!(onsets, vec![10, 25]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn onset_detect_from_envelope<F: AudioFloat>(
     envelope: &[F],
@@ -1666,11 +1673,11 @@ fn linear_ramp_pad<F: AudioFloat>(x: &[F], w: usize, out: &mut Vec<F>) {
 /// use ndarray::Array2;
 ///
 /// let env = Array2::from_shape_fn((1, 200), |(_, t)| if t % 10 == 0 { 1.0 } else { 0.0 });
-/// let tg = tempogram_from_envelope(env.view(), &TempogramConfig::new().with_win_length(nzu!(64)))
-///     .unwrap();
+/// let tg = tempogram_from_envelope(env.view(), &TempogramConfig::new().with_win_length(nzu!(64)))?;
 /// assert_eq!(tg.dim(), (1, 64, 200));
 /// // Strong periodicity at a lag of 10 frames in the middle of the signal.
 /// assert!(tg[[0, 10, 100]] > tg[[0, 5, 100]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1746,7 +1753,9 @@ pub fn tempogram_from_envelope<F: AudioFloat>(
             }
             inv.process_with_scratch(&mut spec, &mut time_buf, &mut s_inv)
                 .map_err(fft_err)?;
-            let dst = dst.as_slice_mut().expect("rows of a standard-layout array");
+            let dst = dst
+                .as_slice_mut()
+                .ok_or_else(|| LayoutError::non_contiguous("tempogram_from_envelope"))?;
             for (d, &v) in dst.iter_mut().zip(&time_buf[..win]) {
                 *d = v * scale;
             }
@@ -1899,8 +1908,9 @@ impl FourierTempogramConfig {
 ///
 /// let env = Array2::from_shape_fn((1, 100), |(_, t)| (t % 8 == 0) as u8 as f64);
 /// let cfg = FourierTempogramConfig::new().with_win_length(nzu!(64));
-/// let ft = fourier_tempogram_from_envelope(env.view(), &cfg).unwrap();
+/// let ft = fourier_tempogram_from_envelope(env.view(), &cfg)?;
 /// assert_eq!(ft.dim(), (1, 33, 101));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fourier_tempogram_from_envelope<F: AudioFloat>(
     envelope: ArrayView2<'_, F>,
@@ -2101,8 +2111,9 @@ impl TempoConfig {
 ///
 /// // A tempogram peaking at lag 22 (about 117 BPM at 22050 Hz / 512).
 /// let tg = Array3::from_shape_fn((1, 100, 3), |(_, k, _)| if k == 22 { 1.0 } else { 0.1 });
-/// let bpm = tempo_from_tempogram(tg.view(), 22050.0, nzu!(512), &TempoConfig::default()).unwrap();
+/// let bpm = tempo_from_tempogram(tg.view(), 22050.0, nzu!(512), &TempoConfig::default())?;
 /// assert!((bpm[[0, 0]] - 117.45383522727273).abs() < 1e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn tempo_from_tempogram<F: AudioFloat>(
     tempogram: ArrayView3<'_, F>,
@@ -2212,8 +2223,9 @@ pub fn tempo_from_tempogram<F: AudioFloat>(
 ///
 /// // One pulse every 22 frames: ~117 BPM at 22050 Hz / 512.
 /// let env = Array2::from_shape_fn((1, 400), |(_, t)| if t % 22 == 0 { 1.0 } else { 0.0 });
-/// let bpm = tempo_from_envelope(env.view(), 22050.0, nzu!(512), &TempoConfig::default()).unwrap();
+/// let bpm = tempo_from_envelope(env.view(), 22050.0, nzu!(512), &TempoConfig::default())?;
 /// assert!((bpm[[0, 0]] - 117.45).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn tempo_from_envelope<F: AudioFloat>(
     envelope: ArrayView2<'_, F>,
@@ -2634,12 +2646,13 @@ fn trim_beats<F: AudioFloat>(localscore: &[F], beats: &mut [bool], trim: bool) {
 /// use audio_samples::operations::rhythm::beat_track_with_bpm;
 ///
 /// let env: Vec<f64> = (0..200).map(|t| if t % 20 == 5 { 1.0 } else { 0.0 }).collect();
-/// let beats = beat_track_with_bpm(&env, &[129.2], 22050.0 / 512.0, 100.0, true).unwrap();
+/// let beats = beat_track_with_bpm(&env, &[129.2], 22050.0 / 512.0, 100.0, true)?;
 /// // An f32 envelope gives the same frames here.
 /// let env32: Vec<f32> = env.iter().map(|&v| v as f32).collect();
-/// assert_eq!(beat_track_with_bpm(&env32, &[129.2], 22050.0 / 512.0, 100.0, true).unwrap(), beats);
+/// assert_eq!(beat_track_with_bpm(&env32, &[129.2], 22050.0 / 512.0, 100.0, true)?, beats);
 /// // The tracked beat frames.
 /// assert_eq!(beats, vec![5, 25, 45, 65, 85, 105, 125, 145, 165, 182]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2742,9 +2755,10 @@ pub fn beat_track_with_bpm<F: AudioFloat>(
 /// use audio_samples::operations::rhythm::{BeatTrackConfig, beat_track_from_envelope};
 ///
 /// let env: Vec<f64> = (0..300).map(|t| if t % 22 == 3 { 1.0 } else { 0.05 }).collect();
-/// let bt = beat_track_from_envelope(&env, 22050.0, nzu!(512), &BeatTrackConfig::librosa()).unwrap();
+/// let bt = beat_track_from_envelope(&env, 22050.0, nzu!(512), &BeatTrackConfig::librosa())?;
 /// assert!((bt.tempo - 117.45).abs() < 0.01);
 /// assert!(bt.beats.frames.iter().all(|b| b % 22 == 3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn beat_track_from_envelope<F: AudioFloat>(
     envelope: &[F],
@@ -2769,7 +2783,7 @@ pub fn beat_track_from_envelope<F: AudioFloat>(
         Some(b) => b,
         None => {
             let env = ndarray::ArrayView2::from_shape((1, envelope.len()), envelope)
-                .expect("a slice is a valid 1-row array");
+                .map_err(|e| LayoutError::shape_error("beat_track", e))?;
             // `TempoConfig::librosa()` apart from `start_bpm` and `prior`.
             let cfg = TempoConfig {
                 start_bpm: config.start_bpm,
@@ -2974,9 +2988,10 @@ fn complex_max_lex<F: AudioFloat>(values: impl Iterator<Item = Complex<F>>) -> C
 /// use ndarray::Array2;
 ///
 /// let env = Array2::from_shape_fn((1, 400), |(_, t)| if t % 20 == 0 { 1.0 } else { 0.0 });
-/// let pulse = plp_from_envelope(env.view(), 22050.0, nzu!(512), &PlpConfig::default()).unwrap();
+/// let pulse = plp_from_envelope(env.view(), 22050.0, nzu!(512), &PlpConfig::default())?;
 /// assert_eq!(pulse.dim(), (1, 400));
 /// assert!(pulse[[0, 200]] > pulse[[0, 210]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -3049,7 +3064,8 @@ pub fn plp_from_envelope<F: AudioFloat>(
             }
         }
         normalize_in_place(
-            row.as_slice_mut().expect("rows of a standard-layout array"),
+            row.as_slice_mut()
+                .ok_or_else(|| LayoutError::non_contiguous("plp_from_envelope"))?,
             Some(f64::INFINITY),
         );
     }
@@ -3244,10 +3260,10 @@ impl TempogramRatioConfig {
 /// use ndarray::Array2;
 ///
 /// let env = Array2::from_shape_fn((1, 300), |(_, t)| if t % 22 == 0 { 1.0 } else { 0.0 });
-/// let tg = tempogram_from_envelope(env.view(), &TempogramConfig::default()).unwrap();
-/// let r = tempogram_ratio_from_tempogram(tg.view(), 22050.0, nzu!(512), &TempogramRatioConfig::default(), None)
-///     .unwrap();
+/// let tg = tempogram_from_envelope(env.view(), &TempogramConfig::default())?;
+/// let r = tempogram_ratio_from_tempogram(tg.view(), 22050.0, nzu!(512), &TempogramRatioConfig::default(), None)?;
 /// assert_eq!(r.dim(), (1, 13, 300));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -3450,9 +3466,9 @@ impl HybridTempogramConfig {
 /// use ndarray::Array2;
 ///
 /// let env = Array2::from_shape_fn((1, 300), |(_, t)| if t % 22 == 0 { 1.0 } else { 0.0 });
-/// let h = hybrid_tempogram_from_envelope(env.view(), 22050.0, nzu!(512), &HybridTempogramConfig::default())
-///     .unwrap();
+/// let h = hybrid_tempogram_from_envelope(env.view(), 22050.0, nzu!(512), &HybridTempogramConfig::default())?;
 /// assert_eq!(h.dim(), (1, 193, 300));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn hybrid_tempogram_from_envelope<F: AudioFloat>(
     envelope: ArrayView2<'_, F>,
@@ -3551,10 +3567,11 @@ pub fn hybrid_tempogram_from_envelope<F: AudioFloat>(
 ///
 /// let freqs: Vec<f64> = (1..=60).map(|k| 5.0 * k as f64).collect();
 /// let tg = Array3::from_shape_fn((1, 60, 4), |(_, k, _)| if k == 23 || k == 5 { 1.0 } else { 0.0 });
-/// let m = metrogram(tg.view(), &freqs, None, Aggregate::Sum, 0.0).unwrap();
+/// let m = metrogram(tg.view(), &freqs, None, Aggregate::Sum, 0.0)?;
 /// assert_eq!(m.dim(), (1, 4, 4));
 /// // 120 BPM (bin 23) has its quarter, 30 BPM (bin 5), in the tempogram.
 /// assert!(m[[0, 1, 0]] > 0.9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn metrogram<F: AudioFloat>(
     tempogram: ArrayView3<'_, F>,
@@ -3576,6 +3593,10 @@ pub fn metrogram<F: AudioFloat>(
     let mut column = vec![F::zero(); n_f];
     let mut products = Vec::new();
     let mut scratch = Vec::new();
+    let n_h = points.len();
+    let out_buf = out
+        .as_slice_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("metrogram"))?;
     for c in 0..n_ch {
         // Rows of the channel as contiguous slices (copied once if the input
         // rows are strided).
@@ -3583,12 +3604,13 @@ pub fn metrogram<F: AudioFloat>(
         let chan = chan.as_standard_layout();
         let rows: Vec<&[F]> = chan
             .as_slice()
-            .expect("standard layout")
+            .ok_or_else(|| LayoutError::non_contiguous("metrogram"))?
             .chunks_exact(n_t)
             .collect();
         for (h, pts) in points.iter().enumerate() {
-            let mut acc = out.slice_mut(ndarray::s![c, h, ..]);
-            let acc = acc.as_slice_mut().expect("standard layout");
+            // Row `(c, h)` of the standard-layout output.
+            let start = (c * n_h + h) * n_t;
+            let acc = &mut out_buf[start..start + n_t];
             let sum = matches!(aggregate, Aggregate::Sum | Aggregate::Mean);
             if !sum {
                 products.clear();
@@ -3650,10 +3672,11 @@ pub fn metrogram<F: AudioFloat>(
 ///
 /// let freqs: Vec<f64> = (1..=60).map(|k| 5.0 * k as f64).collect();
 /// let tg = Array3::from_shape_fn((1, 60, 4), |(_, k, _)| if k == 23 || k == 5 { 1.0 } else { 0.0 });
-/// let m = metrogram_per_bin(tg.view(), &freqs, None, 0.0).unwrap();
+/// let m = metrogram_per_bin(tg.view(), &freqs, None, 0.0)?;
 /// assert_eq!(m.dim(), (1, 4, 60, 4));
 /// // 120 BPM (bin 23) has its quarter, 30 BPM (bin 5), in the tempogram.
 /// assert_eq!(m[[0, 1, 23, 0]], 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn metrogram_per_bin<F: AudioFloat>(
     tempogram: ArrayView3<'_, F>,
@@ -3675,12 +3698,14 @@ pub fn metrogram_per_bin<F: AudioFloat>(
         let chan = chan.as_standard_layout();
         let rows: Vec<&[F]> = chan
             .as_slice()
-            .expect("standard layout")
+            .ok_or_else(|| LayoutError::non_contiguous("metrogram_per_bin"))?
             .chunks_exact(n_t)
             .collect();
         for (h, pts) in points.iter().enumerate() {
             let mut plane = out.slice_mut(ndarray::s![c, h, .., ..]);
-            let plane = plane.as_slice_mut().expect("standard layout");
+            let plane = plane
+                .as_slice_mut()
+                .ok_or_else(|| LayoutError::non_contiguous("metrogram_per_bin"))?;
             for ((f, b), prod) in pts.iter().enumerate().zip(plane.chunks_exact_mut(n_t)) {
                 metrogram_product(b, &rows, f, fill, prod);
             }
@@ -3920,9 +3945,10 @@ pub trait AudioRhythm {
     /// for n in 11025..11225 {
     ///     y[n] = 0.5;
     /// }
-    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
-    /// let onsets = audio.onset_detect(&OnsetDetectConfig::librosa()).unwrap();
+    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
+    /// let onsets = audio.onset_detect(&OnsetDetectConfig::librosa())?;
     /// assert!(onsets.times().iter().any(|t| (t - 0.5).abs() < 0.05));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn onset_detect(&self, config: &OnsetDetectConfig) -> AudioSampleResult<FrameEvents>;
 
@@ -4011,9 +4037,10 @@ pub trait AudioRhythm {
     ///         y[k * sr / 2 + n] = 0.8;
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
-    /// let bpm = audio.tempo(&TempoConfig::librosa()).unwrap();
+    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
+    /// let bpm = audio.tempo(&TempoConfig::librosa())?;
     /// assert!((bpm[[0, 0]] - 120.0).abs() < 5.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn tempo(&self, config: &TempoConfig) -> AudioSampleResult<Array2<f64>>;
 
@@ -4044,9 +4071,10 @@ pub trait AudioRhythm {
     ///         y[k * sr / 2 + n] = 0.8;
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050)).unwrap();
-    /// let bt = audio.beat_track(&BeatTrackConfig::librosa()).unwrap();
+    /// let audio = AudioSamples::new_mono(y, sample_rate!(22050))?;
+    /// let bt = audio.beat_track(&BeatTrackConfig::librosa())?;
     /// assert!(bt.beats.len() >= 8);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn beat_track(&self, config: &BeatTrackConfig) -> AudioSampleResult<BeatTrack>;
 

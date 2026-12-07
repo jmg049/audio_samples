@@ -28,23 +28,23 @@
 //! let audio = AudioSamples::new_multi_channel(
 //!     array![[0.1f32, 0.2, 0.3], [-0.1, -0.2, -0.3]],
 //!     sample_rate!(16000),
-//! )
-//! .unwrap();
-//! let data_ptr = audio.as_slice().unwrap().as_ptr();
+//! )?;
+//! let data_ptr = audio.as_slice().ok_or("the samples are not contiguous")?.as_ptr();
 //!
-//! let tensor = audio.into_dlpack().unwrap();
+//! let tensor = audio.into_dlpack()?;
 //! assert_eq!(tensor.shape(), &[2, 3]);
 //!
 //! // Read it in place.
-//! let view = tensor.as_audio::<f32>(sample_rate!(16000)).unwrap();
+//! let view = tensor.as_audio::<f32>(sample_rate!(16000))?;
 //! assert_eq!(view.samples_per_channel().get(), 3);
 //!
 //! // Asking for another sample type is an error.
 //! assert!(tensor.as_audio::<i16>(sample_rate!(16000)).is_err());
 //!
 //! // Taking back a tensor this crate made does not copy.
-//! let back = tensor.into_audio::<f32>(sample_rate!(16000)).unwrap();
-//! assert_eq!(back.as_slice().unwrap().as_ptr(), data_ptr);
+//! let back = tensor.into_audio::<f32>(sample_rate!(16000))?;
+//! assert_eq!(back.as_slice().ok_or("the samples are not contiguous")?.as_ptr(), data_ptr);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Using it with candle, ort and tch

@@ -20,7 +20,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The 880 Hz component should show up as less important once masked by 440 Hz.
     let fundamental = sine_wave::<f32>(440.0, Duration::from_millis(200), sr, 0.8)?;
     let harmonic = sine_wave::<f32>(880.0, Duration::from_millis(200), sr, 0.2)?;
-    let signal = fundamental + harmonic;
+    let signal = (fundamental + harmonic)?;
 
     println!("=== Psychoacoustic Analysis ===");
     println!(

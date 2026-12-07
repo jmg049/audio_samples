@@ -847,9 +847,11 @@ impl LookaheadBuffer {
     /// ```
     /// use audio_samples::operations::dynamic_range::LookaheadBuffer;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // 10 ms lookahead at 44100 Hz
-    /// let buf = LookaheadBuffer::new(NonZeroUsize::new(441).unwrap());
+    /// let buf = LookaheadBuffer::new(nzu!(441));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -882,12 +884,14 @@ impl LookaheadBuffer {
     /// ```
     /// use audio_samples::operations::dynamic_range::LookaheadBuffer;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let mut buf = LookaheadBuffer::new(NonZeroUsize::new(3).unwrap());
+    /// let mut buf = LookaheadBuffer::new(nzu!(3));
     /// assert_eq!(buf.process(1.0), 0.0); // filling
     /// assert_eq!(buf.process(2.0), 0.0); // filling
     /// assert_eq!(buf.process(3.0), 0.0); // filling
     /// assert_eq!(buf.process(4.0), 1.0); // first delayed output
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn process(&mut self, input: f64) -> f64 {
@@ -934,10 +938,12 @@ impl LookaheadBuffer {
     /// ```
     /// use audio_samples::operations::dynamic_range::LookaheadBuffer;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let buf = LookaheadBuffer::new(NonZeroUsize::new(4).unwrap());
+    /// let buf = LookaheadBuffer::new(nzu!(4));
     /// // Newly created buffer contains all zeros.
     /// assert_eq!(buf.peek(), 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     #[must_use]
@@ -955,11 +961,13 @@ impl LookaheadBuffer {
     /// ```
     /// use audio_samples::operations::dynamic_range::LookaheadBuffer;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let mut buf = LookaheadBuffer::new(NonZeroUsize::new(2).unwrap());
+    /// let mut buf = LookaheadBuffer::new(nzu!(2));
     /// buf.process(0.5);
     /// buf.reset();
     /// assert_eq!(buf.peek(), 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn reset(&mut self) {
@@ -1194,9 +1202,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let config = CompressorConfig::vocal();
-    /// audio.apply_compressor_in_place(&config).unwrap();
+    /// audio.apply_compressor_in_place(&config)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_compressor_in_place(&mut self, config: &CompressorConfig) -> AudioSampleResult<()> {
         let sample_rate = self.sample_rate_hz();
@@ -1252,9 +1261,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let config = LimiterConfig::mastering();
-    /// audio.apply_limiter_in_place(&config).unwrap();
+    /// audio.apply_limiter_in_place(&config)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_limiter_in_place(&mut self, config: &LimiterConfig) -> AudioSampleResult<()> {
         let sample_rate = self.sample_rate_hz();
@@ -1317,15 +1327,16 @@ where
     /// let mut audio = AudioSamples::new_mono(
     ///     Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]),
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let sidechain = AudioSamples::new_mono(
     ///     Array1::from_vec(vec![0.0f32, 1.0, 0.0, 1.0, 0.0]),
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let mut config = CompressorConfig::new();
     /// config.side_chain.enable();
-    /// audio.apply_compressor_sidechain_in_place(&config, &sidechain).unwrap();
+    /// audio.apply_compressor_sidechain_in_place(&config, &sidechain)?;
     /// assert_eq!(audio.samples_per_channel().get(), 5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_compressor_sidechain_in_place(
         &mut self,
@@ -1388,15 +1399,16 @@ where
     /// let mut audio = AudioSamples::new_mono(
     ///     Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]),
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let sidechain = AudioSamples::new_mono(
     ///     Array1::from_vec(vec![0.0f32, 1.0, 0.0, 1.0, 0.0]),
     ///     sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let mut config = LimiterConfig::default();
     /// config.side_chain.enable();
-    /// audio.apply_limiter_sidechain_in_place(&config, &sidechain).unwrap();
+    /// audio.apply_limiter_sidechain_in_place(&config, &sidechain)?;
     /// assert_eq!(audio.samples_per_channel().get(), 5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_limiter_sidechain_in_place(
         &mut self,
@@ -1449,16 +1461,17 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     Array1::from_elem(10, 0.5f32), sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     /// let config = CompressorConfig::new();
     /// let levels = [-40.0f64, -20.0, -12.0, 0.0];
     /// let curve = audio.get_compression_curve(
     ///     &config,
-    ///     NonEmptySlice::new(&levels).unwrap(),
-    /// ).unwrap();
+    ///     NonEmptySlice::new(&levels).ok_or("the input is empty")?,
+    /// )?;
     /// assert_eq!(curve.len(), 4);
     /// // Levels above the threshold are reduced (output < input)
     /// assert!(curve[3] < 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn get_compression_curve(
         &self,
@@ -1517,11 +1530,12 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]);
-    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// let config = CompressorConfig::new();
-    /// let reductions = audio.get_gain_reduction(&config).unwrap();
+    /// let reductions = audio.get_gain_reduction(&config)?;
     /// assert_eq!(reductions.len(), 5);
     /// assert!(reductions.iter().all(|&r| r >= 0.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn get_gain_reduction(&self, config: &CompressorConfig) -> AudioSampleResult<Vec<f64>> {
         let sample_rate = self.sample_rate_hz();
@@ -1571,9 +1585,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_vec(vec![0.001f32, 0.8, 0.002, 0.9, 0.001]);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Gate at -20 dBFS, ratio 10: 1 dB under the threshold becomes 10 dB under
-    /// audio.apply_gate_in_place(&GateConfig::with_params(-20.0, 10.0, 1.0, 10.0)).unwrap();
+    /// audio.apply_gate_in_place(&GateConfig::with_params(-20.0, 10.0, 1.0, 10.0))?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_gate_in_place(&mut self, config: &GateConfig) -> AudioSampleResult<()> {
         config.validate()?;
@@ -1684,9 +1699,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_vec(vec![0.1f32, 0.8, 0.2, 0.9, 0.1]);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Expand at -20 dBFS with 2:1 ratio
-    /// audio.apply_expander_in_place(&ExpanderConfig::with_params(-20.0, 2.0, 1.0, 10.0)).unwrap();
+    /// audio.apply_expander_in_place(&ExpanderConfig::with_params(-20.0, 2.0, 1.0, 10.0))?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn apply_expander_in_place(&mut self, config: &ExpanderConfig) -> AudioSampleResult<()> {
         config.validate()?;

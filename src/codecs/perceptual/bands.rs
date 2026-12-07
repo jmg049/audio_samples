@@ -21,15 +21,17 @@
 //! # #[cfg(feature = "psychoacoustic")] {
 //! use audio_samples::BandLayout;
 //! use std::num::NonZeroUsize;
+//! use audio_samples::nzu;
 //!
 //! // 24 Bark bands for a 44.1 kHz signal with 1024 MDCT bins.
 //! let layout = BandLayout::bark(
-//!     NonZeroUsize::new(24).unwrap(),
+//!     nzu!(24),
 //!     44100.0,
-//!     NonZeroUsize::new(1024).unwrap(),
+//!     nzu!(1024),
 //! );
 //! assert_eq!(layout.len().get(), 24);
 //! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::num::NonZeroUsize;
@@ -357,11 +359,12 @@ impl BandLayout {
     /// # #[cfg(feature = "psychoacoustic")] {
     /// use audio_samples::BandLayout;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let layout = BandLayout::bark(
-    ///     NonZeroUsize::new(24).unwrap(),
+    ///     nzu!(24),
     ///     44100.0,
-    ///     NonZeroUsize::new(1024).unwrap(),
+    ///     nzu!(1024),
     /// );
     /// assert_eq!(layout.len().get(), 24);
     /// // The bands tile the bins 0..1024.
@@ -372,6 +375,7 @@ impl BandLayout {
     ///     assert_eq!(pair[0].end_bin, pair[1].start_bin);
     /// }
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn bark(n_bands: NonZeroUsize, sample_rate_hz: f32, n_bins: NonZeroUsize) -> Self {
@@ -410,23 +414,25 @@ impl BandLayout {
     /// # #[cfg(feature = "psychoacoustic")] {
     /// use audio_samples::BandLayout;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let layout = BandLayout::mel(
-    ///     NonZeroUsize::new(40).unwrap(),
+    ///     nzu!(40),
     ///     22050.0,
-    ///     NonZeroUsize::new(512).unwrap(),
+    ///     nzu!(512),
     /// );
     /// assert_eq!(layout.len().get(), 40);
     /// assert_eq!(layout.as_slice()[39].end_bin, 512);
     ///
     /// // Eight bins cannot hold 40 bands: empty bands are merged.
     /// let small = BandLayout::mel(
-    ///     NonZeroUsize::new(40).unwrap(),
+    ///     nzu!(40),
     ///     22050.0,
-    ///     NonZeroUsize::new(8).unwrap(),
+    ///     nzu!(8),
     /// );
     /// assert!(small.len().get() <= 8);
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn mel(n_bands: NonZeroUsize, sample_rate_hz: f32, n_bins: NonZeroUsize) -> Self {
@@ -468,11 +474,12 @@ impl BandLayout {
     /// # #[cfg(feature = "psychoacoustic")] {
     /// use audio_samples::BandLayout;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// let layout = BandLayout::erb(
-    ///     NonZeroUsize::new(32).unwrap(),
+    ///     nzu!(32),
     ///     44100.0,
-    ///     NonZeroUsize::new(1024).unwrap(),
+    ///     nzu!(1024),
     /// );
     /// assert_eq!(layout.len().get(), 32);
     /// let bands = layout.as_slice();
@@ -485,12 +492,13 @@ impl BandLayout {
     ///
     /// // Four bins cannot hold 32 bands: empty bands are merged.
     /// let small = BandLayout::erb(
-    ///     NonZeroUsize::new(32).unwrap(),
+    ///     nzu!(32),
     ///     44100.0,
-    ///     NonZeroUsize::new(4).unwrap(),
+    ///     nzu!(4),
     /// );
     /// assert!(small.len().get() <= 4);
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn erb(n_bands: NonZeroUsize, sample_rate_hz: f32, n_bins: NonZeroUsize) -> Self {
@@ -529,9 +537,10 @@ impl BandLayout {
     /// # #[cfg(feature = "psychoacoustic")] {
     /// use audio_samples::BandLayout;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // 20 ms frame at 44.1 kHz → 882 samples → 441 bins
-    /// let layout = BandLayout::celt(44100.0, NonZeroUsize::new(441).unwrap());
+    /// let layout = BandLayout::celt(44100.0, nzu!(441));
     /// assert_eq!(layout.len().get(), 21);
     /// let bands = layout.as_slice();
     /// assert_eq!(bands[0].start_bin, 0);
@@ -540,6 +549,7 @@ impl BandLayout {
     ///     assert!(band.end_bin > band.start_bin);
     /// }
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn celt(sample_rate_hz: f32, n_bins: NonZeroUsize) -> Self {

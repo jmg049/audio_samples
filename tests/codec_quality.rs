@@ -1,3 +1,11 @@
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 /// Round-trip quality tests for the perceptual codec.
 ///
 /// Each test encodes a signal, decodes it, and measures SNR between the

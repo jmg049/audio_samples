@@ -278,7 +278,6 @@ fn op_name_to_method(name: &str) -> String {
     let method = match base {
         "Normalize" => "normalize",
         "Scale" => "scale",
-        "Apply Window" => "apply_window",
         "Apply FIR Filter" => "apply_filter",
         "Apply Window (f64)" => "apply_window_f64",
         "Apply FIR Filter (f64)" => "apply_filter_f64",
@@ -1021,7 +1020,8 @@ window.addEventListener('load', function () {
 </html>
 "#;
 
-#[cfg(all(test, feature = "processing"))]
+#[cfg(test)]
+#[cfg(feature = "processing")]
 mod tests {
     use super::*;
     use crate::sample_rate;
@@ -1147,7 +1147,6 @@ mod tests {
         let mut v = vec![
             Edu::explain_text_normalize(&a, &b),
             Edu::explain_text_scale(&a, &b),
-            Edu::explain_text_apply_window(&a, &b),
             Edu::explain_text_apply_filter(&a, &b),
             Edu::explain_text_apply_window_f64(&a, &b),
             Edu::explain_text_apply_filter_f64(&a, &b),
@@ -1308,7 +1307,7 @@ mod tests {
     #[test]
     fn window_text_has_no_flat_top_and_uses_hann() {
         let a = sample();
-        let text = Edu::explain_text_apply_window(&a, &a);
+        let text = Edu::explain_text_apply_window_f64(&a, &a);
         assert!(!text.to_lowercase().contains("flat-top"));
         assert!(!text.contains("Hanning"));
         assert!(text.contains("Hann"));

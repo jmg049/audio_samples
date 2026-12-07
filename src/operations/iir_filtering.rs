@@ -30,10 +30,11 @@
 //! use audio_samples::operations::types::IirFilterDesign;
 //!
 //! let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
-//! let mut filter = SosFilter::from_design(&design, 44100.0).unwrap();
+//! let mut filter = SosFilter::from_design(&design, 44100.0)?;
 //! let mut block = vec![1.0f64; 256];
 //! filter.process_block(&mut block); // state carries over to the next block
 //! assert!(block[255] > 0.99); // the step response settles at unity DC gain
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## How it works
@@ -763,8 +764,9 @@ impl SosFilter {
     /// let sos = SosFilter::from_sos_coefficients(&[[
     ///     0.00391612666054737, 0.00783225332109474, 0.00391612666054737,
     ///     1.0, -1.815341082704568, 0.8310055893467575,
-    /// ]]).unwrap();
+    /// ]])?;
     /// assert_eq!(sos.sections.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_sos_coefficients(sos: &[[f64; 6]]) -> AudioSampleResult<Self> {
         check_sos_rows(sos)?;
@@ -795,12 +797,14 @@ impl SosFilter {
     /// use audio_samples::operations::iir_filtering::SosFilter;
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1000.0);
-    /// let sos = SosFilter::from_design(&design, 48000.0).unwrap();
-    /// let rows = sos.sos_coefficients().unwrap();
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let sos = SosFilter::from_design(&design, 48000.0)?;
+    /// let rows = sos.sos_coefficients()?;
     /// assert_eq!(rows.len(), 2);
     /// assert_eq!(rows[0][3], 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn sos_coefficients(&self) -> AudioSampleResult<Vec<[f64; 6]>> {
         self.sections
@@ -971,11 +975,13 @@ impl SosFilter {
     /// use audio_samples::operations::iir_filtering::SosFilter;
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1000.0);
-    /// let mut sos = SosFilter::from_design(&design, 44100.0).unwrap();
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let mut sos = SosFilter::from_design(&design, 44100.0)?;
     /// let y = sos.process_sample(1.0);
     /// assert!(y.is_finite());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn from_design(design: &IirFilterDesign, sample_rate: f64) -> AudioSampleResult<SosFilter> {
@@ -1031,13 +1037,15 @@ impl SosFilter {
     /// use audio_samples::operations::iir_filtering::SosFilter;
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1000.0);
-    /// let sos = SosFilter::from_design(&design, 48000.0).unwrap();
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let sos = SosFilter::from_design(&design, 48000.0)?;
     /// let mut x = vec![1.0; 256];
-    /// sos.filtfilt_in_place(&mut x).unwrap();
+    /// sos.filtfilt_in_place(&mut x)?;
     /// // A constant passes a unity-DC-gain low-pass untouched.
     /// assert!(x.iter().all(|v| (v - 1.0).abs() < 1e-9));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -1120,10 +1128,12 @@ impl IirFilterDesign {
     /// ```
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1000.0);
-    /// let sos = design.to_sos(44100.0).unwrap();
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let sos = design.to_sos(44100.0)?;
     /// assert!(!sos.sections.is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn to_sos(&self, sample_rate: f64) -> AudioSampleResult<SosFilter> {
@@ -1142,13 +1152,14 @@ impl IirFilterDesign {
     /// ```
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // Third-order Butterworth low-pass at 1 kHz, fs 48 kHz: one second-order
     /// // and one first-order section.
-    /// let rows = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(3).unwrap(), 1000.0)
-    ///     .sos_coefficients(48000.0)
-    ///     .unwrap();
+    /// let rows = IirFilterDesign::butterworth_lowpass(nzu!(3), 1000.0)
+    ///     .sos_coefficients(48000.0)?;
     /// assert_eq!(rows.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn sos_coefficients(&self, sample_rate: f64) -> AudioSampleResult<Vec<[f64; 6]>> {
         iir_design::design_sos(self, sample_rate)
@@ -1171,12 +1182,14 @@ impl IirFilterDesign {
     /// ```
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(4).unwrap(), 1000.0);
-    /// let (mag, _phase) = design.frequency_response(&[0.0, 1000.0], 48000.0).unwrap();
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
+    /// let (mag, _phase) = design.frequency_response(&[0.0, 1000.0], 48000.0)?;
     /// assert!((mag[0] - 1.0).abs() < 1e-12);
     /// // Butterworth: -3.01 dB at the cutoff.
     /// assert!((mag[1] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn frequency_response(
         &self,
@@ -1295,31 +1308,30 @@ pub(crate) fn apply_sos_to_audio<T: StandardSample>(audio: &mut AudioSamples<'_,
 /// use ndarray::Array2;
 ///
 /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
-/// let mut filter = MultiChannelSosFilter::from_design(&design, 44100.0, channels!(2)).unwrap();
+/// let mut filter = MultiChannelSosFilter::from_design(&design, 44100.0, channels!(2))?;
 ///
 /// // A stereo step, one second long, filtered in chunks of 512 frames.
-/// let whole = AudioSamples::new_multi_channel(Array2::<f32>::ones((2, 44100)), sample_rate!(44100))
-///     .unwrap();
+/// let whole = AudioSamples::new_multi_channel(Array2::<f32>::ones((2, 44100)), sample_rate!(44100))?;
 /// let mut chunks = Vec::new();
 /// for start in (0..44100).step_by(512) {
 ///     let end = (start + 512).min(44100);
-///     let mut chunk = whole.slice_samples(start..end).unwrap().into_owned();
-///     filter.process_in_place(&mut chunk).unwrap();
+///     let mut chunk = whole.slice_samples(start..end)?.into_owned();
+///     filter.process_in_place(&mut chunk)?;
 ///     chunks.push(chunk);
 /// }
 ///
 /// // The chunks match filtering the whole signal at once.
-/// let reference = whole.apply_iir_filter(&design).unwrap();
-/// let tail = reference.slice_samples(44032..44100).unwrap();
-/// assert_eq!(chunks.last().unwrap().to_interleaved_vec(), tail.to_interleaved_vec());
+/// let reference = whole.apply_iir_filter(&design)?;
+/// let tail = reference.slice_samples(44032..44100)?;
+/// assert_eq!(chunks.last().ok_or("no values")?.to_interleaved_vec(), tail.to_interleaved_vec());
 ///
 /// // A chunk with another channel count is an error.
-/// let mut mono = AudioSamples::new_mono(ndarray::Array1::<f32>::ones(64), sample_rate!(44100))
-///     .unwrap();
+/// let mut mono = AudioSamples::new_mono(ndarray::Array1::<f32>::ones(64), sample_rate!(44100))?;
 /// assert!(filter.process_in_place(&mut mono).is_err());
 ///
 /// // Start again from silence, for example at the start of a new stream.
 /// filter.reset();
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct MultiChannelSosFilter {
@@ -1349,8 +1361,9 @@ impl MultiChannelSosFilter {
     ///     0.00391612666054737, 0.00783225332109474, 0.00391612666054737,
     ///     1.0, -1.815341082704568, 0.8310055893467575,
     /// ]];
-    /// let filter = MultiChannelSosFilter::new(&sos, channels!(2)).unwrap();
+    /// let filter = MultiChannelSosFilter::new(&sos, channels!(2))?;
     /// assert_eq!(filter.channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new(sos: &[[f64; 6]], channels: NonZeroU32) -> AudioSampleResult<Self> {
         check_sos_rows(sos)?;
@@ -1379,8 +1392,9 @@ impl MultiChannelSosFilter {
     /// use audio_samples::operations::types::IirFilterDesign;
     ///
     /// let design = IirFilterDesign::butterworth_lowpass(nzu!(4), 1000.0);
-    /// let filter = MultiChannelSosFilter::from_design(&design, 48000.0, channels!(6)).unwrap();
+    /// let filter = MultiChannelSosFilter::from_design(&design, 48000.0, channels!(6))?;
     /// assert_eq!(filter.channels().get(), 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_design(
         design: &IirFilterDesign,
@@ -1405,9 +1419,10 @@ impl MultiChannelSosFilter {
     /// use audio_samples::operations::types::IirFilterDesign;
     ///
     /// let design = IirFilterDesign::butterworth_highpass(nzu!(2), 80.0);
-    /// let sos = SosFilter::from_design(&design, 48000.0).unwrap();
-    /// let filter = MultiChannelSosFilter::from_sos_filter(&sos, channels!(2)).unwrap();
+    /// let sos = SosFilter::from_design(&design, 48000.0)?;
+    /// let filter = MultiChannelSosFilter::from_sos_filter(&sos, channels!(2))?;
     /// assert_eq!(filter.channels().get(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_sos_filter(filter: &SosFilter, channels: NonZeroU32) -> AudioSampleResult<Self> {
         Self::new(&filter.sos_coefficients()?, channels)
@@ -1511,11 +1526,13 @@ where
     /// use audio_samples::operations::types::IirFilterDesign;
     /// use non_empty_slice::NonEmptyVec;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0, 0.0, 1.0, 0.5, -0.5]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.5, -0.5, -1.0, 0.0, 1.0, 0.5, -0.5])?;
     /// let mut audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// let design = IirFilterDesign::butterworth_lowpass(NonZeroUsize::new(2).unwrap(), 1000.0);
+    /// let design = IirFilterDesign::butterworth_lowpass(nzu!(2), 1000.0);
     /// assert!(audio.apply_iir_filter_in_place(&design).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_iir_filter_in_place(&mut self, design: &IirFilterDesign) -> AudioSampleResult<()> {
@@ -1557,16 +1574,18 @@ where
     /// use audio_samples::operations::traits::AudioIirFiltering;
     /// use non_empty_slice::NonEmptyVec;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // Order-2 Butterworth lowpass
-    /// let samples = NonEmptyVec::new(vec![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])?;
     /// let mut audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// assert!(audio.butterworth_lowpass_in_place(NonZeroUsize::new(2).unwrap(), 1000.0).is_ok());
+    /// assert!(audio.butterworth_lowpass_in_place(nzu!(2), 1000.0).is_ok());
     ///
     /// // High-order (8th-order) Butterworth lowpass
-    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200]).unwrap();
+    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200])?;
     /// let mut audio2: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples2, sample_rate!(44100));
-    /// assert!(audio2.butterworth_lowpass_in_place(NonZeroUsize::new(8).unwrap(), 2000.0).is_ok());
+    /// assert!(audio2.butterworth_lowpass_in_place(nzu!(8), 2000.0).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn butterworth_lowpass_in_place(
@@ -1601,16 +1620,18 @@ where
     /// use audio_samples::operations::traits::AudioIirFiltering;
     /// use non_empty_slice::NonEmptyVec;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // Order-2 Butterworth highpass
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])?;
     /// let mut audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// assert!(audio.butterworth_highpass_in_place(NonZeroUsize::new(2).unwrap(), 500.0).is_ok());
+    /// assert!(audio.butterworth_highpass_in_place(nzu!(2), 500.0).is_ok());
     ///
     /// // High-order (6th-order) Butterworth highpass
-    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200]).unwrap();
+    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200])?;
     /// let mut audio2: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples2, sample_rate!(44100));
-    /// assert!(audio2.butterworth_highpass_in_place(NonZeroUsize::new(6).unwrap(), 1500.0).is_ok());
+    /// assert!(audio2.butterworth_highpass_in_place(nzu!(6), 1500.0).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn butterworth_highpass_in_place(
@@ -1649,14 +1670,16 @@ where
     /// use audio_samples::operations::traits::AudioIirFiltering;
     /// use non_empty_slice::NonEmptyVec;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
-    /// let samples = NonEmptyVec::new(vec![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])?;
     /// let mut audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
-    /// assert!(audio.butterworth_bandpass_in_place(NonZeroUsize::new(2).unwrap(), 100.0, 5000.0).is_ok());
+    /// assert!(audio.butterworth_bandpass_in_place(nzu!(2), 100.0, 5000.0).is_ok());
     ///
-    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200]).unwrap();
+    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200])?;
     /// let mut audio2: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples2, sample_rate!(44100));
-    /// assert!(audio2.butterworth_bandpass_in_place(NonZeroUsize::new(4).unwrap(), 800.0, 1200.0).is_ok());
+    /// assert!(audio2.butterworth_bandpass_in_place(nzu!(4), 800.0, 1200.0).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn butterworth_bandpass_in_place(
@@ -1702,26 +1725,28 @@ where
     /// use audio_samples::operations::types::FilterResponse;
     /// use non_empty_slice::NonEmptyVec;
     /// use std::num::NonZeroUsize;
+    /// use audio_samples::nzu;
     ///
     /// // 4th-order Chebyshev Type I lowpass with 0.5 dB ripple
-    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0]).unwrap();
+    /// let samples = NonEmptyVec::new(vec![1.0f32, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0])?;
     /// let mut audio: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples, sample_rate!(44100));
     /// assert!(audio.chebyshev_i_in_place(
-    ///     NonZeroUsize::new(4).unwrap(),
+    ///     nzu!(4),
     ///     1000.0,
     ///     0.5,
     ///     FilterResponse::LowPass,
     /// ).is_ok());
     ///
     /// // 6th-order Chebyshev Type I highpass with 1.0 dB ripple
-    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200]).unwrap();
+    /// let samples2 = NonEmptyVec::new(vec![1.0f32; 200])?;
     /// let mut audio2: AudioSamples<'_, f32> = AudioSamples::from_mono_vec(samples2, sample_rate!(44100));
     /// assert!(audio2.chebyshev_i_in_place(
-    ///     NonZeroUsize::new(6).unwrap(),
+    ///     nzu!(6),
     ///     2000.0,
     ///     1.0,
     ///     FilterResponse::HighPass,
     /// ).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn chebyshev_i_in_place(
@@ -1734,25 +1759,6 @@ where
         let design =
             IirFilterDesign::chebyshev_i(response, order, cutoff_frequency, passband_ripple);
         self.apply_iir_filter_in_place(&design)
-    }
-
-    /// Return the frequency response at the specified frequencies.
-    ///
-    /// Deprecated placeholder: audio samples do not carry a filter, so this
-    /// always returns a flat magnitude-1, phase-0 response. Use
-    /// [`IirFilterDesign::frequency_response`] or
-    /// [`SosFilter::frequency_response`] instead.
-    ///
-    /// # Arguments
-    /// - `frequencies` - Frequencies in Hz at which to compute the response.
-    ///
-    /// # Returns
-    /// `Ok((magnitudes, phases))` where both vectors have the same length as
-    /// `frequencies`; `magnitudes` is all 1.0 and `phases` is all 0.0.
-    #[inline]
-    #[allow(deprecated)]
-    fn frequency_response(&self, frequencies: &[f64]) -> AudioSampleResult<(Vec<f64>, Vec<f64>)> {
-        Ok((vec![1.0; frequencies.len()], vec![0.0; frequencies.len()]))
     }
 }
 

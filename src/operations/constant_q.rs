@@ -460,12 +460,13 @@ fn wavelet_lengths_impl(
 /// use audio_samples::operations::constant_q::{WaveletConfig, wavelet_lengths};
 ///
 /// let freqs: Vec<f64> = (0..12).map(|k| 440.0 * 2f64.powf(k as f64 / 12.0)).collect();
-/// let (lengths, cutoff) = wavelet_lengths(&freqs, 22050.0, &WaveletConfig::default()).unwrap();
+/// let (lengths, cutoff) = wavelet_lengths(&freqs, 22050.0, &WaveletConfig::default())?;
 /// // Q = 1 / alpha with alpha = (2^(2/12) - 1) / (2^(2/12) + 1), i.e. Q = 17.33.
 /// let r = 2f64.powf(2.0 / 12.0);
 /// let q = (r + 1.0) / (r - 1.0);
 /// assert!((lengths[0] - q * 22050.0 / 440.0).abs() < 1e-9);
 /// assert!(cutoff > freqs[11] && cutoff < 22050.0 / 2.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -498,8 +499,9 @@ pub fn wavelet_lengths(
 /// let freqs: Vec<f64> = (0..12).map(|k| 440.0 * 2f64.powf(k as f64 / 12.0)).collect();
 /// let cfg = WaveletConfig::default();
 /// let mut lengths = [0.0; 12];
-/// let cutoff = wavelet_lengths_into(&freqs, 22050.0, &cfg, &mut lengths).unwrap();
-/// assert_eq!((lengths.to_vec(), cutoff), wavelet_lengths(&freqs, 22050.0, &cfg).unwrap());
+/// let cutoff = wavelet_lengths_into(&freqs, 22050.0, &cfg, &mut lengths)?;
+/// assert_eq!((lengths.to_vec(), cutoff), wavelet_lengths(&freqs, 22050.0, &cfg)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn wavelet_lengths_into(
     freqs: &[f64],
@@ -628,12 +630,13 @@ fn wavelet_impl(
 /// use audio_samples::operations::constant_q::{WaveletConfig, wavelet};
 ///
 /// let freqs = [440.0, 466.16, 493.88];
-/// let (filters, lengths) = wavelet(&freqs, 22050.0, &WaveletConfig::default()).unwrap();
+/// let (filters, lengths) = wavelet(&freqs, 22050.0, &WaveletConfig::default())?;
 /// assert_eq!(filters.nrows(), 3);
 /// assert!(filters.ncols().is_power_of_two() && filters.ncols() as f64 >= lengths[0]);
 /// // L1-normalised.
 /// let l1: f64 = filters.row(1).iter().map(|z| z.norm()).sum();
 /// assert!((l1 - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn wavelet(
     freqs: &[f64],
@@ -713,11 +716,12 @@ pub fn smooth_chroma_map(map: &mut Array2<f64>, window: &[f64]) {
 /// use audio_samples::operations::constant_q::{WaveletConfig, wavelet_lengths_with_alpha};
 ///
 /// let cfg = WaveletConfig::default();
-/// let (lengths, _) = wavelet_lengths_with_alpha(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5]).unwrap();
+/// let (lengths, _) = wavelet_lengths_with_alpha(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5])?;
 /// assert!((lengths[0] - 2.0 * lengths[1]).abs() < 1e-9);
 /// // A single frequency: Q = 1 / 0.5, length Q * 22050 / 440.
-/// let (single, _) = wavelet_lengths_with_alpha(&[440.0], 22050.0, &cfg, &[0.5]).unwrap();
+/// let (single, _) = wavelet_lengths_with_alpha(&[440.0], 22050.0, &cfg, &[0.5])?;
 /// assert!((single[0] - 2.0 * 22050.0 / 440.0).abs() < 1e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn wavelet_lengths_with_alpha(
     freqs: &[f64],
@@ -743,8 +747,9 @@ pub fn wavelet_lengths_with_alpha(
 ///
 /// let cfg = WaveletConfig::default();
 /// let mut lengths = [0.0; 2];
-/// wavelet_lengths_with_alpha_into(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5], &mut lengths).unwrap();
+/// wavelet_lengths_with_alpha_into(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5], &mut lengths)?;
 /// assert!((lengths[0] - 2.0 * lengths[1]).abs() < 1e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn wavelet_lengths_with_alpha_into(
     freqs: &[f64],
@@ -806,8 +811,9 @@ pub fn wavelet_lengths_with_alpha_into(
 /// use audio_samples::operations::constant_q::{WaveletConfig, wavelet_with_alpha};
 ///
 /// let cfg = WaveletConfig::default();
-/// let (filters, lengths) = wavelet_with_alpha(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5]).unwrap();
+/// let (filters, lengths) = wavelet_with_alpha(&[440.0, 880.0], 22050.0, &cfg, &[0.5, 0.5])?;
 /// assert_eq!(filters.nrows(), lengths.len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn wavelet_with_alpha(
     freqs: &[f64],
@@ -1987,7 +1993,9 @@ fn icqt_rows<F: AudioFloat>(
             }
         }
     }
-    let mut y = y.expect("at least one octave");
+    let mut y = y.ok_or_else(|| {
+        ProcessingError::algorithm_failure("icqt", "the transform has no octaves to reconstruct")
+    })?;
     if let Some(len) = length {
         let mut fixed = Array2::<F>::zeros((channels, len));
         let n = len.min(y.ncols());
@@ -2035,12 +2043,13 @@ fn icqt_rows<F: AudioFloat>(
 /// use audio_samples::nzu;
 /// use audio_samples::operations::constant_q::cq_to_chroma;
 ///
-/// let m = cq_to_chroma(84, nzu!(12), nzu!(12), None, true).unwrap();
+/// let m = cq_to_chroma(84, nzu!(12), nzu!(12), None, true)?;
 /// assert_eq!(m.dim(), (12, 84));
 /// // CQT bin 0 (C1) and bin 12 (C2) both map to chroma C.
 /// assert_eq!(m[[0, 0]], 1.0);
 /// assert_eq!(m[[0, 12]], 1.0);
 /// assert_eq!(m.sum(), 84.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn cq_to_chroma(
     n_input: usize,
@@ -2701,8 +2710,9 @@ impl TonnetzConfig {
 /// use ndarray::Array3;
 ///
 /// let chroma = Array3::from_shape_fn((1, 12, 50), |(_, k, _)| if k == 9 { 1.0_f64 } else { 0.01 });
-/// let cens = chroma_cens_from_chroma(&chroma, Some(2.0), Some(nzu!(41)), &Window::Hann).unwrap();
+/// let cens = chroma_cens_from_chroma(&chroma, Some(2.0), Some(nzu!(41)), &Window::Hann)?;
 /// assert!((cens[[0, 9, 25]] - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2783,8 +2793,9 @@ pub fn chroma_cens_from_chroma<F: AudioFloat, S: ndarray::Data<Elem = F>>(
 /// // A pure C: angle 0 on every circle (fifths: sin row 0 = 0, cos row 1 = 1).
 /// let mut chroma = Array3::<f64>::zeros((1, 12, 1));
 /// chroma[[0, 0, 0]] = 1.0;
-/// let t = tonnetz_from_chroma(&chroma).unwrap();
+/// let t = tonnetz_from_chroma(&chroma)?;
 /// assert!(t[[0, 0, 0]].abs() < 1e-12 && (t[[0, 1, 0]] - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References

@@ -753,11 +753,12 @@ where
 /// let mut reference = vec![0.0; 12];
 /// reference.extend_from_slice(&signal[..188]);
 ///
-/// let sig = AudioSamples::new_mono(Array1::from(signal), sample_rate!(8000)).unwrap();
-/// let refr = AudioSamples::new_mono(Array1::from(reference), sample_rate!(8000)).unwrap();
-/// let (aligned, offset) = align_signals(&refr, &sig).unwrap();
+/// let sig = AudioSamples::new_mono(Array1::from(signal), sample_rate!(8000))?;
+/// let refr = AudioSamples::new_mono(Array1::from(reference), sample_rate!(8000))?;
+/// let (aligned, offset) = align_signals(&refr, &sig)?;
 /// assert_eq!(offset, 12);
 /// assert_eq!(aligned[12], refr[12]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn align_signals<T>(

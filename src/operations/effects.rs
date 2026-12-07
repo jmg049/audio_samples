@@ -94,7 +94,8 @@ use crate::operations::spectrum::{
 use crate::operations::types::ResamplingQuality;
 use crate::repr::SampleRate;
 use crate::{
-    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, ParameterError, StandardSample,
+    AudioFloat, AudioSampleError, AudioSampleResult, AudioSamples, LayoutError, ParameterError,
+    StandardSample,
 };
 
 fn param_err(parameter: &str, reason: impl ToString) -> AudioSampleError {
@@ -160,8 +161,9 @@ fn total_cmp<F: AudioFloat>(a: &F, b: &F) -> std::cmp::Ordering {
 /// use num_complex::Complex;
 ///
 /// let d = Array3::from_elem((1, 5, 10), Complex::new(1.0, 0.0));
-/// assert_eq!(phase_vocoder(d.view(), 2.0).unwrap().dim(), (1, 5, 5));
-/// assert_eq!(phase_vocoder(d.view(), 0.5).unwrap().dim(), (1, 5, 20));
+/// assert_eq!(phase_vocoder(d.view(), 2.0)?.dim(), (1, 5, 5));
+/// assert_eq!(phase_vocoder(d.view(), 0.5)?.dim(), (1, 5, 20));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -227,8 +229,9 @@ pub fn phase_vocoder<F: AudioFloat>(
 ///
 /// let d = Array3::from_shape_fn((1, 3, 4), |(_, k, t)| Complex::new((k + t) as f64, 1.0));
 /// // Evaluating at the frame positions themselves keeps the magnitudes.
-/// let y = phase_vocoder_at(d.view(), &[0.0, 1.0, 2.0, 3.0]).unwrap();
+/// let y = phase_vocoder_at(d.view(), &[0.0, 1.0, 2.0, 3.0])?;
 /// assert!((y[[0, 2, 3]].norm() - d[[0, 2, 3]].norm()).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn phase_vocoder_at<F: AudioFloat>(
     stft_matrix: ArrayView3<'_, Complex<F>>,
@@ -337,15 +340,21 @@ fn vocoder_by_angle<F: AudioFloat>(
         |c, k, im, re| {
             use crate::utils::vmath::{as_f32, as_f32_slice, atan2_norm_f32};
             // Not the system's atan2f, whose result differs between versions of glibc.
-            let (Some(im), Some(re), Some(angle), Some(norm)) = (
+            if let (Some(im), Some(re), Some(angle), Some(norm)) = (
                 as_f32_slice(im),
                 as_f32_slice(re),
                 as_f32(&mut arg),
                 as_f32(&mut mag_in),
-            ) else {
-                unreachable!("the phase is carried as a phasor for f64");
-            };
-            atan2_norm_f32(im, re, angle, norm);
+            ) {
+                atan2_norm_f32(im, re, angle, norm);
+            } else {
+                // The caller takes this path for `f32` only; any other float type gets
+                // the angle and magnitude from the standard formulas.
+                for (((a, m), &y), &x) in arg.iter_mut().zip(mag_in.iter_mut()).zip(im).zip(re) {
+                    *a = y.atan2(x);
+                    *m = y.hypot(x);
+                }
+            }
             let (arg, mag_in) = (&arg, &mag_in);
             let mut out_row = out.slice_mut(ndarray::s![c, k, ..]);
             let mut phase = arg[i0[0]];
@@ -673,11 +682,12 @@ fn check_coef(coef: f64) -> AudioSampleResult<()> {
 /// ```rust
 /// use audio_samples::operations::effects::preemphasis_with_state;
 ///
-/// let (y, zf) = preemphasis_with_state(&[1.0_f64, 3.0, 0.5], 0.97, None).unwrap();
+/// let (y, zf) = preemphasis_with_state(&[1.0_f64, 3.0, 0.5], 0.97, None)?;
 /// // zi = 2 * 1 - 3 = -1, so y[0] = 1 + (-1) = 0.
 /// assert_eq!(y[0], 0.0);
 /// assert!((y[1] - (3.0 - 0.97)).abs() < 1e-15);
 /// assert!((zf + 0.97 * 0.5).abs() < 1e-15);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn preemphasis_with_state<F: AudioFloat>(
     x: &[F],
@@ -757,9 +767,10 @@ fn preemphasis_into<F: AudioFloat>(
 /// use audio_samples::operations::effects::{deemphasis_with_state, preemphasis_with_state};
 ///
 /// let x = [0.1_f64, -0.4, 0.25, 0.9, -0.3];
-/// let (pre, _) = preemphasis_with_state(&x, 0.97, None).unwrap();
-/// let (back, _) = deemphasis_with_state(&pre, 0.97, None).unwrap();
+/// let (pre, _) = preemphasis_with_state(&x, 0.97, None)?;
+/// let (back, _) = deemphasis_with_state(&pre, 0.97, None)?;
 /// assert!(back.iter().zip(&x).all(|(a, b)| (a - b).abs() < 1e-12));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn deemphasis_with_state<F: AudioFloat>(
     x: &[F],
@@ -879,7 +890,7 @@ fn filter_rows<F: AudioFloat>(
         };
         let dst = dst
             .as_slice_mut()
-            .expect("rows of a new standard-layout array");
+            .ok_or_else(|| LayoutError::non_contiguous("filter output row"))?;
         filter(x, dst)?;
     }
     Ok(out)
@@ -1069,9 +1080,10 @@ impl SilenceConfig {
 /// // Silence, then a loud segment.
 /// let x = Array2::from_shape_fn((1, 4096), |(_, n)| if n >= 2048 { 0.5_f64 } else { 0.0 });
 /// let cfg = SilenceConfig::librosa().with_frame_length(nzu!(512)).with_hop_length(nzu!(256));
-/// let flags = nonsilent_frames(x.view(), &cfg).unwrap();
+/// let flags = nonsilent_frames(x.view(), &cfg)?;
 /// assert_eq!(flags.len(), 17);
 /// assert!(!flags[0] && flags[16]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nonsilent_frames<F: AudioFloat>(
     signal: ArrayView2<'_, F>,
@@ -1082,7 +1094,7 @@ pub fn nonsilent_frames<F: AudioFloat>(
     if len == 0 || n_channels == 0 {
         return Err(AudioSampleError::empty_data("nonsilent_frames"));
     }
-    let rms = silence_frame_rms(signal, config);
+    let rms = silence_frame_rms(signal, config)?;
     let n_frames = rms.ncols();
     let db_cfg = DbConfig::amplitude()
         .with_reference(config.reference)
@@ -1108,7 +1120,7 @@ pub fn nonsilent_frames<F: AudioFloat>(
 fn silence_frame_rms<F: AudioFloat>(
     signal: ArrayView2<'_, F>,
     config: &SilenceConfig,
-) -> Array2<F> {
+) -> AudioSampleResult<Array2<F>> {
     let (n_channels, len) = signal.dim();
     let fl = config.frame_length.get();
     let hop = config.hop_length.get();
@@ -1122,7 +1134,9 @@ fn silence_frame_rms<F: AudioFloat>(
     let blocks = fl.is_multiple_of(hop) && pad.is_multiple_of(hop);
     let mut block_sums = Vec::new();
     for (c, row) in signal.outer_iter().enumerate() {
-        let x = row.to_slice().expect("rows of a standard-layout array");
+        let x = row
+            .to_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("silence frame rms"))?;
         if blocks {
             let (lead, per_frame) = (pad / hop, fl / hop);
             block_sums.clear();
@@ -1154,7 +1168,7 @@ fn silence_frame_rms<F: AudioFloat>(
             *r = (sum / fl_f).sqrt();
         }
     }
-    rms
+    Ok(rms)
 }
 
 /// [`nonsilent_frames`] with a custom reference and channel combination given as
@@ -1191,10 +1205,13 @@ fn silence_frame_rms<F: AudioFloat>(
 ///     x.view(),
 ///     &cfg,
 ///     |_rms| Ok(1.0),
-///     |db| Ok(db.mean_axis(Axis(0)).unwrap()),
-/// )
-/// .unwrap();
+///     |db| {
+///         db.mean_axis(Axis(0))
+///             .ok_or_else(|| audio_samples::AudioSampleError::empty_data("mean over channels"))
+///     },
+/// )?;
 /// assert!(!flags[0] && flags[16]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nonsilent_frames_with<F, R, A>(
     signal: ArrayView2<'_, F>,
@@ -1212,7 +1229,7 @@ where
     if len == 0 || n_channels == 0 {
         return Err(AudioSampleError::empty_data("nonsilent_frames"));
     }
-    let rms = silence_frame_rms(signal, config);
+    let rms = silence_frame_rms(signal, config)?;
     let db_cfg = DbConfig::amplitude()
         .with_reference(DbReference::Value(reference(rms.view())?))
         .with_top_db(None)
@@ -1529,10 +1546,11 @@ fn pow_fast<F: AudioFloat>(x: F, p: f64, p_f: F) -> F {
 ///
 /// let x = array![3.0_f64, 0.0, 1.0];
 /// let r = array![4.0_f64, 0.0, 1.0];
-/// let m = softmask(&x, &r, 2.0, true).unwrap();
+/// let m = softmask(&x, &r, 2.0, true)?;
 /// assert!((m[0] - 9.0 / 25.0).abs() < 1e-15);
 /// assert_eq!(m[1], 0.5);
-/// assert_eq!(softmask(&x, &r, f64::INFINITY, false).unwrap(), array![0.0, 0.0, 0.0]);
+/// assert_eq!(softmask(&x, &r, f64::INFINITY, false)?, array![0.0, 0.0, 0.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn softmask<F, S1, S2, D>(
     x: &ArrayBase<S1, D>,
@@ -1848,9 +1866,10 @@ impl HpssMaskConfig {
 ///
 /// // A horizontal line (harmonic) in an otherwise empty spectrogram.
 /// let s = Array3::from_shape_fn((1, 40, 50), |(_, k, _)| if k == 20 { 1.0_f64 } else { 0.0 });
-/// let (mh, mp) = hpss_masks(s.view(), &HpssMaskConfig::default()).unwrap();
+/// let (mh, mp) = hpss_masks(s.view(), &HpssMaskConfig::default())?;
 /// assert_eq!(mh[[0, 20, 25]], 1.0);
 /// assert_eq!(mp[[0, 20, 25]], 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1916,8 +1935,9 @@ pub fn hpss_masks<F: AudioFloat>(
 /// use ndarray::Array3;
 ///
 /// let s = Array3::from_shape_fn((1, 64, 64), |(_, k, t)| if k == 10 || t == 32 { 1.0_f64 } else { 0.0 });
-/// let (h, p) = hpss_magnitude(s.view(), &HpssMaskConfig::default()).unwrap();
+/// let (h, p) = hpss_magnitude(s.view(), &HpssMaskConfig::default())?;
 /// assert!(h[[0, 10, 5]] > 0.9 && p[[0, 40, 32]] > 0.9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn hpss_magnitude<F: AudioFloat>(
     magnitude: ArrayView3<'_, F>,
@@ -2295,13 +2315,14 @@ impl GriffinLimConfig {
 ///
 /// let x = Array2::from_shape_fn((1, 4000), |(_, n)| (n as f64 * 0.07).sin());
 /// let cfg = StftConfig::new().with_n_fft(nzu!(512));
-/// let mag = stft(x.view(), &cfg).unwrap().mapv(|z| z.norm());
+/// let mag = stft(x.view(), &cfg)?.mapv(|z| z.norm());
 /// let gl = GriffinLimConfig::new()
 ///     .with_stft(cfg)
 ///     .with_init(GriffinLimInit::Random(Some(0)))
 ///     .with_length(Some(4000));
-/// let y = griffinlim(mag.view(), &gl).unwrap();
+/// let y = griffinlim(mag.view(), &gl)?;
 /// assert_eq!(y.dim(), (1, 4000));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2420,8 +2441,9 @@ pub enum NnAggregate {
 /// let mut rec = Array2::zeros((3, 3));
 /// rec[[1, 0]] = 1.0;
 /// rec[[2, 0]] = 1.0;
-/// let y = nn_filter(data.view(), rec.view(), NnAggregate::Mean).unwrap();
+/// let y = nn_filter(data.view(), rec.view(), NnAggregate::Mean)?;
 /// assert_eq!(y, array![[2.5, 2.0, 3.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -2549,8 +2571,9 @@ impl<'a, V, I: Copy + num_traits::ToPrimitive> SparseRecurrence<'a, V, I> {
 /// let data = array![[1.0, 2.0, 3.0]];
 /// // Frame 0 takes frames 1 and 2, frame 1 frame 0, frame 2 no one.
 /// let rec = SparseRecurrence::<f64> { indptr: &[0, 2, 3, 3], indices: &[1, 2, 0], values: None };
-/// let out = nn_filter_sparse(data.view(), &rec, NnAggregate::Mean).unwrap();
+/// let out = nn_filter_sparse(data.view(), &rec, NnAggregate::Mean)?;
 /// assert_eq!(out, array![[2.5, 1.0, 3.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nn_filter_sparse<F, V, I>(
     data: ArrayView2<'_, F>,
@@ -2573,12 +2596,11 @@ where
         scratch
             .targets
             .extend(rec.indices[r.clone()].iter().filter_map(|j| j.to_usize()));
-        if weighted {
-            scratch.weights.extend(
-                rec.values.expect("checked")[r]
-                    .iter()
-                    .map(|&w| F::of(w.as_f64())),
-            );
+        // `rec.check` has made sure the values are present when weighted.
+        if let Some(values) = rec.values.filter(|_| weighted) {
+            scratch
+                .weights
+                .extend(values[r].iter().map(|&w| F::of(w.as_f64())));
         }
         nn_filter_frame(data, &mut out, i, aggregate, &mut scratch)?;
     }
@@ -2594,13 +2616,14 @@ fn nn_filter_frame_with<F, A>(
     targets: impl ExactSizeIterator<Item = usize>,
     buffers: &mut (Vec<F>, Vec<F>),
     aggregate: &mut A,
-) where
+) -> AudioSampleResult<()>
+where
     F: AudioFloat,
     A: FnMut(ArrayView2<'_, F>, &mut [F]),
 {
     let n_targets = targets.len();
     if n_targets == 0 {
-        return;
+        return Ok(());
     }
     let n_features = data.nrows();
     let (neighbours, frame) = buffers;
@@ -2614,9 +2637,10 @@ fn nn_filter_frame_with<F, A>(
     frame.clear();
     frame.resize(n_features, F::zero());
     let view = ArrayView2::from_shape((n_targets, n_features), &neighbours[..])
-        .expect("buffer holds neighbours x features values");
+        .map_err(|e| LayoutError::shape_error("nn_filter", e))?;
     aggregate(view, frame);
     out.column_mut(i).assign(&ndarray::aview1(frame));
+    Ok(())
 }
 
 /// [`nn_filter`] with a custom aggregate.
@@ -2649,9 +2673,9 @@ fn nn_filter_frame_with<F, A>(
 ///     for (o, col) in frame.iter_mut().zip(neighbours.columns()) {
 ///         *o = col.iter().copied().fold(f64::NEG_INFINITY, f64::max);
 ///     }
-/// })
-/// .unwrap();
+/// })?;
 /// assert_eq!(out, array![[3.0, 3.0, 2.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nn_filter_with<F, A>(
     data: ArrayView2<'_, F>,
@@ -2686,7 +2710,7 @@ where
             targets.iter().copied(),
             &mut buffers,
             &mut aggregate,
-        );
+        )?;
     }
     Ok(out)
 }
@@ -2717,9 +2741,9 @@ where
 /// let rec = SparseRecurrence::<f64> { indptr: &[0, 2, 3, 3], indices: &[1, 2, 0], values: None };
 /// let out = nn_filter_sparse_with(data.view(), &rec, |neighbours, frame: &mut [f64]| {
 ///     frame[0] = neighbours[[0, 0]];
-/// })
-/// .unwrap();
+/// })?;
 /// assert_eq!(out, array![[2.0, 1.0, 3.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nn_filter_sparse_with<F, V, I, A>(
     data: ArrayView2<'_, F>,
@@ -2738,7 +2762,7 @@ where
         let targets = rec.indices[rec.range(i)]
             .iter()
             .map(|j| j.to_usize().unwrap_or(0));
-        nn_filter_frame_with(data, &mut out, i, targets, &mut buffers, &mut aggregate);
+        nn_filter_frame_with(data, &mut out, i, targets, &mut buffers, &mut aggregate)?;
     }
     Ok(out)
 }
@@ -2768,10 +2792,12 @@ where
 ///
 /// let data = Array2::from_shape_fn((3, 40), |(f, t)| ((t % 8) as f64 + f as f64).sin());
 /// let y = nn_filter_recurrence_with(data.view(), &RecurrenceConfig::default(), |n, frame: &mut [f64]| {
-///     frame.copy_from_slice(n.row(0).as_slice().unwrap());
-/// })
-/// .unwrap();
+///     for (f, &v) in frame.iter_mut().zip(n.row(0)) {
+///         *f = v;
+///     }
+/// })?;
 /// assert_eq!(y.dim(), (3, 40));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nn_filter_recurrence_with<F, A>(
     data: ArrayView2<'_, F>,
@@ -2806,7 +2832,7 @@ where
             targets.iter().copied(),
             &mut buffers,
             &mut aggregate,
-        );
+        )?;
     }
     Ok(out)
 }
@@ -2905,9 +2931,9 @@ fn nn_filter_frame<F: AudioFloat>(
 /// use ndarray::Array2;
 ///
 /// let data = Array2::from_shape_fn((3, 40), |(f, t)| ((t % 8) as f64 + f as f64).sin());
-/// let y = nn_filter_recurrence(data.view(), &RecurrenceConfig::default(), NnAggregate::Median)
-///     .unwrap();
+/// let y = nn_filter_recurrence(data.view(), &RecurrenceConfig::default(), NnAggregate::Median)?;
 /// assert_eq!(y.dim(), (3, 40));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nn_filter_recurrence<F: AudioFloat>(
     data: ArrayView2<'_, F>,
@@ -2971,10 +2997,11 @@ pub fn nn_filter_recurrence<F: AudioFloat>(
 /// // A sampled sinusoid obeys y[n] = 2 cos(w) y[n-1] - y[n-2].
 /// let w = 0.3f64;
 /// let y: Vec<f64> = (0..2000).map(|n| (w * n as f64).sin()).collect();
-/// let a = lpc(&y, nzu!(2)).unwrap();
+/// let a = lpc(&y, nzu!(2))?;
 /// assert_eq!(a[0], 1.0);
 /// assert!((a[1] + 2.0 * w.cos()).abs() < 1e-3);
 /// assert!((a[2] - 1.0).abs() < 1e-3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -3303,15 +3330,15 @@ impl ClicksConfig {
 ///     ClickPositions::Times(&[0.0, 0.5]),
 ///     sample_rate!(22050),
 ///     &ClicksConfig::default(),
-/// )
-/// .unwrap();
+/// )?;
 /// // Last click starts at 11025 and lasts 2205 samples.
 /// assert_eq!(y.samples_per_channel().get(), 11025 + 2205);
 ///
 /// // Frame positions carry their hop: frames 0 and 10 at hop 256.
 /// let positions = ClickPositions::Frames { frames: &[0, 10], hop_length: nzu!(256) };
-/// let y = clicks::<i16>(positions, sample_rate!(22050), &ClicksConfig::default()).unwrap();
+/// let y = clicks::<i16>(positions, sample_rate!(22050), &ClicksConfig::default())?;
 /// assert_eq!(y.samples_per_channel().get(), 2560 + 2205);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn clicks<T: StandardSample>(
     positions: ClickPositions<'_>,
@@ -3626,15 +3653,16 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0, 4.0], sample_rate!(8000)).unwrap();
-    /// let y = x.preemphasis(0.97).unwrap();
-    /// let y = y.as_mono().unwrap();
+    /// let x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0, 4.0], sample_rate!(8000))?;
+    /// let y = x.preemphasis(0.97)?;
+    /// let y = y.as_mono().ok_or("the audio is not mono")?;
     /// assert!((y[1] - (2.0 - 0.97)).abs() < 1e-15);
     ///
     /// // 16-bit audio is filtered in f32 and returned as i16.
-    /// let pcm = AudioSamples::new_mono(array![1000_i16, 2000, 3000], sample_rate!(8000)).unwrap();
-    /// let y: AudioSamples<'static, i16> = pcm.preemphasis(0.5).unwrap();
-    /// assert_eq!(y.as_mono().unwrap()[2], 3000 - 1000);
+    /// let pcm = AudioSamples::new_mono(array![1000_i16, 2000, 3000], sample_rate!(8000))?;
+    /// let y: AudioSamples<'static, i16> = pcm.preemphasis(0.5)?;
+    /// assert_eq!(y.as_mono().ok_or("the audio is not mono")?[2], 3000 - 1000);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn preemphasis(&self, coef: f64) -> AudioSampleResult<AudioSamples<'static, Self::Sample>>;
 
@@ -3653,9 +3681,10 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let mut x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0], sample_rate!(8000)).unwrap();
-    /// x.preemphasis_in_place(0.5).unwrap();
-    /// assert_eq!(x.as_mono().unwrap()[2], 3.0 - 0.5 * 2.0);
+    /// let mut x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0], sample_rate!(8000))?;
+    /// x.preemphasis_in_place(0.5)?;
+    /// assert_eq!(x.as_mono().ok_or("the audio is not mono")?[2], 3.0 - 0.5 * 2.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn preemphasis_in_place(&mut self, coef: f64) -> AudioSampleResult<()>;
 
@@ -3708,10 +3737,11 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let mut x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0], sample_rate!(8000)).unwrap();
-    /// x.deemphasis_in_place(0.0).unwrap();
+    /// let mut x = AudioSamples::new_mono(array![1.0f64, 2.0, 3.0], sample_rate!(8000))?;
+    /// x.deemphasis_in_place(0.0)?;
     /// // coef = 0: y = x - (2 x0 - x1) / 3 * [1, 0, 0].
-    /// assert_eq!(x.as_mono().unwrap()[1], 2.0);
+    /// assert_eq!(x.as_mono().ok_or("the audio is not mono")?[1], 2.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn deemphasis_in_place(&mut self, coef: f64) -> AudioSampleResult<()>;
 
@@ -3751,10 +3781,11 @@ pub trait AudioEffects {
     /// use ndarray::Array1;
     ///
     /// let x = Array1::from_shape_fn(22050, |n| if (8000..14000).contains(&n) { (n as f64 * 0.1).sin() } else { 0.0 });
-    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050)).unwrap();
-    /// let (trimmed, (start, end)) = audio.trim_db(&SilenceConfig::librosa()).unwrap();
+    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050))?;
+    /// let (trimmed, (start, end)) = audio.trim_db(&SilenceConfig::librosa())?;
     /// assert_eq!((start, end), (7168, 15360)); // frame-aligned (hop 512, centred frames)
     /// assert_eq!(trimmed.samples_per_channel().get(), end - start);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[allow(clippy::type_complexity)]
     fn trim_db(
@@ -3782,10 +3813,11 @@ pub trait AudioEffects {
     /// use ndarray::Array1;
     ///
     /// let x = Array1::from_shape_fn(22050, |n| if n >= 11025 { 0.5 } else { 0.0 });
-    /// let mut audio = AudioSamples::new_mono(x, sample_rate!(22050)).unwrap();
-    /// let (start, end) = audio.trim_db_in_place(&SilenceConfig::new(60.0)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(x, sample_rate!(22050))?;
+    /// let (start, end) = audio.trim_db_in_place(&SilenceConfig::new(60.0))?;
     /// assert_eq!(end, 22050);
     /// assert_eq!(audio.samples_per_channel().get(), end - start);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn trim_db_in_place(&mut self, config: &SilenceConfig) -> AudioSampleResult<(usize, usize)>;
 
@@ -3816,9 +3848,10 @@ pub trait AudioEffects {
     /// let x = Array1::from_shape_fn(44100, |n| {
     ///     if (5000..10000).contains(&n) || (30000..35000).contains(&n) { 0.5 } else { 0.0 }
     /// });
-    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050)).unwrap();
-    /// let parts = audio.split_db(&SilenceConfig::librosa()).unwrap();
+    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050))?;
+    /// let parts = audio.split_db(&SilenceConfig::librosa())?;
     /// assert_eq!(parts.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn split_db(&self, config: &SilenceConfig) -> AudioSampleResult<Vec<(usize, usize)>>;
 
@@ -3852,10 +3885,11 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let x = AudioSamples::new_mono(array![0.0f64, 1.0, 2.0, 3.0, 4.0, 5.0], sample_rate!(8000)).unwrap();
+    /// let x = AudioSamples::new_mono(array![0.0f64, 1.0, 2.0, 3.0, 4.0, 5.0], sample_rate!(8000))?;
     /// // Swap the two halves.
-    /// let y = x.remix(&[(3, 6), (0, 3)], false).unwrap();
-    /// assert_eq!(y.as_mono().unwrap().to_vec(), vec![3.0, 4.0, 5.0, 0.0, 1.0, 2.0]);
+    /// let y = x.remix(&[(3, 6), (0, 3)], false)?;
+    /// assert_eq!(y.as_mono().ok_or("the audio is not mono")?.to_vec(), vec![3.0, 4.0, 5.0, 0.0, 1.0, 2.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn remix(
         &self,
@@ -3878,9 +3912,10 @@ pub trait AudioEffects {
     /// use audio_samples::{AudioSamples, sample_rate};
     /// use ndarray::array;
     ///
-    /// let mut x = AudioSamples::new_mono(array![0.0f64, 1.0, 2.0, 3.0], sample_rate!(8000)).unwrap();
-    /// x.remix_in_place(&[(2, 4), (2, 4)], false).unwrap();
-    /// assert_eq!(x.as_mono().unwrap().to_vec(), vec![2.0, 3.0, 2.0, 3.0]);
+    /// let mut x = AudioSamples::new_mono(array![0.0f64, 1.0, 2.0, 3.0], sample_rate!(8000))?;
+    /// x.remix_in_place(&[(2, 4), (2, 4)], false)?;
+    /// assert_eq!(x.as_mono().ok_or("the audio is not mono")?.to_vec(), vec![2.0, 3.0, 2.0, 3.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn remix_in_place(
         &mut self,
@@ -3984,9 +4019,10 @@ pub trait AudioEffects {
     ///
     /// // A click train is percussive.
     /// let x = Array1::from_shape_fn(22050, |n| if n % 4410 == 0 { 1.0 } else { 0.0 });
-    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050)).unwrap();
-    /// let p = audio.percussive(&HarmonicPercussiveConfig::default()).unwrap();
-    /// assert!(p.as_mono().unwrap()[4410] > 0.5);
+    /// let audio = AudioSamples::new_mono(x, sample_rate!(22050))?;
+    /// let p = audio.percussive(&HarmonicPercussiveConfig::default())?;
+    /// assert!(p.as_mono().ok_or("the audio is not mono")?[4410] > 0.5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn percussive(
         &self,
@@ -4323,7 +4359,8 @@ where
         let rows = rows.as_standard_layout();
         for (c, row) in rows.outer_iter().enumerate() {
             let a = lpc(
-                row.as_slice().expect("rows of a standard-layout array"),
+                row.as_slice()
+                    .ok_or_else(|| LayoutError::non_contiguous("lpc"))?,
                 order,
             )?;
             out.row_mut(c).assign(&Array1::from(a));

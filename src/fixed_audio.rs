@@ -50,11 +50,11 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use std::ops::{Deref, Index, IndexMut};
 
-use ndarray::{ArrayViewMut1, ArrayViewMut2, s};
+use ndarray::{ArrayViewMut1, ArrayViewMut2, Axis, s};
 use non_empty_slice::NonEmptySlice;
 
 use crate::error::{AudioSampleError, AudioSampleResult, LayoutError, ParameterError};
-use crate::repr::{AudioSamples, SampleRate};
+use crate::repr::{AudioData, AudioSamples, SampleRate};
 use crate::traits::StandardSample;
 
 /// Error for a source whose shape differs from a fixed-size buffer's.
@@ -123,12 +123,13 @@ impl<T: StandardSample, const N: usize> FixedSizeAudioSamples<T, N> {
     ///
     /// let data = [0.1f32, 0.2, 0.3, 0.4];
     /// let block = FixedSizeAudioSamples::<f32, 4>::from_1d(
-    ///     NonEmptySlice::new(&data).unwrap(), sample_rate!(8000)).unwrap();
+    ///     NonEmptySlice::new(&data).ok_or("the input is empty")?, sample_rate!(8000))?;
     /// assert_eq!(block[3], 0.4);
     ///
     /// // Three samples do not fit a four-sample buffer.
-    /// let short = NonEmptySlice::new(&data[..3]).unwrap();
+    /// let short = NonEmptySlice::new(&data[..3]).ok_or("the input is empty")?;
     /// assert!(FixedSizeAudioSamples::<f32, 4>::from_1d(short, sample_rate!(8000)).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn from_1d<D: AsRef<NonEmptySlice<T>>>(
@@ -170,10 +171,11 @@ impl<T: StandardSample, const N: usize> FixedSizeAudioSamples<T, N> {
     /// A mutable view of the `N` samples.
     #[inline]
     pub fn view_mut(&mut self) -> ArrayViewMut1<'_, T> {
-        match self.samples.as_mono_mut() {
-            Some(mono) => mono.slice_mut(s![..]),
-            // The constructors make mono data and `modify` keeps it mono.
-            None => unreachable!("FixedSizeAudioSamples holds mono data"),
+        match self.samples.data_mut() {
+            AudioData::Mono(mono) => mono.slice_mut(s![..]),
+            // The constructors make mono data and `modify` keeps it mono; this arm
+            // only exists to give the first channel instead of panicking.
+            AudioData::Multi(multi) => multi.row_mut(0),
         }
     }
 
@@ -250,7 +252,7 @@ impl<T: StandardSample, const N: usize> FixedSizeAudioSamples<T, N> {
     /// block[0] = 0.25;
     /// # #[cfg(feature = "processing")] {
     /// use audio_samples::AudioProcessing;
-    /// block.modify(|audio| audio.scale_in_place(2.0)).unwrap();
+    /// block.modify(|audio| audio.scale_in_place(2.0))?;
     /// assert_eq!(block[0], 0.5);
     /// # }
     ///
@@ -258,6 +260,7 @@ impl<T: StandardSample, const N: usize> FixedSizeAudioSamples<T, N> {
     /// let shorter = block.modify(|audio| audio.replace_with_mono(ndarray::Array1::zeros(3)));
     /// assert!(shorter.is_err());
     /// assert_eq!(block.samples_per_channel().get(), 64);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     pub fn modify<R, F>(&mut self, f: F) -> AudioSampleResult<R>
@@ -395,10 +398,11 @@ impl<T: StandardSample, const N: usize, const C: usize> FixedSizeMultiChannelAud
     /// A mutable `(C, N)` view of the samples (channels by frames).
     #[inline]
     pub fn view_mut(&mut self) -> ArrayViewMut2<'_, T> {
-        match self.samples.as_multi_channel_mut() {
-            Some(multi) => multi.view_mut(),
-            // The constructor makes multi-channel data and `modify` keeps it so.
-            None => unreachable!("FixedSizeMultiChannelAudioSamples holds multi-channel data"),
+        match self.samples.data_mut() {
+            AudioData::Multi(multi) => multi.view_mut(),
+            // The constructor makes multi-channel data and `modify` keeps it so; this
+            // arm only exists to give the samples as one row instead of panicking.
+            AudioData::Mono(mono) => mono.slice_mut(s![..]).insert_axis(Axis(0)),
         }
     }
 

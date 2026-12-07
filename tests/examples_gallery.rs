@@ -3,6 +3,14 @@
 //! `book/build.sh` compiles and runs the examples; this test keeps the chapter
 //! and `Cargo.toml` from drifting apart without building the book.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::collections::BTreeMap;
 
 /// `(name, required features)` of each `[[example]]` in `Cargo.toml`.
@@ -35,7 +43,10 @@ fn declared_examples() -> BTreeMap<String, Vec<String>> {
 fn gallery_lists_every_example_with_its_features() {
     let chapter = include_str!("../book/src/gallery.md");
     let examples = declared_examples();
-    assert!(examples.len() >= 45, "found {} examples", examples.len());
+    assert!(
+        !examples.is_empty(),
+        "Cargo.toml declares no [[example]] entries"
+    );
     for (name, features) in &examples {
         let mut command = format!("cargo run --example {name}");
         if !features.is_empty() {

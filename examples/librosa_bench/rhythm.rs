@@ -23,31 +23,31 @@ use audio_samples::operations::spectrum::{DbConfig, MelSpectrogramConfig, power_
 use audio_samples::{AudioFloat, AudioSpectrum, nzu};
 use ndarray::{Array2, Array3, s};
 
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 const HOP: NonZeroUsize = nzu!(512);
 /// Mel sub-band boundaries of `onset_strength_multi_S`.
 const BANDS: [usize; 5] = [0, 16, 32, 64, 128];
 
 /// `power_to_db(melspectrogram(y))`, `(channels, n_mels, frames)`.
-fn mel_db<F: AudioFloat>(x: &AudioCtx<F>) -> Array3<F> {
+fn mel_db<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array3<F>> {
     let mel = x
         .audio
         .melspectrogram(&MelSpectrogramConfig::librosa())
-        .unwrap();
-    power_to_db(&mel, &DbConfig::librosa_power()).unwrap()
+        .or_report()?;
+    power_to_db(&mel, &DbConfig::librosa_power()).or_report()
 }
 
 /// The onset envelope, `(channels, frames)`.
-fn envelope<F: AudioFloat>(x: &AudioCtx<F>) -> Array2<F> {
+fn envelope<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array2<F>> {
     x.audio
         .onset_strength(&OnsetStrengthConfig::librosa())
-        .unwrap()
+        .or_report()
 }
 
 /// The autocorrelation tempogram of the onset envelope.
-fn tempogram_of<F: AudioFloat>(x: &AudioCtx<F>) -> Array3<F> {
-    tempogram_from_envelope(envelope(x).view(), &TempogramConfig::librosa()).unwrap()
+fn tempogram_of<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array3<F>> {
+    tempogram_from_envelope(envelope(x)?.view(), &TempogramConfig::librosa()).or_report()
 }
 
 pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<'a>> {
@@ -56,69 +56,69 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
         // --- on audio ---------------------------------------------------------
         "onset_strength" => {
             let c = OnsetStrengthConfig::librosa();
-            thunk(move || x.audio.onset_strength(&c).unwrap())
+            thunk(move || x.audio.onset_strength(&c))
         }
         "onset_strength_multi" => {
             let c = OnsetStrengthConfig::librosa();
-            thunk(move || x.audio.onset_strength_multi(&c, None).unwrap())
+            thunk(move || x.audio.onset_strength_multi(&c, None))
         }
         "onset_detect" => {
             let c = OnsetDetectConfig::librosa();
-            thunk(move || x.audio.onset_detect(&c).unwrap())
+            thunk(move || x.audio.onset_detect(&c))
         }
         "tempogram" => {
             let c = TempogramConfig::librosa();
-            thunk(move || x.audio.tempogram(&c).unwrap())
+            thunk(move || x.audio.tempogram(&c))
         }
         "fourier_tempogram" => {
             let c = FourierTempogramConfig::librosa();
-            thunk(move || x.audio.fourier_tempogram(&c).unwrap())
+            thunk(move || x.audio.fourier_tempogram(&c))
         }
         "hybrid_tempogram" => {
             let c = HybridTempogramConfig::librosa();
-            thunk(move || x.audio.hybrid_tempogram(&c).unwrap())
+            thunk(move || x.audio.hybrid_tempogram(&c))
         }
         "tempogram_ratio" => {
             let c = TempogramRatioConfig::librosa();
-            thunk(move || x.audio.tempogram_ratio(&c).unwrap())
+            thunk(move || x.audio.tempogram_ratio(&c))
         }
         "tempo" => {
             let c = TempoConfig::librosa();
-            thunk(move || x.audio.tempo(&c).unwrap())
+            thunk(move || x.audio.tempo(&c))
         }
         "beat_track" => {
             let c = BeatTrackConfig::librosa();
-            thunk(move || x.audio.beat_track(&c).unwrap())
+            thunk(move || x.audio.beat_track(&c))
         }
         "plp" => {
             let c = PlpConfig::librosa();
-            thunk(move || x.audio.plp(&c).unwrap())
+            thunk(move || x.audio.plp(&c))
         }
         // --- on prepared inputs -----------------------------------------------------
         "onset_strength_S" => {
-            let db = mel_db(x);
+            let db = mel_db(x)?;
             let c = OnsetStrengthConfig::librosa();
-            thunk(move || onset_strength_from_db(db.view(), &c).unwrap())
+            thunk(move || onset_strength_from_db(db.view(), &c))
         }
         "onset_strength_multi_S" => {
-            let db = mel_db(x);
+            let db = mel_db(x)?;
             let c = OnsetStrengthConfig::librosa();
-            thunk(move || onset_strength_multi_from_db(db.view(), None, &c, Some(&BANDS)).unwrap())
+            thunk(move || onset_strength_multi_from_db(db.view(), None, &c, Some(&BANDS)))
         }
         "onset_detect_env" => {
-            let env = envelope(x).row(0).to_vec();
+            let env = envelope(x)?.row(0).to_vec();
             let c = OnsetDetectConfig::librosa();
-            thunk(move || onset_detect_from_envelope(&env, sr, HOP, &c, None).unwrap())
+            thunk(move || onset_detect_from_envelope(&env, sr, HOP, &c, None))
         }
         "onset_backtrack" => {
-            let env = envelope(x).row(0).to_vec();
+            let env = envelope(x)?.row(0).to_vec();
             let events =
                 onset_detect_from_envelope(&env, sr, HOP, &OnsetDetectConfig::librosa(), None)
-                    .unwrap();
+                    .or_report()?;
             thunk(move || onset_backtrack(&events, &env))
         }
         "peak_pick" => {
-            let env = envelope(x).row(0).to_vec();
+            let env = envelope(x)?.row(0).to_vec();
             let c = PeakPickConfig {
                 pre_max: 3,
                 post_max: 3,
@@ -128,58 +128,58 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                 wait: 10,
                 method: PeakPickMethod::Greedy,
             };
-            thunk(move || peak_pick(&env, &c).unwrap())
+            thunk(move || peak_pick(&env, &c))
         }
         "tempogram_env" => {
-            let env = envelope(x);
+            let env = envelope(x)?;
             let c = TempogramConfig::librosa();
-            thunk(move || tempogram_from_envelope(env.view(), &c).unwrap())
+            thunk(move || tempogram_from_envelope(env.view(), &c))
         }
         "fourier_tempogram_env" => {
-            let env = envelope(x);
+            let env = envelope(x)?;
             let c = FourierTempogramConfig::librosa();
-            thunk(move || fourier_tempogram_from_envelope(env.view(), &c).unwrap())
+            thunk(move || fourier_tempogram_from_envelope(env.view(), &c))
         }
         "hybrid_tempogram_env" => {
-            let env = envelope(x);
+            let env = envelope(x)?;
             let c = HybridTempogramConfig::librosa();
-            thunk(move || hybrid_tempogram_from_envelope(env.view(), sr, HOP, &c).unwrap())
+            thunk(move || hybrid_tempogram_from_envelope(env.view(), sr, HOP, &c))
         }
         "tempogram_ratio_tg" => {
-            let tg = tempogram_of(x);
+            let tg = tempogram_of(x)?;
             let c = TempogramRatioConfig::librosa();
-            thunk(move || tempogram_ratio_from_tempogram(tg.view(), sr, HOP, &c, None).unwrap())
+            thunk(move || tempogram_ratio_from_tempogram(tg.view(), sr, HOP, &c, None))
         }
         "metrogram" => {
             let ft = fourier_tempogram_from_envelope(
-                envelope(x).view(),
+                envelope(x)?.view(),
                 &FourierTempogramConfig::librosa(),
             )
-            .unwrap();
+            .or_report()?;
             let n = ft.dim().2 - 1;
             let mag = ft.slice(s![.., .., ..n]).mapv(|z| z.norm());
             let freqs = fourier_tempo_frequencies(sr, HOP, nzu!(384));
-            thunk(move || metrogram(mag.view(), &freqs, None, Aggregate::Sum, 0.0).unwrap())
+            thunk(move || metrogram(mag.view(), &freqs, None, Aggregate::Sum, 0.0))
         }
         "tempo_env" => {
-            let env = envelope(x);
+            let env = envelope(x)?;
             let c = TempoConfig::librosa();
-            thunk(move || tempo_from_envelope(env.view(), sr, HOP, &c).unwrap())
+            thunk(move || tempo_from_envelope(env.view(), sr, HOP, &c))
         }
         "tempo_tg" => {
-            let tg = tempogram_of(x);
+            let tg = tempogram_of(x)?;
             let c = TempoConfig::librosa();
-            thunk(move || tempo_from_tempogram(tg.view(), sr, HOP, &c).unwrap())
+            thunk(move || tempo_from_tempogram(tg.view(), sr, HOP, &c))
         }
         "beat_track_env" => {
-            let env = envelope(x).row(0).to_vec();
+            let env = envelope(x)?.row(0).to_vec();
             let c = BeatTrackConfig::librosa();
-            thunk(move || beat_track_from_envelope(&env, sr, HOP, &c).unwrap())
+            thunk(move || beat_track_from_envelope(&env, sr, HOP, &c))
         }
         "plp_env" => {
-            let env = envelope(x);
+            let env = envelope(x)?;
             let c = PlpConfig::librosa();
-            thunk(move || plp_from_envelope(env.view(), sr, HOP, &c).unwrap())
+            thunk(move || plp_from_envelope(env.view(), sr, HOP, &c))
         }
         _ => None,
     }

@@ -18,6 +18,14 @@
 //! cargo test --test integer_round_trip --no-default-features --features processing,channels
 //! ```
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use audio_samples::{
     AudioChannelOps, AudioProcessing, AudioSampleError, AudioSamples, AudioTypeConversion,
     ConvertFrom, ConvertTo, I24, NormalizationConfig, StandardSample,
@@ -148,22 +156,6 @@ fn apply_window_f64_matches_f64_path_for_integer_types() {
         |a| a.apply_window_f64(w).unwrap(),
         "apply_window_f64 stereo"
     );
-}
-
-#[test]
-#[allow(deprecated)] // compares against the deprecated sample-typed window
-fn apply_window_f64_equals_deprecated_window_for_floats() {
-    let x = test_signal_f32(128);
-    let w32: Vec<f32> = (0..128).map(|i| (i as f32 / 127.0).sqrt()).collect();
-    let w64: Vec<f64> = w32.iter().map(|&w| f64::from(w)).collect();
-    let audio = AudioSamples::new_mono(x, sample_rate!(8000)).unwrap();
-    let typed = audio
-        .apply_window(NonEmptySlice::new(&w32).unwrap())
-        .unwrap();
-    let wide = audio
-        .apply_window_f64(NonEmptySlice::new(&w64).unwrap())
-        .unwrap();
-    assert_eq!(typed.as_vec(), wide.as_vec());
 }
 
 #[test]

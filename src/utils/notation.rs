@@ -19,9 +19,10 @@
 //! ```
 //! use audio_samples::utils::notation::{interval_to_fjs, mela_to_svara, midi_to_svara_h};
 //!
-//! assert_eq!(interval_to_fjs(5.0 / 4.0, "C", 65.0 / 63.0, true).unwrap(), "E⁵");
+//! assert_eq!(interval_to_fjs(5.0 / 4.0, "C", 65.0 / 63.0, true)?, "E⁵");
 //! assert_eq!(midi_to_svara_h(67.0, 60.0, true, true, true), "P");
-//! assert_eq!(mela_to_svara(1, true, false).unwrap()[1], "R1");
+//! assert_eq!(mela_to_svara(1, true, false)?[1], "R1");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## References
@@ -234,9 +235,10 @@ fn check_primes(primes: &[u32]) -> AudioSampleResult<()> {
 /// ```
 /// use audio_samples::utils::notation::plimit_intervals;
 ///
-/// let r = plimit_intervals(&[3, 5], 3, true).unwrap();
+/// let r = plimit_intervals(&[3, 5], 3, true)?;
 /// assert!((r[1] - 1.25).abs() < 1e-9 || (r[1] - 1.2).abs() < 1e-9 || (r[1] - 4.0 / 3.0).abs() < 1e-9);
 /// assert_eq!(r[0], 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn plimit_intervals(
     primes: &[u32],
@@ -385,9 +387,10 @@ impl TuningSystem {
 /// ```
 /// use audio_samples::utils::notation::{TuningSystem, interval_frequencies};
 ///
-/// let f = interval_frequencies(2, 100.0, &TuningSystem::Pythagorean, 2, 0.0, true).unwrap();
+/// let f = interval_frequencies(2, 100.0, &TuningSystem::Pythagorean, 2, 0.0, true)?;
 /// assert_eq!(f[0], 100.0);
 /// assert!((f[1] - 150.0).abs() < 1e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn interval_frequencies(
     n_bins: usize,
@@ -462,8 +465,9 @@ fn parse_note(name: &str) -> AudioSampleResult<(char, i64)> {
 /// ```
 /// use audio_samples::utils::notation::fifths_to_note;
 ///
-/// assert_eq!(fifths_to_note("C", 2, true).unwrap(), "D");
-/// assert_eq!(fifths_to_note("C", -2, false).unwrap(), "Bb");
+/// assert_eq!(fifths_to_note("C", 2, true)?, "D");
+/// assert_eq!(fifths_to_note("C", -2, false)?, "Bb");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fifths_to_note(unison: &str, fifths: i64, unicode: bool) -> AudioSampleResult<String> {
     const CIRCLE: [char; 7] = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
@@ -592,8 +596,9 @@ fn high_prime_powers(interval: f64) -> Option<[i32; 7]> {
 /// ```
 /// use audio_samples::utils::notation::interval_to_fjs;
 ///
-/// assert_eq!(interval_to_fjs(3.0 / 2.0, "C", 65.0 / 63.0, true).unwrap(), "G");
-/// assert_eq!(interval_to_fjs(7.0 / 4.0, "C", 65.0 / 63.0, false).unwrap(), "Bb^7");
+/// assert_eq!(interval_to_fjs(3.0 / 2.0, "C", 65.0 / 63.0, true)?, "G");
+/// assert_eq!(interval_to_fjs(7.0 / 4.0, "C", 65.0 / 63.0, false)?, "Bb^7");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn interval_to_fjs(
     interval: f64,
@@ -667,7 +672,8 @@ pub fn interval_to_fjs(
 /// ```
 /// use audio_samples::utils::notation::hz_to_fjs;
 ///
-/// assert_eq!(hz_to_fjs(330.0, 220.0, None, false).unwrap(), "E");
+/// assert_eq!(hz_to_fjs(330.0, 220.0, None, false)?, "E");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn hz_to_fjs(
     frequency: f64,
@@ -831,7 +837,8 @@ pub fn list_thaat() -> [&'static str; 10] {
 /// ```
 /// use audio_samples::utils::notation::thaat_to_degrees;
 ///
-/// assert_eq!(thaat_to_degrees("Kafi").unwrap(), [0, 2, 3, 5, 7, 9, 10]);
+/// assert_eq!(thaat_to_degrees("Kafi")?, [0, 2, 3, 5, 7, 9, 10]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn thaat_to_degrees(thaat: &str) -> AudioSampleResult<[u8; 7]> {
     position_ignoring_case(THAATS.iter().map(|(name, _)| *name), thaat)
@@ -872,7 +879,8 @@ pub const fn list_mela() -> &'static [&'static str; 72] {
 /// ```
 /// use audio_samples::utils::notation::mela_number;
 ///
-/// assert_eq!(mela_number("Kanakangi").unwrap(), 1);
+/// assert_eq!(mela_number("Kanakangi")?, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn mela_number(name: &str) -> AudioSampleResult<u8> {
     position_ignoring_case(MELAS.iter().copied(), name)
@@ -907,7 +915,8 @@ fn check_mela(mela: u8) -> AudioSampleResult<usize> {
 /// ```
 /// use audio_samples::utils::notation::mela_to_degrees;
 ///
-/// assert_eq!(mela_to_degrees(29).unwrap(), [0, 2, 4, 5, 7, 9, 11]);
+/// assert_eq!(mela_to_degrees(29)?, [0, 2, 4, 5, 7, 9, 11]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn mela_to_degrees(mela: u8) -> AudioSampleResult<[u8; 7]> {
     let index = check_mela(mela)?;
@@ -1070,9 +1079,10 @@ fn svara_name(stem: &str, digit: char, abbr: bool, unicode: bool) -> Svara {
 /// ```
 /// use audio_samples::utils::notation::mela_to_svara;
 ///
-/// let names = mela_to_svara(1, false, false).unwrap();
+/// let names = mela_to_svara(1, false, false)?;
 /// assert_eq!(names[0], "Sa");
 /// assert_eq!(names[2], "Ga1");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn mela_to_svara(mela: u8, abbr: bool, unicode: bool) -> AudioSampleResult<[Svara; 12]> {
     let index = check_mela(mela)?;
@@ -1129,8 +1139,9 @@ pub fn mela_to_svara(mela: u8, abbr: bool, unicode: bool) -> AudioSampleResult<[
 /// ```
 /// use audio_samples::utils::notation::midi_name;
 ///
-/// assert_eq!(midi_name(69.25, true, true, "C:maj", false).unwrap(), "A4+25");
-/// assert_eq!(midi_name(70.0, false, false, "F:maj", false).unwrap(), "Bb");
+/// assert_eq!(midi_name(69.25, true, true, "C:maj", false)?, "A4+25");
+/// assert_eq!(midi_name(70.0, false, false, "F:maj", false)?, "Bb");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn midi_name(
     midi: f64,
@@ -1162,8 +1173,9 @@ pub fn midi_name(
 /// use audio_samples::utils::audio_math::key_to_notes;
 /// use audio_samples::utils::notation::midi_name_in;
 ///
-/// let notes = key_to_notes("F:maj", false, false).unwrap();
-/// assert_eq!(midi_name_in(&notes, 70.0, true, false).unwrap(), "Bb4");
+/// let notes = key_to_notes("F:maj", false, false)?;
+/// assert_eq!(midi_name_in(&notes, 70.0, true, false)?, "Bb4");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn midi_name_in(
     notes: &[String],
@@ -1273,7 +1285,8 @@ pub fn midi_to_svara_h(midi: f64, sa: f64, abbr: bool, octave: bool, unicode: bo
 /// ```
 /// use audio_samples::utils::notation::midi_to_svara_c;
 ///
-/// assert_eq!(midi_to_svara_c(62.0, 60.0, 1, true, true, false).unwrap(), "G1");
+/// assert_eq!(midi_to_svara_c(62.0, 60.0, 1, true, true, false)?, "G1");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn midi_to_svara_c(
     midi: f64,

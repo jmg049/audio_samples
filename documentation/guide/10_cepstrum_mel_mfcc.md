@@ -71,8 +71,7 @@ let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(160
 let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?;
 let mel = MelParams::new(nzu!(40), 0.0, fs / 2.0)?;
 let mel_power = audio
-    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &mel)
-    ?;
+    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &mel)?;
 let mfcc = audio.mfcc(&stft, nzu!(40), &MfccParams::speech_standard())?;
 
 // 4000 samples, hop 160, centred frames: 1 + 4000/160 = 26 frames.
@@ -122,8 +121,8 @@ let n = 1024;
 let frame: Vec<f64> = (0..n)
     .map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos()) * y[1500 + i])
     .collect();
-let audio = AudioSamples::new_mono(Array1::from(frame), sample_rate!(16000)).unwrap();
-let x = audio.fft(std::num::NonZeroUsize::new(n).unwrap()).unwrap(); // bins 0..=512
+let audio = AudioSamples::new_mono(Array1::from(frame), sample_rate!(16000))?;
+let x = audio.fft(std::num::NonZeroUsize::new(n).ok_or("the value must be greater than 0")?)?; // bins 0..=512
 let logmag: Vec<f64> = (0..=n / 2).map(|k| x[[0, k]].norm().max(1e-12).ln()).collect();
 
 // c[q] = (1/N) [ L0 + L_{N/2} cos(pi q) + 2 sum_{k=1}^{N/2-1} L_k cos(2 pi k q / N) ]
@@ -136,10 +135,11 @@ let ceps = |q: usize| {
 };
 // Search quefrencies for f0 between 60 and 400 Hz.
 let (q_lo, q_hi) = ((fs / 400.0) as usize, (fs / 60.0) as usize); // 40, 266
-let q_peak = (q_lo..=q_hi).max_by(|&p, &q| ceps(p).total_cmp(&ceps(q))).unwrap();
+let q_peak = (q_lo..=q_hi).max_by(|&p, &q| ceps(p).total_cmp(&ceps(q))).ok_or("no values")?;
 println!("cepstral peak at q = {q_peak} samples -> f0 = {} Hz", fs / q_peak as f64);
 assert_eq!(q_peak, 100);
 assert_eq!(fs / q_peak as f64, 160.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The lab also prints the low quefrencies ($c[1] = 2.32$, $c[2] = 0.47$),
@@ -225,8 +225,7 @@ let audio = sine_wave::<f64>(440.0, Duration::from_millis(250), sample_rate!(160
 let stft = StftParams::new(nzu!(512), nzu!(160), WindowType::Hanning, true)?;
 let m = 40;
 let mel = audio
-    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &MelParams::new(nzu!(40), 0.0, fs / 2.0)?)
-    ?;
+    .mel_power_spectrogram(&SpectrogramParams::new(stft.clone(), fs)?, &MelParams::new(nzu!(40), 0.0, fs / 2.0)?)?;
 let params = MfccParams::speech_standard(); // 13 coefficients, c0 kept, lifter 22
 let lib = audio.mfcc(&stft, nzu!(40), &params)?;
 let lib_plain = audio.mfcc(&stft, nzu!(40), &params.with_lifter(0))?;
@@ -339,14 +338,15 @@ for i in 0..y.len() {
 }
 let n = 1024;
 let frame: Vec<f64> = (0..n).map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos()) * y[1500 + i]).collect();
-let x = AudioSamples::new_mono(Array1::from(frame), sample_rate!(16000)).unwrap()
-    .fft(std::num::NonZeroUsize::new(n).unwrap()).unwrap();
+let x = AudioSamples::new_mono(Array1::from(frame), sample_rate!(16000))?
+    .fft(std::num::NonZeroUsize::new(n).ok_or("the value must be greater than 0")?)?;
 let lm: Vec<f64> = (0..=n / 2).map(|k| x[[0, k]].norm().max(1e-12).ln()).collect();
 let ceps = |q: usize| (lm[0] + lm[n / 2] * (PI * q as f64).cos()
     + (1..n / 2).map(|k| 2.0 * lm[k] * (2.0 * PI * (k * q) as f64 / n as f64).cos()).sum::<f64>()) / n as f64;
-let q_peak = (40..=266).max_by(|&p, &q| ceps(p).total_cmp(&ceps(q))).unwrap();
+let q_peak = (40..=266).max_by(|&p, &q| ceps(p).total_cmp(&ceps(q))).ok_or("no values")?;
 assert_eq!(q_peak, 64);
 assert_eq!(1000.0 * q_peak as f64 / fs, 4.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **2.** HTK: $2595 \log_{10} 2 = 781.17$ mels. Slaney: $3 \cdot 700/200 = 10.5$ mels.
@@ -364,14 +364,15 @@ lowest triangle, so every triangle contains at least one bin.
 use audio_samples::educational::{Explain, ExplainContext};
 use audio_samples::nzu;
 use spectrograms::MelParams;
-let mel = MelParams::new(nzu!(128), 0.0, 8000.0).unwrap();
-let empty = |n_fft: usize| {
-    mel.explain_with(&ExplainContext::new().with_sample_rate(16_000.0).with_n_fft(n_fft))
-        .quantity("Empty filters").unwrap().value
+let mel = MelParams::new(nzu!(128), 0.0, 8000.0)?;
+let empty = |n_fft: usize| -> Result<f64, &'static str> {
+    Ok(mel.explain_with(&ExplainContext::new().with_sample_rate(16_000.0).with_n_fft(n_fft))
+        .quantity("Empty filters").ok_or("missing quantity")?.value)
 };
-assert!(empty(128) > empty(256)); // coarser bins, more empty bands
-assert!(empty(256) > 0.0);
-assert_eq!(empty(512), 0.0);
+assert!(empty(128)? > empty(256)?); // coarser bins, more empty bands
+assert!(empty(256)? > 0.0);
+assert_eq!(empty(512)?, 0.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **4.** $\sqrt{40/2} \cdot (1 + 11 \sin(3\pi/22)) = 4.472 \times 5.570 = 24.91$.

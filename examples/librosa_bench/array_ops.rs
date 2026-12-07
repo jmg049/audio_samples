@@ -12,7 +12,7 @@ use ndarray::{Array1, Array2, Axis, Ix2};
 use num_complex::Complex;
 
 use crate::ctx::VEC_N;
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 const SEQ_R: usize = 500;
 const SEQ_C: usize = 600;
@@ -37,8 +37,8 @@ fn tiny_v() -> Array1<f64> {
     Array1::from_iter((0..TINY).map(|i| (30.0 * i as f64 / (TINY - 1) as f64).sin()))
 }
 
-fn tiny_m() -> Array2<f64> {
-    Array2::from_shape_vec((8, 8), uniform(64, 11)).unwrap()
+fn tiny_m() -> Option<Array2<f64>> {
+    Array2::from_shape_vec((8, 8), uniform(64, 11)).or_report()
 }
 
 fn events(n: usize, seed: u64) -> Vec<f64> {
@@ -51,7 +51,7 @@ fn intervals(n: usize, seed: u64) -> Array2<f64> {
     Array2::from_shape_fn((n, 2), |(i, j)| s[i] + 5.0 * j as f64)
 }
 
-fn int_m(rows: usize, cols: usize, scale: f64) -> Array2<i64> {
+fn int_m(rows: usize, cols: usize, scale: f64) -> Option<Array2<i64>> {
     Array2::from_shape_vec(
         (rows, cols),
         uniform(rows * cols, 12)
@@ -59,7 +59,7 @@ fn int_m(rows: usize, cols: usize, scale: f64) -> Array2<i64> {
             .map(|v| (v * scale) as i64)
             .collect(),
     )
-    .unwrap()
+    .or_report()
 }
 
 fn frames() -> Vec<i64> {
@@ -76,18 +76,18 @@ fn pcm(n: usize) -> Vec<u8> {
         .collect()
 }
 
-fn file_tree() -> std::path::PathBuf {
+fn file_tree() -> Option<std::path::PathBuf> {
     let d = std::env::temp_dir().join("aus_bench_files");
     if !d.is_dir() {
         for sub in 0..20 {
             let p = d.join(format!("s{sub}"));
-            std::fs::create_dir_all(&p).unwrap();
+            std::fs::create_dir_all(&p).or_report()?;
             for i in 0..100 {
-                std::fs::write(p.join(format!("f{i}.wav")), b"").unwrap();
+                std::fs::write(p.join(format!("f{i}.wav")), b"").or_report()?;
             }
         }
     }
-    d
+    Some(d)
 }
 
 pub fn audio<'a, F: AudioFloat>(_case: &str, _x: &'a AudioCtx<F>) -> Option<Thunk<'a>> {
@@ -98,33 +98,33 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
     match case {
         "localmax_tiny" => {
             let v = tiny_v();
-            thunk(move || ops::localmax(&v, Axis(0)).unwrap())
+            thunk(move || ops::localmax(&v, Axis(0)))
         }
         "localmin_tiny" => {
             let v = tiny_v();
-            thunk(move || ops::localmin(&v, Axis(0)).unwrap())
+            thunk(move || ops::localmin(&v, Axis(0)))
         }
         "match_events" => {
             let (a, b) = (events(VEC_N, 1), events(5000, 2));
-            thunk(move || ops::match_events(&a, &b, true, true).unwrap())
+            thunk(move || ops::match_events(&a, &b, true, true))
         }
         "match_events_tiny" => {
             let (a, b) = (events(TINY, 1), events(16, 2));
-            thunk(move || ops::match_events(&a, &b, true, true).unwrap())
+            thunk(move || ops::match_events(&a, &b, true, true))
         }
         "match_intervals" => {
             let (a, b) = (intervals(2000, 3), intervals(2000, 4));
-            thunk(move || ops::match_intervals(a.view(), b.view(), true).unwrap())
+            thunk(move || ops::match_intervals(a.view(), b.view(), true))
         }
         "match_intervals_tiny" => {
             let (a, b) = (intervals(16, 3), intervals(16, 4));
-            thunk(move || ops::match_intervals(a.view(), b.view(), false).unwrap())
+            thunk(move || ops::match_intervals(a.view(), b.view(), false))
         }
         "abs2_tiny" => {
             let v = tiny_v();
             let z = v.mapv(|e| Complex::new(e, 1.0 - e));
             let mut out = Array1::<f64>::zeros(TINY);
-            thunk(move || ops::abs2_into(z.view(), out.view_mut()).unwrap())
+            thunk(move || ops::abs2_into(z.view(), out.view_mut()))
         }
         "phasor_tiny" => {
             let v = tiny_v();
@@ -132,79 +132,75 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
         }
         "tiny" => thunk(ops::tiny::<F>),
         "expand_to" => {
-            let m = tiny_m();
-            thunk(move || {
-                ops::expand_to(m.view().into_dyn(), 4, &[1, 3])
-                    .unwrap()
-                    .len()
-            })
+            let m = tiny_m()?;
+            thunk(move || ops::expand_to(m.view().into_dyn(), 4, &[1, 3]).map(|e| e.len()))
         }
         "stack_tiny" => {
-            let m = tiny_m().into_dyn();
-            thunk(move || ops::stack(&[m.view(), m.view()], Axis(0)).unwrap())
+            let m = tiny_m()?.into_dyn();
+            thunk(move || ops::stack(&[m.view(), m.view()], Axis(0)))
         }
         "pad_center_tiny" => {
             let v = tiny_v();
-            thunk(move || ops::pad_center(&v, 128, Axis(0), ops::PadMode::Constant(0.0)).unwrap())
+            thunk(move || ops::pad_center(&v, 128, Axis(0), ops::PadMode::Constant(0.0)))
         }
         "fix_frames" => {
             let f = frames();
-            thunk(move || ops::fix_frames(&f, Some(0), Some(500_000), true).unwrap())
+            thunk(move || ops::fix_frames(&f, Some(0), Some(500_000), true))
         }
         "fix_frames_tiny" => {
             let f: Vec<i64> = (0..TINY as i64).collect();
-            thunk(move || ops::fix_frames(&f, Some(0), Some(50), true).unwrap())
+            thunk(move || ops::fix_frames(&f, Some(0), Some(50), true))
         }
         "index_to_slice" => {
             let f: Vec<i64> = frames()[..5000].to_vec();
-            thunk(move || ops::index_to_slice(&f, None, Some(1_000_000), None, true).unwrap())
+            thunk(move || ops::index_to_slice(&f, None, Some(1_000_000), None, true))
         }
         "index_to_slice_tiny" => {
             let f: Vec<i64> = (0..TINY as i64).collect();
-            thunk(move || ops::index_to_slice(&f, None, Some(50), None, true).unwrap())
+            thunk(move || ops::index_to_slice(&f, None, Some(50), None, true))
         }
         "axis_sort_tiny" => {
-            let m = tiny_m();
-            thunk(move || ops::axis_sort(m.view(), Axis(1), ops::AxisSortKey::Argmax).unwrap())
+            let m = tiny_m()?;
+            thunk(move || ops::axis_sort(m.view(), Axis(1), ops::AxisSortKey::Argmax))
         }
         "shear_tiny" => {
-            let m = tiny_m();
-            thunk(move || ops::shear(m.view(), 1, Axis(1)).unwrap())
+            let m = tiny_m()?;
+            thunk(move || ops::shear(m.view(), 1, Axis(1)))
         }
         "sparsify_rows_tiny" => {
-            let m = tiny_m();
-            thunk(move || ops::sparsify_rows(m.view(), 0.1).unwrap())
+            let m = tiny_m()?;
+            thunk(move || ops::sparsify_rows(m.view(), 0.1))
         }
         "cyclic_gradient_tiny" => {
-            let m = tiny_m();
-            thunk(move || ops::cyclic_gradient(&m, Axis(1)).unwrap())
+            let m = tiny_m()?;
+            thunk(move || ops::cyclic_gradient(&m, Axis(1)))
         }
         "fill_off_diagonal_tiny" => {
-            let mut m = tiny_m();
-            thunk(move || ops::fill_off_diagonal(m.view_mut(), 0.25, 0.0).unwrap())
+            let mut m = tiny_m()?;
+            thunk(move || ops::fill_off_diagonal(m.view_mut(), 0.25, 0.0))
         }
         "count_unique" => {
-            let m = int_m(SEQ_R, SEQ_C, 50.0);
-            thunk(move || ops::count_unique(&m, Axis(1)).unwrap())
+            let m = int_m(SEQ_R, SEQ_C, 50.0)?;
+            thunk(move || ops::count_unique(&m, Axis(1)))
         }
         "count_unique_tiny" => {
-            let m = int_m(8, 8, 4.0);
-            thunk(move || ops::count_unique(&m, Axis(1)).unwrap())
+            let m = int_m(8, 8, 4.0)?;
+            thunk(move || ops::count_unique(&m, Axis(1)))
         }
         "is_unique" => {
-            let m = int_m(SEQ_R, SEQ_C, 50.0);
-            thunk(move || ops::is_unique(&m, Axis(1)).unwrap())
+            let m = int_m(SEQ_R, SEQ_C, 50.0)?;
+            thunk(move || ops::is_unique(&m, Axis(1)))
         }
         "is_unique_tiny" => {
-            let m = int_m(8, 8, 4.0);
-            thunk(move || ops::is_unique(&m, Axis(1)).unwrap())
+            let m = int_m(8, 8, 4.0)?;
+            thunk(move || ops::is_unique(&m, Axis(1)))
         }
         "interp_broadcast_tiny" => {
-            let m = tiny_m();
+            let m = tiny_m()?;
             let half = m.slice(ndarray::s![.., ..;2]).to_owned();
             let p1: Vec<f64> = (0..8).map(f64::from).collect();
             let p2: Vec<f64> = (0..4).map(|i| f64::from(i) * 2.0).collect();
-            thunk(move || {
+            thunk(move || -> Result<_, Box<dyn std::error::Error>> {
                 let (mut a, b) = ops::interp_broadcast(
                     m.view().into_dyn(),
                     &p1,
@@ -214,47 +210,43 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
                     ops::InterpKind::Linear,
                     0.0,
                     -1,
-                )
-                .unwrap();
+                )?;
                 a *= &b;
-                a
+                Ok(a)
             })
         }
         "dtype_c2r" | "dtype_r2c" => thunk(std::mem::size_of::<Complex<F>>),
         "buf_to_float" => {
             let b = pcm(VEC_N);
-            thunk(move || ops::buf_to_float::<f32>(&b, 2).unwrap())
+            thunk(move || ops::buf_to_float::<f32>(&b, 2))
         }
         "buf_to_float_tiny" => {
             let b = pcm(TINY);
             let mut out = vec![0.0_f32; TINY];
-            thunk(move || ops::buf_to_float_into::<f32>(&b, 2, &mut out).unwrap())
+            thunk(move || ops::buf_to_float_into::<f32>(&b, 2, &mut out))
         }
         "find_files" => {
-            let d = file_tree();
+            let d = file_tree()?;
             let cfg = ops::FindFilesConfig::new();
             thunk(move || {
                 let mut count = 0_usize;
-                ops::find_files_each(&d, &cfg, |p| count += p.as_os_str().len()).unwrap();
-                count
+                ops::find_files_each(&d, &cfg, |p| count += p.as_os_str().len()).map(|()| count)
             })
         }
         "valid_audio_tiny" => {
             let v = tiny_v();
-            thunk(move || ops::valid_audio(&v).unwrap())
+            thunk(move || ops::valid_audio(&v))
         }
         "valid_intervals" => {
             let v = intervals(VEC_N, 6);
-            thunk(move || ops::valid_intervals(v.view()).unwrap())
+            thunk(move || ops::valid_intervals(v.view()))
         }
         "valid_intervals_tiny" => {
             let v = intervals(16, 6);
-            thunk(move || ops::valid_intervals(v.view()).unwrap())
+            thunk(move || ops::valid_intervals(v.view()))
         }
         "is_positive_int" => thunk(|| ops::is_positive_int(std::hint::black_box(5))),
-        "valid_int" => {
-            thunk(|| ops::valid_int(std::hint::black_box(5.5), ops::IntCast::Floor).unwrap())
-        }
+        "valid_int" => thunk(|| ops::valid_int(std::hint::black_box(5.5), ops::IntCast::Floor)),
         "blocks_to_frames" => {
             let b: Vec<i64> = (0..VEC_N as i64).collect();
             let mut out = vec![0_i64; VEC_N];
@@ -287,11 +279,11 @@ pub fn vec<'a, F: AudioFloat>(case: &str, x: &'a VecCtx<F>) -> Option<Thunk<'a>>
     match case {
         "localmax" => {
             let v = v();
-            thunk(move || ops::localmax(&v, Axis(0)).unwrap())
+            thunk(move || ops::localmax(&v, Axis(0)))
         }
         "localmin" => {
             let v = v();
-            thunk(move || ops::localmin(&v, Axis(0)).unwrap())
+            thunk(move || ops::localmin(&v, Axis(0)))
         }
         "abs2" => {
             let v = v();
@@ -308,16 +300,16 @@ pub fn vec<'a, F: AudioFloat>(case: &str, x: &'a VecCtx<F>) -> Option<Thunk<'a>>
         "pad_center" => {
             let v = v();
             thunk(move || {
-                ops::pad_center(&v, 2 * VEC_N, Axis(0), ops::PadMode::Constant(F::zero())).unwrap()
+                ops::pad_center(&v, 2 * VEC_N, Axis(0), ops::PadMode::Constant(F::zero()))
             })
         }
         "pad_center_reflect" => {
             let v = v();
-            thunk(move || ops::pad_center(&v, 2 * VEC_N, Axis(0), ops::PadMode::Reflect).unwrap())
+            thunk(move || ops::pad_center(&v, 2 * VEC_N, Axis(0), ops::PadMode::Reflect))
         }
         "valid_audio" => {
             let v = v();
-            thunk(move || ops::valid_audio(&v).unwrap())
+            thunk(move || ops::valid_audio(&v))
         }
         _ => None,
     }
@@ -328,33 +320,33 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
     match case {
         "stack" => {
             let m = m().into_dyn();
-            thunk(move || ops::stack(&[m.view(), m.view()], Axis(0)).unwrap())
+            thunk(move || ops::stack(&[m.view(), m.view()], Axis(0)))
         }
         "axis_sort" => {
             let m = m();
-            thunk(move || ops::axis_sort(m.view(), Axis(1), ops::AxisSortKey::Argmax).unwrap())
+            thunk(move || ops::axis_sort(m.view(), Axis(1), ops::AxisSortKey::Argmax))
         }
         "shear" => {
             let m = m();
-            thunk(move || ops::shear(m.view(), 1, Axis(1)).unwrap())
+            thunk(move || ops::shear(m.view(), 1, Axis(1)))
         }
         "sparsify_rows" => {
             let m = m();
             if std::mem::size_of::<F>() == 4 {
                 let d = m.mapv(|v| v.to_f32().unwrap_or(0.0));
-                thunk(move || ops::sparsify_rows(d.view(), 0.1).unwrap())
+                thunk(move || ops::sparsify_rows(d.view(), 0.1))
             } else {
                 let d = m.mapv(|v| v.to_f64().unwrap_or(0.0));
-                thunk(move || ops::sparsify_rows(d.view(), 0.1).unwrap())
+                thunk(move || ops::sparsify_rows(d.view(), 0.1))
             }
         }
         "cyclic_gradient" => {
             let m = m();
-            thunk(move || ops::cyclic_gradient(&m, Axis(1)).unwrap())
+            thunk(move || ops::cyclic_gradient(&m, Axis(1)))
         }
         "fill_off_diagonal" => {
             let mut m = m();
-            thunk(move || ops::fill_off_diagonal(m.view_mut(), 0.2, F::zero()).unwrap())
+            thunk(move || ops::fill_off_diagonal(m.view_mut(), 0.2, F::zero()))
         }
         "interp_broadcast" | "interp_broadcast_cubic" => {
             let kind = if case.ends_with("cubic") {
@@ -366,7 +358,7 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
             let half = m.slice(ndarray::s![.., ..;2]).to_owned();
             let p1: Vec<f64> = (0..SEQ_C).map(|i| i as f64).collect();
             let p2: Vec<f64> = (0..SEQ_C / 2).map(|i| i as f64 * 2.0).collect();
-            thunk(move || {
+            thunk(move || -> Result<_, Box<dyn std::error::Error>> {
                 let (a, b) = ops::interp_broadcast(
                     m.view().into_dyn(),
                     &p1,
@@ -376,11 +368,10 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
                     kind,
                     F::zero(),
                     -1,
-                )
-                .unwrap();
-                let a = a.into_dimensionality::<Ix2>().unwrap();
-                let b = b.into_dimensionality::<Ix2>().unwrap();
-                ndarray::Zip::from(&a).and(&b).map_collect(|&p, &q| p * q)
+                )?;
+                let a = a.into_dimensionality::<Ix2>()?;
+                let b = b.into_dimensionality::<Ix2>()?;
+                Ok(ndarray::Zip::from(&a).and(&b).map_collect(|&p, &q| p * q))
             })
         }
         _ => None,

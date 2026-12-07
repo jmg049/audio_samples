@@ -19,7 +19,7 @@ use audio_samples::operations::tonal::{ChromaStftConfig, NormalizeConfig, normal
 use audio_samples::{AudioFloat, AudioSpectrum, AudioTonal, nzu};
 use ndarray::{Array2, Axis, s};
 
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 /// Viterbi: 100 states x 2000 steps, width-9 triangle (banded) transitions.
 const N_STATES: usize = 100;
@@ -30,77 +30,81 @@ const N_TRANS: usize = 1000;
 /// `util.sync`: one segment every 21 frames.
 const SYNC_STEP: usize = 21;
 
-fn chroma<F: AudioFloat>(x: &AudioCtx<F>) -> Array2<F> {
-    x.audio
-        .chroma_stft(&ChromaStftConfig::librosa())
-        .unwrap()
-        .index_axis_move(Axis(0), 0)
+fn chroma<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array2<F>> {
+    Some(
+        x.audio
+            .chroma_stft(&ChromaStftConfig::librosa())
+            .or_report()?
+            .index_axis_move(Axis(0), 0),
+    )
 }
 
-fn mfcc<F: AudioFloat>(x: &AudioCtx<F>) -> Array2<F> {
-    x.audio
-        .mfcc_frames(&MfccConfig::librosa())
-        .unwrap()
-        .index_axis_move(Axis(0), 0)
+fn mfcc<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array2<F>> {
+    Some(
+        x.audio
+            .mfcc_frames(&MfccConfig::librosa())
+            .or_report()?
+            .index_axis_move(Axis(0), 0),
+    )
 }
 
 /// The bool connectivity recurrence matrix of the chroma (librosa's lag
 /// conversion input is its bool recurrence matrix).
-fn rec<F: AudioFloat>(x: &AudioCtx<F>) -> Array2<bool> {
-    recurrence_matrix(chroma(x).view(), &RecurrenceConfig::librosa()).unwrap()
+fn rec<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array2<bool>> {
+    recurrence_matrix(chroma(x)?.view(), &RecurrenceConfig::librosa()).or_report()
 }
 
 pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<'a>> {
     match case {
         "recurrence_matrix" => {
-            let c = chroma(x);
+            let c = chroma(x)?;
             let cfg = RecurrenceConfig::librosa();
-            thunk(move || recurrence_matrix(c.view(), &cfg).unwrap())
+            thunk(move || recurrence_matrix(c.view(), &cfg))
         }
         "recurrence_matrix_affinity" => {
-            let m = mfcc(x);
+            let m = mfcc(x)?;
             let cfg = RecurrenceConfig::librosa()
                 .with_mode(RecurrenceMode::Affinity)
                 .with_sym(true);
-            thunk(move || recurrence_matrix_weighted(m.view(), &cfg).unwrap())
+            thunk(move || recurrence_matrix_weighted(m.view(), &cfg))
         }
         "cross_similarity" => {
-            let c = chroma(x);
+            let c = chroma(x)?;
             let h = c.ncols() / 2;
             let (a, b) = (
                 c.slice(s![.., ..h]).to_owned(),
                 c.slice(s![.., h..]).to_owned(),
             );
             let cfg = CrossSimilarityConfig::librosa();
-            thunk(move || cross_similarity(a.view(), b.view(), &cfg).unwrap())
+            thunk(move || cross_similarity(a.view(), b.view(), &cfg))
         }
         "recurrence_to_lag" => {
-            let r = rec(x);
-            thunk(move || recurrence_to_lag(r.view(), true).unwrap())
+            let r = rec(x)?;
+            thunk(move || recurrence_to_lag(r.view(), true))
         }
         "lag_to_recurrence" => {
-            let lag = recurrence_to_lag(rec(x).view(), true).unwrap();
-            thunk(move || lag_to_recurrence(lag.view()).unwrap())
+            let lag = recurrence_to_lag(rec(x)?.view(), true).or_report()?;
+            thunk(move || lag_to_recurrence(lag.view()))
         }
         "sync" => {
-            let m = mfcc(x);
+            let m = mfcc(x)?;
             let idx: Vec<usize> = (0..m.ncols()).step_by(SYNC_STEP).collect();
-            thunk(move || sync(m.view(), &idx, SyncAggregate::Mean, true).unwrap())
+            thunk(move || sync(m.view(), &idx, SyncAggregate::Mean, true))
         }
         "normalize" => {
-            let mag = x.s_mag().index_axis_move(Axis(0), 0);
+            let mag = x.s_mag()?.index_axis_move(Axis(0), 0);
             let cfg = NormalizeConfig::librosa();
-            thunk(move || normalize_array(&mag, &cfg).unwrap())
+            thunk(move || normalize_array(&mag, &cfg))
         }
         "frame_copy" => {
             let y = x.mono().to_vec();
-            thunk(move || frame(&y, nzu!(2048), nzu!(512)).unwrap())
+            thunk(move || frame(&y, nzu!(2048), nzu!(512)))
         }
         "frame" => {
             let y = x.mono().to_vec();
             // librosa returns a strided view; frame_view is the zero-copy
             // equivalent (frame makes an owned copy).
-            thunk(move || frame_view(&y, nzu!(2048), nzu!(512)).unwrap().dim())
+            thunk(move || frame_view(&y, nzu!(2048), nzu!(512)).map(|v| v.dim()))
         }
         _ => None,
     }
@@ -108,12 +112,12 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
 
 pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Thunk<'a>> {
     match case {
-        "transition_uniform" => thunk(|| transition_uniform::<F>(N_TRANS).unwrap()),
-        "transition_loop" => thunk(|| transition_loop::<F>(N_TRANS, &[0.9]).unwrap()),
-        "transition_cycle" => thunk(|| transition_cycle::<F>(N_TRANS, &[0.9]).unwrap()),
-        "transition_local" => thunk(|| {
-            transition_local::<F>(N_TRANS, &[BAND], TransitionWindow::Triangle, false).unwrap()
-        }),
+        "transition_uniform" => thunk(|| transition_uniform::<F>(N_TRANS)),
+        "transition_loop" => thunk(|| transition_loop::<F>(N_TRANS, &[0.9])),
+        "transition_cycle" => thunk(|| transition_cycle::<F>(N_TRANS, &[0.9])),
+        "transition_local" => {
+            thunk(|| transition_local::<F>(N_TRANS, &[BAND], TransitionWindow::Triangle, false))
+        }
         _ => None,
     }
 }
@@ -123,8 +127,7 @@ pub fn vec<'a, F: AudioFloat>(_case: &str, _x: &'a VecCtx<F>) -> Option<Thunk<'a
 }
 
 pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>> {
-    let band =
-        || transition_local::<F>(N_STATES, &[BAND], TransitionWindow::Triangle, false).unwrap();
+    let band = || transition_local::<F>(N_STATES, &[BAND], TransitionWindow::Triangle, false);
     match case {
         "dtw" | "dtw_large" => {
             let (n, m) = if case == "dtw" {
@@ -134,7 +137,7 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
             };
             let (a, b) = (x.matrix(12, n, 1), x.matrix(12, m, 2));
             let cfg = DtwConfig::librosa();
-            thunk(move || dtw(a.view(), b.view(), &cfg).unwrap())
+            thunk(move || dtw(a.view(), b.view(), &cfg))
         }
         "dtw_backtracking" => {
             let steps = dtw(
@@ -142,9 +145,9 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
                 x.matrix(12, 500, 2).view(),
                 &DtwConfig::librosa(),
             )
-            .unwrap()
+            .or_report()?
             .steps;
-            thunk(move || dtw_backtracking(steps.view(), None, false, None).unwrap())
+            thunk(move || dtw_backtracking(steps.view(), None, false, None))
         }
         "rqa" => {
             // Binary, recurrence-like: about 20% of the cells set.
@@ -156,26 +159,26 @@ pub fn seq<'a, F: AudioFloat>(case: &str, x: &'a SeqCtx<F>) -> Option<Thunk<'a>>
                 }
             });
             let cfg = RqaConfig::librosa();
-            thunk(move || rqa(sim.view(), &cfg).unwrap())
+            thunk(move || rqa(sim.view(), &cfg))
         }
         "viterbi" => {
             let prob = x.matrix(N_STATES, N_STEPS, 4);
-            let t = band();
-            thunk(move || viterbi(prob.view(), t.view(), None, None).unwrap())
+            let t = band().or_report()?;
+            thunk(move || viterbi(prob.view(), t.view(), None, None))
         }
         "viterbi_discriminative" => {
             let mut prob = x.matrix(N_STATES, N_STEPS, 4);
             let sums = prob.sum_axis(Axis(0));
             prob /= &sums;
-            let t = band();
-            thunk(move || viterbi_discriminative(prob.view(), t.view(), None, None, None).unwrap())
+            let t = band().or_report()?;
+            thunk(move || viterbi_discriminative(prob.view(), t.view(), None, None, None))
         }
         "viterbi_binary" => {
             let prob = x.matrix(N_STATES, N_STEPS, 4);
             let t = transition_loop::<F>(2, &[0.9])
-                .unwrap()
+                .or_report()?
                 .insert_axis(Axis(0));
-            thunk(move || viterbi_binary(prob.view(), t.view(), None, None, None).unwrap())
+            thunk(move || viterbi_binary(prob.view(), t.view(), None, None, None))
         }
         _ => None,
     }

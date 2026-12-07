@@ -10,8 +10,9 @@
 //!
 //! let mel = Array3::<f32>::from_elem((1, 40, 3), 1.0);
 //! let cfg = MelInversionConfig::new(22050.0).with_n_fft(nzu!(512));
-//! let s = mel_to_stft(mel.view(), &cfg).unwrap();
+//! let s = mel_to_stft(mel.view(), &cfg)?;
 //! assert_eq!(s.dim(), (1, 257, 3));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`mel_to_stft`] estimates an STFT magnitude from a mel spectrogram by
@@ -217,8 +218,9 @@ pub fn mel_to_stft<F: AudioFloat>(
 ///     .with_n_iter(2)
 ///     .with_init(GriffinLimInit::ZeroPhase)
 ///     .with_stft(StftConfig::new().with_n_fft(nzu!(512)));
-/// let y = mel_to_audio(mel.view(), &cfg, &gl).unwrap();
+/// let y = mel_to_audio(mel.view(), &cfg, &gl)?;
 /// assert_eq!(y.nrows(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn mel_to_audio<F: AudioFloat>(
     mel: ArrayView3<'_, F>,
@@ -449,9 +451,10 @@ fn inverse_dct_rows<F: AudioFloat>(
 ///
 /// let mfcc = Array3::<f64>::zeros((1, 13, 2));
 /// let cfg = MfccInversionConfig::new().with_n_mels(nzu!(40));
-/// let mel = mfcc_to_mel(mfcc.view(), &cfg).unwrap();
+/// let mel = mfcc_to_mel(mfcc.view(), &cfg)?;
 /// assert_eq!(mel.dim(), (1, 40, 2));
 /// assert_eq!(mel[[0, 0, 0]], 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn mfcc_to_mel<F: AudioFloat>(
     mfcc: ArrayView3<'_, F>,

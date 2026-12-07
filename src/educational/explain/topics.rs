@@ -18,9 +18,10 @@
 //! use audio_samples::educational::topics;
 //!
 //! let doc = topics::quantisation(16);
-//! let sqnr = doc.quantity("SQNR (full-scale sine)").unwrap().value;
+//! let sqnr = doc.quantity("SQNR (full-scale sine)").ok_or("no quantity")?.value;
 //! assert!((sqnr - 98.09).abs() < 0.01);
 //! println!("{}", doc.to_markdown());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use super::doc::{ExplainDoc, Table, Topic, WarningLevel, fmt_num};
@@ -63,8 +64,9 @@ fn fold(f: f64, fs: f64) -> f64 {
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::sampling(16_000.0);
-/// assert_eq!(doc.quantity("Nyquist frequency").unwrap().value, 8_000.0);
-/// assert_eq!(doc.quantity("Sampling period").unwrap().value, 0.0625); // ms
+/// assert_eq!(doc.quantity("Nyquist frequency").ok_or("no quantity")?.value, 8_000.0);
+/// assert_eq!(doc.quantity("Sampling period").ok_or("no quantity")?.value, 0.0625); // ms
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn sampling(sample_rate_hz: f64) -> ExplainDoc {
@@ -161,8 +163,9 @@ pub fn sampling(sample_rate_hz: f64) -> ExplainDoc {
 /// use audio_samples::educational::{WarningLevel, topics};
 ///
 /// let doc = topics::aliasing(7_000.0, 8_000.0);
-/// assert_eq!(doc.quantity("Alias frequency").unwrap().value, 1_000.0);
+/// assert_eq!(doc.quantity("Alias frequency").ok_or("no quantity")?.value, 1_000.0);
 /// assert!(doc.has_warning(WarningLevel::Caution));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn aliasing(signal_hz: f64, sample_rate_hz: f64) -> ExplainDoc {
@@ -289,8 +292,9 @@ pub fn aliasing(signal_hz: f64, sample_rate_hz: f64) -> ExplainDoc {
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::quantisation(16);
-/// assert_eq!(doc.quantity("Quantisation levels").unwrap().value, 65_536.0);
-/// assert!((doc.quantity("SQNR (full-scale sine)").unwrap().value - 98.09).abs() < 0.01);
+/// assert_eq!(doc.quantity("Quantisation levels").ok_or("no quantity")?.value, 65_536.0);
+/// assert!((doc.quantity("SQNR (full-scale sine)").ok_or("no quantity")?.value - 98.09).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn quantisation(bits: u32) -> ExplainDoc {
@@ -443,8 +447,9 @@ pub fn quantisation(bits: u32) -> ExplainDoc {
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::dft(1024, 48_000.0);
-/// assert_eq!(doc.quantity("Bin spacing").unwrap().value, 46.875);
-/// assert_eq!(doc.quantity("Non-redundant bins").unwrap().value, 513.0);
+/// assert_eq!(doc.quantity("Bin spacing").ok_or("no quantity")?.value, 46.875);
+/// assert_eq!(doc.quantity("Non-redundant bins").ok_or("no quantity")?.value, 513.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn dft(n_fft: usize, sample_rate_hz: f64) -> ExplainDoc {
@@ -580,8 +585,9 @@ pub fn dft(n_fft: usize, sample_rate_hz: f64) -> ExplainDoc {
 /// use spectrograms::WindowType;
 ///
 /// let doc = topics::window(&WindowType::Hanning, 1024, 48_000.0);
-/// let enbw = doc.quantity("Equivalent noise bandwidth").unwrap().value;
+/// let enbw = doc.quantity("Equivalent noise bandwidth").ok_or("no quantity")?.value;
 /// assert!((enbw - 1.5).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "transforms")]
 #[must_use]
@@ -718,10 +724,11 @@ fn add_lag_range(
 ///
 /// // Searching down to 50 Hz at 16 kHz needs frames of at least 642 samples.
 /// let doc = topics::yin(0.15, 50.0, 500.0, 16_000.0, Some(1024));
-/// assert_eq!(doc.quantity("Minimum frame length").unwrap().value, 642.0);
+/// assert_eq!(doc.quantity("Minimum frame length").ok_or("no quantity")?.value, 642.0);
 /// assert!(!doc.has_warning(WarningLevel::Problem));
 /// let doc = topics::yin(0.15, 20.0, 500.0, 16_000.0, Some(1024));
 /// assert!(doc.has_warning(WarningLevel::Problem));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn yin(
@@ -837,7 +844,8 @@ pub fn yin(
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::autocorrelation_pitch(80.0, 400.0, 16_000.0);
-/// assert_eq!(doc.quantity("Longest lag").unwrap().value, 200.0);
+/// assert_eq!(doc.quantity("Longest lag").ok_or("no quantity")?.value, 200.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn autocorrelation_pitch(min_hz: f64, max_hz: f64, sample_rate_hz: f64) -> ExplainDoc {
@@ -912,7 +920,8 @@ pub fn autocorrelation_pitch(min_hz: f64, max_hz: f64, sample_rate_hz: f64) -> E
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::lpc(18, 16_000.0);
-/// assert_eq!(doc.quantity("Rule-of-thumb order").unwrap().value, 18.0);
+/// assert_eq!(doc.quantity("Rule-of-thumb order").ok_or("no quantity")?.value, 18.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn lpc(order: usize, sample_rate_hz: f64) -> ExplainDoc {
@@ -1049,7 +1058,8 @@ pub fn lpc(order: usize, sample_rate_hz: f64) -> ExplainDoc {
 /// use audio_samples::educational::topics;
 ///
 /// let doc = topics::cepstrum(1024, 16_000.0);
-/// assert_eq!(doc.quantity("Lowest detectable f0").unwrap().value, 31.25);
+/// assert_eq!(doc.quantity("Lowest detectable f0").ok_or("no quantity")?.value, 31.25);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn cepstrum(n_fft: usize, sample_rate_hz: f64) -> ExplainDoc {
@@ -1145,8 +1155,9 @@ pub fn cepstrum(n_fft: usize, sample_rate_hz: f64) -> ExplainDoc {
 /// use audio_samples::educational::{WarningLevel, topics};
 ///
 /// let doc = topics::resampling(48_000.0, 16_000.0);
-/// assert!((doc.quantity("Ratio").unwrap().value - 1.0 / 3.0).abs() < 1e-12);
+/// assert!((doc.quantity("Ratio").ok_or("no quantity")?.value - 1.0 / 3.0).abs() < 1e-12);
 /// assert!(doc.has_warning(WarningLevel::Caution)); // downsampling
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn resampling(from_hz: f64, to_hz: f64) -> ExplainDoc {
@@ -1295,8 +1306,9 @@ pub fn resampling(from_hz: f64, to_hz: f64) -> ExplainDoc {
 ///
 /// // 5-tap moving average: symmetric, so linear phase with a 2-sample delay.
 /// let doc = topics::fir(&[0.2; 5], 48_000.0);
-/// assert_eq!(doc.quantity("Group delay").unwrap().value, 2.0);
-/// assert!((doc.quantity("DC gain").unwrap().value - 1.0).abs() < 1e-12);
+/// assert_eq!(doc.quantity("Group delay").ok_or("no quantity")?.value, 2.0);
+/// assert!((doc.quantity("DC gain").ok_or("no quantity")?.value - 1.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[must_use]
 pub fn fir(coeffs: &[f64], sample_rate_hz: f64) -> ExplainDoc {

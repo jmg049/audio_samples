@@ -2,14 +2,27 @@
 //! out-of-range values. A comparison with NaN is always false, so a check
 //! written as `x < lo || x > hi` lets NaN through.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use audio_samples::{AudioSampleError, ParameterError};
 
+// Each test is gated on the feature it exercises, so which helpers are used
+// depends on the enabled features.
+#[allow(dead_code)]
 const BAD: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 
+#[allow(dead_code)]
 fn is_param_err<T: std::fmt::Debug>(r: Result<T, AudioSampleError>) -> bool {
     matches!(r, Err(AudioSampleError::Parameter(_)))
 }
 
+#[allow(dead_code)]
 fn is_out_of_range<T: std::fmt::Debug>(r: Result<T, AudioSampleError>) -> bool {
     matches!(
         r,

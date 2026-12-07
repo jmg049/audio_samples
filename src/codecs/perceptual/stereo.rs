@@ -13,6 +13,7 @@
 //! use ndarray::Array2;
 //! use spectrograms::WindowType;
 //! use std::num::NonZeroUsize;
+//! use audio_samples::nzu;
 //!
 //! // 0.1 s of a 440 Hz tone, slightly quieter on the right.
 //! let stereo = AudioSamples::new_multi_channel(
@@ -21,22 +22,22 @@
 //!         if c == 0 { 0.5 * x } else { 0.4 * x }
 //!     }),
 //!     sample_rate!(44100),
-//! )
-//! .unwrap();
+//! )?;
 //!
-//! let n_bands = NonZeroUsize::new(24).unwrap();
-//! let layout = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+//! let n_bands = nzu!(24);
+//! let layout = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 //! let weights = PsychoacousticConfig::uniform_weights(n_bands);
 //! let config = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 //!
 //! // 128 kbit for mid, 64 kbit for side.
 //! let codec = StereoPerceptualCodec::new(layout, config, WindowType::Hanning, 128_000, 64_000, 1);
-//! let encoded = encode(&stereo, codec).unwrap();
-//! let decoded = decode::<StereoPerceptualCodec, f32>(encoded).unwrap();
+//! let encoded = encode(&stereo, codec)?;
+//! let decoded = decode::<StereoPerceptualCodec, f32>(encoded)?;
 //! assert_eq!(decoded.num_channels().get(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroUsize;
 
 use non_empty_slice::NonEmptyVec;
 use spectrograms::WindowType;
@@ -123,14 +124,15 @@ pub struct StereoPerceptualEncodedAudio {
 /// # let stereo_audio = AudioSamples::new_multi_channel(
 /// #     ndarray::Array2::from_shape_fn((2, 4410), |(c, i)| (i as f32 * 0.06).sin() * (0.5 - 0.1 * c as f32)),
 /// #     sample_rate!(44100),
-/// # ).unwrap();
+/// # )?;
 /// use audio_samples::{BandLayout, PsychoacousticConfig};
 /// use audio_samples::codecs::{encode, decode, StereoPerceptualCodec};
 /// use spectrograms::WindowType;
 /// use std::num::NonZeroUsize;
+/// use audio_samples::nzu;
 ///
-/// let n_bands = NonZeroUsize::new(24).unwrap();
-/// let layout  = BandLayout::bark(n_bands, 44100.0, NonZeroUsize::new(1024).unwrap());
+/// let n_bands = nzu!(24);
+/// let layout  = BandLayout::bark(n_bands, 44100.0, nzu!(1024));
 /// let weights = PsychoacousticConfig::uniform_weights(n_bands);
 /// let config  = PsychoacousticConfig::mpeg1(weights.as_non_empty_slice());
 ///
@@ -143,7 +145,7 @@ pub struct StereoPerceptualEncodedAudio {
 /// let encoded   = encode(&stereo_audio, codec)?;
 /// let recovered = decode::<StereoPerceptualCodec, f32>(encoded)?;
 /// assert_eq!(recovered.num_channels().get(), 2);
-/// # Ok::<(), audio_samples::AudioSampleError>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// ## Invariants
@@ -289,19 +291,13 @@ impl AudioCodec for StereoPerceptualCodec {
 
         // Extract L/R as f32.
         let audio_f32 = audio.to_format::<f32>();
-        let mut channels = audio_f32.channels();
-        let left = channels
-            .next()
-            .expect("validated 2 channels")
-            .as_slice()
-            .expect("contiguous")
-            .to_vec();
-        let right = channels
-            .next()
-            .expect("validated 2 channels")
-            .as_slice()
-            .expect("contiguous")
-            .to_vec();
+        let [left, right]: [Vec<f32>; 2] = audio_f32.channel_vecs().try_into().map_err(|_| {
+            crate::LayoutError::channel_count_unsupported(
+                "StereoPerceptualCodec::encode",
+                crate::ChannelRequirement::Stereo,
+                audio.num_channels().get(),
+            )
+        })?;
 
         // M/S matrix encode.
         let (mid_samples, side_samples) = mid_side_encode(&left, &right);
@@ -336,18 +332,10 @@ impl AudioCodec for StereoPerceptualCodec {
             mono_decode::<PerceptualCodec, f32>(encoded.side)?;
 
         let mid_samples = mid_audio
-            .channels()
-            .next()
-            .expect("mono")
-            .as_slice()
-            .expect("contiguous")
+            .contiguous_slice("StereoPerceptualCodec::decode")?
             .to_vec();
         let side_samples = side_audio
-            .channels()
-            .next()
-            .expect("mono")
-            .as_slice()
-            .expect("contiguous")
+            .contiguous_slice("StereoPerceptualCodec::decode")?
             .to_vec();
 
         // M/S matrix decode.
@@ -364,7 +352,7 @@ impl AudioCodec for StereoPerceptualCodec {
 
         let stereo_f32: AudioSamples<'static, f32> = AudioSamples::from_interleaved_vec(
             interleaved_ne,
-            NonZeroU32::new(2).expect("2 channels"),
+            crate::channels!(2),
             mid_audio.sample_rate(),
         )?;
 

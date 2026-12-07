@@ -11,14 +11,15 @@
 //! // Two 1-D feature sequences (1 feature × n frames); `y` repeats a frame.
 //! let x = array![[0.0, 1.0, 2.0, 3.0]];
 //! let y = array![[0.0, 1.0, 1.0, 2.0, 3.0]];
-//! let result = dtw(x.view(), y.view(), &DtwConfig::default()).unwrap();
+//! let result = dtw(x.view(), y.view(), &DtwConfig::default())?;
 //!
 //! // A perfect alignment exists, so the total cost is zero.
 //! assert_eq!(result.cost[[3, 4]], 0.0);
 //! // The path runs from the end back to the start.
-//! let path = result.path.unwrap();
+//! let path = result.path.ok_or("no path")?;
 //! assert_eq!(path.first(), Some(&[3, 4]));
 //! assert_eq!(path.last(), Some(&[0, 0]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - **Alignment**: [`dtw`], [`dtw_with_cost`] and [`dtw_backtracking`] (dynamic
@@ -66,7 +67,7 @@ use ndarray::{
 };
 
 use crate::utils::layout::SliceBins;
-use crate::{AudioFloat, AudioSampleError, AudioSampleResult, ParameterError};
+use crate::{AudioFloat, AudioSampleError, AudioSampleResult, LayoutError, ParameterError};
 
 /// The smallest positive normal value of `F`, the clipping constant added to
 /// probabilities before taking logs.
@@ -139,10 +140,11 @@ impl DistanceMetric {
     ///
     /// let u = array![0.0, 3.0];
     /// let v = array![4.0, 0.0];
-    /// assert_eq!(DistanceMetric::Euclidean.distance(u.view(), v.view()).unwrap(), 5.0);
-    /// assert_eq!(DistanceMetric::Cityblock.distance(u.view(), v.view()).unwrap(), 7.0);
-    /// assert_eq!(DistanceMetric::Chebyshev.distance(u.view(), v.view()).unwrap(), 4.0);
+    /// assert_eq!(DistanceMetric::Euclidean.distance(u.view(), v.view())?, 5.0);
+    /// assert_eq!(DistanceMetric::Cityblock.distance(u.view(), v.view())?, 7.0);
+    /// assert_eq!(DistanceMetric::Chebyshev.distance(u.view(), v.view())?, 4.0);
     /// assert!(DistanceMetric::Euclidean.distance(u.view(), array![1.0].view()).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn distance<F: AudioFloat>(
         self,
@@ -194,7 +196,10 @@ impl DistanceMetric {
 /// [`DistanceMetric::distance`] (so the results are identical), but across
 /// all columns of `y` at once, which vectorises.
 struct RowDistances<'a, F: AudioFloat> {
-    y: ndarray::CowArray<'a, F, ndarray::Ix2>,
+    /// The elements of `y` in row-major order.
+    ys: std::borrow::Cow<'a, [F]>,
+    /// The number of columns of `y`.
+    ny: usize,
     metric: DistanceMetric,
     /// Squared norms of the columns of `y` (cosine only), summed as in
     /// `distance`.
@@ -203,10 +208,11 @@ struct RowDistances<'a, F: AudioFloat> {
 
 impl<'a, F: AudioFloat> RowDistances<'a, F> {
     fn new(y: ArrayView2<'a, F>, metric: DistanceMetric) -> Self {
-        let y = if y.is_standard_layout() {
-            ndarray::CowArray::from(y)
-        } else {
-            ndarray::CowArray::from(y.as_standard_layout().into_owned())
+        // A standard-layout `y` is used in place; any other layout is copied in
+        // row-major order, which is the order `iter` visits.
+        let ys = match y.to_slice() {
+            Some(slice) => std::borrow::Cow::Borrowed(slice),
+            None => std::borrow::Cow::Owned(y.iter().copied().collect()),
         };
         let nv = if metric == DistanceMetric::Cosine {
             y.columns()
@@ -216,17 +222,23 @@ impl<'a, F: AudioFloat> RowDistances<'a, F> {
         } else {
             Vec::new()
         };
-        Self { y, metric, nv }
+        Self {
+            ys,
+            ny: y.ncols(),
+            metric,
+            nv,
+        }
     }
 
     /// Writes the distances from `xi` to each column of `y` into `row`.
+    #[inline]
     fn row(&self, xi: ArrayView1<F>, row: &mut [F]) {
-        let ny = self.y.ncols();
+        let ny = self.ny;
         row.fill(F::zero());
         if ny == 0 {
             return;
         }
-        let ys = self.y.as_slice().expect("standard layout");
+        let ys: &[F] = &self.ys;
         let metric = self.metric;
         for (&a, yf) in xi.iter().zip(ys.chunks_exact(ny)) {
             match metric {
@@ -271,13 +283,16 @@ fn pairwise<F: AudioFloat>(
     x: ArrayView2<F>,
     y: ArrayView2<F>,
     metric: DistanceMetric,
-) -> Array2<F> {
+) -> AudioSampleResult<Array2<F>> {
     let mut out = Array2::zeros((x.ncols(), y.ncols()));
     let dist = RowDistances::new(y, metric);
     for (xi, mut row) in x.columns().into_iter().zip(out.rows_mut()) {
-        dist.row(xi, row.as_slice_mut().expect("standard layout"));
+        let row = row
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("dtw cost matrix"))?;
+        dist.row(xi, row);
     }
-    out
+    Ok(out)
 }
 
 fn check_finite<F: AudioFloat>(
@@ -571,9 +586,10 @@ pub struct DtwResult<F = f64> {
 /// let query = array![[1.0, 2.0, 3.0]];
 /// let reference = array![[9.0, 9.0, 1.0, 2.0, 3.0, 9.0]];
 /// let cfg = DtwConfig::new().with_subseq(true);
-/// let result = dtw(query.view(), reference.view(), &cfg).unwrap();
-/// let path = result.path.unwrap();
+/// let result = dtw(query.view(), reference.view(), &cfg)?;
+/// let path = result.path.ok_or("no path")?;
 /// assert_eq!(path, vec![[2, 4], [1, 3], [0, 2]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -602,9 +618,9 @@ pub fn dtw<F: AudioFloat>(
     // metric is symmetric, so it is computed directly as the distances from `y` to `x`.
     let transposed = cfg.subseq && x.ncols() > y.ncols();
     let c = if transposed {
-        pairwise(y, x, cfg.metric)
+        pairwise(y, x, cfg.metric)?
     } else {
-        pairwise(x, y, cfg.metric)
+        pairwise(x, y, cfg.metric)?
     };
     dtw_core(c, cfg, transposed)
 }
@@ -637,9 +653,10 @@ pub fn dtw<F: AudioFloat>(
 /// use ndarray::array;
 ///
 /// let c = array![[0.0, 1.0, 1.0], [1.0, 0.0, 1.0]];
-/// let r = dtw_with_cost(c.view(), &DtwConfig::default()).unwrap();
+/// let r = dtw_with_cost(c.view(), &DtwConfig::default())?;
 /// assert_eq!(r.cost[[1, 2]], 1.0);
-/// assert_eq!(r.path.unwrap(), vec![[1, 2], [1, 1], [0, 0]]);
+/// assert_eq!(r.path.ok_or("no path")?, vec![[1, 2], [1, 1], [0, 0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn dtw_with_cost<F: AudioFloat>(
     c: ArrayView2<F>,
@@ -692,8 +709,11 @@ fn dtw_core<F: AudioFloat>(
     let (n, m) = d.dim();
     let mut steps = Array2::<usize>::zeros((n, m));
     accumulate(
-        d.as_slice_mut().expect("standard layout"),
-        steps.as_slice_mut().expect("standard layout"),
+        d.as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("dtw accumulated cost"))?,
+        steps
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("dtw steps"))?,
         m,
         &sigma,
         &w_add,
@@ -936,9 +956,10 @@ fn backtrack_path<S: Copy + std::fmt::Display + num_traits::ToPrimitive>(
 ///
 /// let c = array![[0.0, 1.0, 0.5, 1.0], [1.0, 0.0, 1.0, 0.2]];
 /// let cfg = DtwConfig::new().with_subseq(true);
-/// let r = dtw_with_cost(c.view(), &cfg).unwrap();
-/// let alt = dtw_backtracking(r.steps.view(), None, true, Some(1)).unwrap();
+/// let r = dtw_with_cost(c.view(), &cfg)?;
+/// let alt = dtw_backtracking(r.steps.view(), None, true, Some(1))?;
 /// assert_eq!(alt, vec![[1, 1], [0, 0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn dtw_backtracking<S: Copy + std::fmt::Display + num_traits::ToPrimitive>(
     steps: ArrayView2<S>,
@@ -1126,9 +1147,10 @@ pub struct RqaResult<F = f64> {
 /// for i in 1..5 {
 ///     sim[[i, i + 1]] = 1.0;
 /// }
-/// let r = rqa(sim.view(), &RqaConfig::default()).unwrap();
+/// let r = rqa(sim.view(), &RqaConfig::default())?;
 /// assert_eq!(r.score[[4, 5]], 4.0);
-/// assert_eq!(r.path.unwrap(), vec![[1, 2], [2, 3], [3, 4], [4, 5]]);
+/// assert_eq!(r.path.ok_or("no path")?, vec![[1, 2], [2, 3], [3, 4], [4, 5]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// Backtracking follows the move that was actually taken into each cell,
@@ -1719,9 +1741,10 @@ fn log_transition_t<F: AudioFloat>(transition: ArrayView2<F>) -> Vec<F> {
 /// let p_init = array![0.6_f64, 0.4];
 /// let p_emit = array![[0.5, 0.4, 0.1], [0.1, 0.3, 0.6]];
 /// let p_trans = array![[0.7, 0.3], [0.4, 0.6]];
-/// let r = viterbi(p_emit.view(), p_trans.view(), Some(p_init.view()), None).unwrap();
+/// let r = viterbi(p_emit.view(), p_trans.view(), Some(p_init.view()), None)?;
 /// assert_eq!(r.states, vec![0, 0, 1]);
 /// assert!((r.log_prob - (-4.19173690823075)).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # References
@@ -1796,9 +1819,10 @@ pub fn viterbi<F: AudioFloat>(
 ///
 /// // Frame-wise posteriors flicker to state 1 at t = 2; a sticky HMM smooths it out.
 /// let prob = array![[0.9, 0.8, 0.4, 0.8, 0.9], [0.1, 0.2, 0.6, 0.2, 0.1]];
-/// let trans = transition_loop(2, &[0.95]).unwrap();
-/// let r = viterbi_discriminative(prob.view(), trans.view(), None, None, None).unwrap();
+/// let trans = transition_loop(2, &[0.95])?;
+/// let r = viterbi_discriminative(prob.view(), trans.view(), None, None, None)?;
 /// assert_eq!(r.states, vec![0, 0, 0, 0, 0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn viterbi_discriminative<F: AudioFloat>(
     prob: ArrayView2<F>,
@@ -1885,11 +1909,11 @@ pub fn viterbi_discriminative<F: AudioFloat>(
 /// use ndarray::{array, Axis};
 ///
 /// let prob = array![[0.1, 0.2, 0.9, 0.3, 0.8, 0.9, 0.9, 0.2]];
-/// let trans = transition_loop(2, &[0.8]).unwrap();
-/// let r = viterbi_binary(prob.view(), trans.view().insert_axis(Axis(0)), None, None, None)
-///     .unwrap();
+/// let trans = transition_loop(2, &[0.8])?;
+/// let r = viterbi_binary(prob.view(), trans.view().insert_axis(Axis(0)), None, None, None)?;
 /// let on: Vec<bool> = [0, 0, 1, 1, 1, 1, 1, 0].iter().map(|&v| v == 1).collect();
 /// assert_eq!(r.states.row(0).to_vec(), on);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// The states are `bool` (one byte per entry).
@@ -1992,8 +2016,9 @@ fn viterbi_binary_core<F: AudioFloat>(
 /// ```
 /// use audio_samples::operations::sequence::transition_uniform;
 ///
-/// let t = transition_uniform::<f64>(4).unwrap();
+/// let t = transition_uniform::<f64>(4)?;
 /// assert!(t.iter().all(|&p| p == 0.25));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn transition_uniform<F: AudioFloat>(n_states: usize) -> AudioSampleResult<Array2<F>> {
     if n_states == 0 {
@@ -2062,8 +2087,9 @@ fn per_state_probs(n_states: usize, prob: &[f64]) -> AudioSampleResult<Vec<f64>>
 /// ```
 /// use audio_samples::operations::sequence::transition_loop;
 ///
-/// let t = transition_loop::<f64>(3, &[0.5]).unwrap();
+/// let t = transition_loop::<f64>(3, &[0.5])?;
 /// assert_eq!(t.row(0).to_vec(), vec![0.5, 0.25, 0.25]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn transition_loop<F: AudioFloat>(
     n_states: usize,
@@ -2098,8 +2124,9 @@ pub fn transition_loop<F: AudioFloat>(
 /// ```
 /// use audio_samples::operations::sequence::transition_cycle;
 ///
-/// let t = transition_cycle::<f64>(3, &[0.9]).unwrap();
+/// let t = transition_cycle::<f64>(3, &[0.9])?;
 /// assert_eq!(t.row(2).to_vec(), vec![1.0 - 0.9, 0.0, 0.9]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn transition_cycle<F: AudioFloat>(
     n_states: usize,
@@ -2214,11 +2241,12 @@ impl TransitionWindow {
 /// ```
 /// use audio_samples::operations::sequence::{transition_local, TransitionWindow};
 ///
-/// let t = transition_local::<f64>(5, &[3], TransitionWindow::Triangle, false).unwrap();
+/// let t = transition_local::<f64>(5, &[3], TransitionWindow::Triangle, false)?;
 /// // Interior state 2 moves to 1, 2 or 3 with weights 1/4, 1/2, 1/4.
 /// assert_eq!(t.row(2).to_vec(), vec![0.0, 0.25, 0.5, 0.25, 0.0]);
 /// // Edge state 0 is truncated and renormalised.
 /// assert!((t[[0, 0]] - 2.0 / 3.0).abs() < 1e-15);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn transition_local<F: AudioFloat>(
     n_states: usize,
@@ -3094,13 +3122,14 @@ fn recurrence_params<F: AudioFloat>(
 ///
 /// let data = Array2::from_shape_fn((1, 12), |(_, t)| (t % 6) as f64 + 0.01 * (t / 6) as f64);
 /// let cfg = RecurrenceConfig::new().with_k(Some(2));
-/// let rec = recurrence_matrix(data.view(), &cfg).unwrap();
+/// let rec = recurrence_matrix(data.view(), &cfg)?;
 /// assert_eq!(rec.dim(), (12, 12));
 /// // Every frame has exactly k = 2 links, and none to itself.
 /// for i in 0..12 {
 ///     assert_eq!(rec.column(i).iter().filter(|&&v| v).count(), 2);
 ///     assert!(!rec[[i, i]]);
 /// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Neighbour search
@@ -3121,7 +3150,11 @@ pub fn recurrence_matrix<F: AudioFloat>(
     let self_links = cfg.self_links;
     let (mut rec, _) = recurrence_core(data, cfg, |_| true, |_| self_links)?;
     let t = rec.nrows();
-    transpose_square_in_place(rec.as_slice_mut().expect("standard layout"), t);
+    transpose_square_in_place(
+        rec.as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("recurrence_matrix"))?,
+        t,
+    );
     Ok(rec)
 }
 
@@ -3160,10 +3193,11 @@ pub fn recurrence_matrix<F: AudioFloat>(
 /// let cfg = RecurrenceConfig::new()
 ///     .with_k(Some(1))
 ///     .with_mode(RecurrenceMode::Distance);
-/// let rec = recurrence_matrix_weighted(data.view(), &cfg).unwrap();
+/// let rec = recurrence_matrix_weighted(data.view(), &cfg)?;
 /// // Each frame's nearest neighbour is its repetition, 0.01 away.
 /// assert!((rec[[6, 0]] - 0.01).abs() < 1e-12);
 /// assert_eq!(rec.column(0).iter().filter(|&&v| v != 0.0).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// The neighbour search is as in [`recurrence_matrix`]. In connectivity mode the
@@ -3190,7 +3224,11 @@ pub fn recurrence_matrix_weighted<F: AudioFloat>(
         apply_affinity(&mut rec.view_mut(), &cfg.bandwidth, bandwidth_k)?;
     }
     let t = rec.nrows();
-    transpose_square_in_place(rec.as_slice_mut().expect("standard layout"), t);
+    transpose_square_in_place(
+        rec.as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("recurrence_matrix"))?,
+        t,
+    );
     Ok(rec)
 }
 
@@ -3280,10 +3318,11 @@ fn recurrence_core<F: AudioFloat, C: RecCell>(
 /// let query = array![[0.0, 5.0]];
 /// let reference = array![[5.1, 0.1, 9.0]];
 /// let cfg = CrossSimilarityConfig::new().with_k(Some(1));
-/// let x = cross_similarity(query.view(), reference.view(), &cfg).unwrap();
+/// let x = cross_similarity(query.view(), reference.view(), &cfg)?;
 /// assert_eq!(x.dim(), (3, 2));
 /// assert_eq!(x.column(0).to_vec(), vec![false, true, false]);
 /// assert_eq!(x.column(1).to_vec(), vec![true, false, false]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn cross_similarity<F: AudioFloat>(
     data: ArrayView2<F>,
@@ -3334,9 +3373,10 @@ pub fn cross_similarity<F: AudioFloat>(
 /// let cfg = CrossSimilarityConfig::new()
 ///     .with_k(Some(1))
 ///     .with_mode(RecurrenceMode::Distance);
-/// let x = cross_similarity_weighted(query.view(), reference.view(), &cfg).unwrap();
+/// let x = cross_similarity_weighted(query.view(), reference.view(), &cfg)?;
 /// assert!((x[[1, 0]] - 0.1).abs() < 1e-12);
 /// assert!((x[[0, 1]] - 0.1).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn cross_similarity_weighted<F: AudioFloat>(
     data: ArrayView2<F>,
@@ -3428,14 +3468,18 @@ fn cross_similarity_core<F: AudioFloat, C: RecCell>(
 /// 64 columns: consecutive output rows of a block then read overlapping,
 /// cache-resident row segments of the source. Each output element is written
 /// once.
-fn shear<T: Copy>(src: ArrayView2<T>, rows: usize) -> Array2<T> {
+fn shear<T: Copy>(src: ArrayView2<T>, rows: usize) -> AudioSampleResult<Array2<T>> {
     const B: usize = 64;
     let (n, cols) = src.dim();
     let src = src.as_standard_layout();
-    let s = src.as_slice().expect("standard layout");
+    let s = src
+        .as_slice()
+        .ok_or_else(|| LayoutError::non_contiguous("lag_to_recurrence"))?;
     let mut out = Array2::<T>::uninit((rows, cols));
     {
-        let o = out.as_slice_mut().expect("standard layout");
+        let o = out
+            .as_slice_mut()
+            .ok_or_else(|| LayoutError::non_contiguous("lag_to_recurrence output"))?;
         for cb in (0..cols).step_by(B) {
             let ce = (cb + B).min(cols);
             for i in 0..rows {
@@ -3455,7 +3499,7 @@ fn shear<T: Copy>(src: ArrayView2<T>, rows: usize) -> Array2<T> {
     }
     // SAFETY: the loops above write every element (each column block, every
     // row).
-    unsafe { out.assume_init() }
+    Ok(unsafe { out.assume_init() })
 }
 
 /// Converts a recurrence matrix into a time-lag matrix.
@@ -3480,9 +3524,10 @@ fn shear<T: Copy>(src: ArrayView2<T>, rows: usize) -> Array2<T> {
 /// use ndarray::Array2;
 ///
 /// let rec = Array2::from_shape_fn((4, 4), |(i, j)| (i * 4 + j) as f64);
-/// let lag = recurrence_to_lag(rec.view(), true).unwrap();
+/// let lag = recurrence_to_lag(rec.view(), true)?;
 /// assert_eq!(lag.dim(), (8, 4));
-/// assert_eq!(lag_to_recurrence(lag.view()).unwrap(), rec);
+/// assert_eq!(lag_to_recurrence(lag.view())?, rec);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn recurrence_to_lag<T: Copy + Default>(
     rec: ArrayView2<T>,
@@ -3535,7 +3580,9 @@ pub fn recurrence_to_lag<T: Copy + Default>(
         }
     } else {
         let rec = rec.as_standard_layout();
-        let src = rec.as_slice().expect("standard layout");
+        let src = rec
+            .as_slice()
+            .ok_or_else(|| LayoutError::non_contiguous("recurrence_to_lag"))?;
         for cb in (0..c).step_by(B) {
             let ce = (cb + B).min(c);
             for row in 0..r {
@@ -3549,7 +3596,8 @@ pub fn recurrence_to_lag<T: Copy + Default>(
             }
         }
     }
-    Ok(Array2::from_shape_vec((n, c), out).expect("n * c elements"))
+    Array2::from_shape_vec((n, c), out)
+        .map_err(|e| LayoutError::shape_error("recurrence_to_lag", e).into())
 }
 
 /// Converts a time-lag matrix back into a recurrence matrix.
@@ -3576,8 +3624,9 @@ pub fn recurrence_to_lag<T: Copy + Default>(
 ///
 /// // Lag 1 everywhere (with wrap-around): each frame recurs one frame later.
 /// let lag = array![[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]];
-/// let rec = lag_to_recurrence(lag.view()).unwrap();
+/// let rec = lag_to_recurrence(lag.view())?;
 /// assert_eq!(rec, array![[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn lag_to_recurrence<T: Copy + Default>(lag: ArrayView2<T>) -> AudioSampleResult<Array2<T>> {
     let (n, t) = lag.dim();
@@ -3589,7 +3638,7 @@ pub fn lag_to_recurrence<T: Copy + Default>(lag: ArrayView2<T>) -> AudioSampleRe
     }
     // shear(factor = +1): rec[row, col] = lag[(row - col) mod n, col].
     // rec[row, col] = lag[(row - col) mod n, col].
-    Ok(shear(lag, t))
+    shear(lag, t)
 }
 
 // ---------------------------------------------------------------------------
@@ -3690,9 +3739,10 @@ fn sync_boundaries(idx: &[usize], n: usize, pad: bool) -> Vec<usize> {
 ///
 /// let chroma = array![[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]];
 /// let beats = [2, 4];
-/// let synced = sync(chroma.view(), &beats, SyncAggregate::Mean, true).unwrap();
+/// let synced = sync(chroma.view(), &beats, SyncAggregate::Mean, true)?;
 /// // Segments [0, 2), [2, 4), [4, 6).
 /// assert_eq!(synced, array![[1.5, 3.5, 5.5]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// With an empty `idx` and `pad = true` the output has one column (the segment
@@ -3727,8 +3777,9 @@ where
 ///
 /// let x = array![[1.0, -2.0, 3.0, -4.0]];
 /// // Peak absolute value per segment [0, 2), [2, 4).
-/// let peak = sync_with(x.view(), &[2], true, |s| s.fold(0.0, |m: f64, v| m.max(v.abs()))).unwrap();
+/// let peak = sync_with(x.view(), &[2], true, |s| s.fold(0.0, |m: f64, v| m.max(v.abs())))?;
 /// assert_eq!(peak, array![[2.0, 4.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn sync_with<F, D, A>(
     data: ArrayView<F, D>,
@@ -3834,8 +3885,9 @@ where
 ///
 /// let chroma = array![[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]];
 /// let slices = [Slice::new(0, Some(2), 1), Slice::new(1, None, 2)];
-/// let synced = sync_slices(chroma.view(), slices.iter().copied(), SyncAggregate::Mean).unwrap();
+/// let synced = sync_slices(chroma.view(), slices.iter().copied(), SyncAggregate::Mean)?;
 /// assert_eq!(synced, array![[1.5, 4.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn sync_slices<F, D, S>(
     data: ArrayView<F, D>,
@@ -3877,8 +3929,9 @@ where
 /// use ndarray::{Slice, array};
 ///
 /// let x = array![[1.0, -2.0, 3.0, -4.0]];
-/// let first = sync_slices_with(x.view(), [Slice::new(0, None, -1)], |s| s[0]).unwrap();
+/// let first = sync_slices_with(x.view(), [Slice::new(0, None, -1)], |s| s[0])?;
 /// assert_eq!(first, array![[-4.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn sync_slices_with<F, D, S, A>(
     data: ArrayView<F, D>,
@@ -3933,8 +3986,9 @@ where
 /// ```
 /// use audio_samples::operations::sequence::path_to_steps;
 ///
-/// let steps = path_to_steps(&[[0, 0], [2, 2]], false).unwrap();
+/// let steps = path_to_steps(&[[0, 0], [2, 2]], false)?;
 /// assert_eq!(steps.to_vec(), vec![0.0, 1.0, 2.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn path_to_steps(path: &[[usize; 2]], inverse: bool) -> AudioSampleResult<Array1<f64>> {
     if path.len() < 2 {
@@ -4535,7 +4589,7 @@ mod tests {
                 out
             }
             (None, Some(c)) => c.to_owned(),
-            _ => unreachable!(),
+            _ => panic!("give exactly one of the features and the cost matrix"),
         };
         let (sigma, w_add, w_mul) = cfg.resolve().unwrap();
         let w_add: Vec<F> = w_add.into_iter().map(F::of).collect();

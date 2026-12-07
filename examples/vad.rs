@@ -15,7 +15,7 @@ fn main() {
 }
 
 #[cfg(feature = "vad")]
-fn main() -> audio_samples::AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     use audio_samples::{
         AudioSamples, AudioVoiceActivityDetection, nzu,
         operations::types::{VadChannelPolicy, VadConfig, VadMethod},
@@ -64,14 +64,14 @@ fn main() -> audio_samples::AudioSampleResult<()> {
         })
         .collect();
     let audio: AudioSamples<'static, f32> =
-        AudioSamples::from_mono_vec(NonEmptyVec::new(data).unwrap(), sr);
+        AudioSamples::from_mono_vec(NonEmptyVec::new(data)?, sr);
 
     // The two per-frame features, computed by hand for one 25 ms frame of each
     // segment (the VAD computes exactly these internally):
     //   level = 20·log10( sqrt( (1/L) Σ x² ) )  dBFS
     //   ZCR   = sign changes / (L − 1)          crossings per sample (≈ 2f/fs)
+    let x = audio.as_slice().ok_or("the samples are not contiguous")?;
     let frame_features = |start: usize, len: usize| -> (f64, f64) {
-        let x = audio.as_slice().unwrap();
         let frame = &x[start..start + len];
         let rms = (frame.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / len as f64).sqrt();
         let crossings = frame
@@ -140,7 +140,7 @@ fn main() -> audio_samples::AudioSampleResult<()> {
         .map(|i| (0.5 * (2.0 * PI * 220.0 * i as f64 / 44_100.0).sin()) as f32)
         .collect();
     let tone: AudioSamples<'static, f32> =
-        AudioSamples::from_mono_vec(NonEmptyVec::new(tone).unwrap(), sr44);
+        AudioSamples::from_mono_vec(NonEmptyVec::new(tone)?, sr44);
     let cfg44 = VadConfig::default()
         .with_method(VadMethod::Combined)
         .with_energy_threshold_db(-40.0);

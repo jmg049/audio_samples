@@ -11,6 +11,14 @@
 //! cargo test --test educational_integration --features educational,processing
 //! ```
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use audio_samples::educational::explain_text_for_op;
 use audio_samples::operations::traits::AudioProcessingExplainText;
 use audio_samples::{AudioSamples, sample_rate};

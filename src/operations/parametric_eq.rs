@@ -71,11 +71,12 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     ///
     /// let mut eq = ParametricEq::new();
     /// eq.add_band(EqBand::peak(1000.0, 3.0, 2.0));
-    /// audio.apply_parametric_eq_in_place(&eq).unwrap();
+    /// audio.apply_parametric_eq_in_place(&eq)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_parametric_eq_in_place(&mut self, eq: &ParametricEq) -> AudioSampleResult<()> {
@@ -144,9 +145,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Boost at 2 kHz by 4 dB with Q of 1.5
-    /// audio.apply_eq_band_in_place(&EqBand::peak(2000.0, 4.0, 1.5)).unwrap();
+    /// audio.apply_eq_band_in_place(&EqBand::peak(2000.0, 4.0, 1.5))?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_eq_band_in_place(&mut self, band: &EqBand) -> AudioSampleResult<()> {
@@ -196,9 +198,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Boost at 880 Hz by 6 dB with Q of 2.0
-    /// audio.apply_peak_filter_in_place(880.0, 6.0, 2.0).unwrap();
+    /// audio.apply_peak_filter_in_place(880.0, 6.0, 2.0)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_peak_filter_in_place(
@@ -241,9 +244,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Cut -3 dB below 200 Hz
-    /// audio.apply_low_shelf_in_place(200.0, -3.0, 0.707).unwrap();
+    /// audio.apply_low_shelf_in_place(200.0, -3.0, 0.707)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_low_shelf_in_place(
@@ -286,9 +290,10 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Boost +4 dB above 8 kHz
-    /// audio.apply_high_shelf_in_place(8000.0, 4.0, 0.707).unwrap();
+    /// audio.apply_high_shelf_in_place(8000.0, 4.0, 0.707)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_high_shelf_in_place(
@@ -333,10 +338,11 @@ where
     /// use ndarray::Array1;
     ///
     /// let data = Array1::from_elem(512, 0.5f32);
-    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100)).unwrap();
+    /// let mut audio = AudioSamples::new_mono(data, sample_rate!(44100))?;
     /// // Low shelf -2 dB at 200 Hz, mid peak +3 dB at 1 kHz (Q=2), high shelf +1 dB at 4 kHz
     /// let config = ThreeBandEqConfig::new(200.0, -2.0, 1000.0, 3.0, 2.0, 4000.0, 1.0);
-    /// audio.apply_three_band_eq_in_place(&config).unwrap();
+    /// audio.apply_three_band_eq_in_place(&config)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn apply_three_band_eq_in_place(
@@ -392,16 +398,17 @@ where
     ///
     /// let audio = AudioSamples::new_mono(
     ///     Array1::from_elem(512, 0.5f32), sample_rate!(44100),
-    /// ).unwrap();
+    /// )?;
     ///
     /// let mut eq = ParametricEq::new();
     /// eq.add_band(EqBand::peak(1000.0, 6.0, 2.0));
     ///
     /// let freqs = [100.0_f64, 500.0, 1000.0, 5000.0];
-    /// let (magnitudes, phases) = audio.eq_frequency_response(&eq, &freqs).unwrap();
+    /// let (magnitudes, phases) = audio.eq_frequency_response(&eq, &freqs)?;
     /// assert_eq!(magnitudes.len(), 4);
     /// // At the peak frequency, magnitude should be boosted above unity
     /// assert!(magnitudes[2] > 1.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn eq_frequency_response(

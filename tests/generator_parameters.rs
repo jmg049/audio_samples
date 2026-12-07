@@ -2,6 +2,14 @@
 //! durations whose sample count does not fit in memory, with a parameter error
 //! that names the argument. They never panic on these inputs.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::num::NonZeroU32;
 use std::time::Duration;
 

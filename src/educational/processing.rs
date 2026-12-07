@@ -421,7 +421,7 @@ impl<T: StandardSample> AudioProcessingExplainText for AudioSamples<'static, T> 
         )
     }
 
-    fn explain_text_apply_window(before: &Self, after: &Self) -> String {
+    fn explain_text_apply_window_f64(before: &Self, after: &Self) -> String {
         let latex = r"x'[n] = w[n] \, x[n], \quad n = 0, \dots, N - 1";
         let n = before.samples_per_channel().get();
         let x = raw_values(before);
@@ -438,7 +438,7 @@ impl<T: StandardSample> AudioProcessingExplainText for AudioSamples<'static, T> 
              scales a steady sinusoid's DFT peak by its coherent gain of 0.5.\n\
              \n\
              Window length N:  {n} samples     |     {}",
-            header("Apply Window", latex),
+            header("Apply Window (f64)", latex),
             rms_line(&x, &y)
         )
     }
@@ -465,14 +465,6 @@ impl<T: StandardSample> AudioProcessingExplainText for AudioSamples<'static, T> 
              Filter length M:  {taps}     |     Length:  {before_len}  \u{2192}  {after_len} samples \
              (N \u{2212} M + 1)",
             header("Apply FIR Filter", latex)
-        )
-    }
-
-    fn explain_text_apply_window_f64(before: &Self, after: &Self) -> String {
-        rename_op(
-            Self::explain_text_apply_window(before, after),
-            "Apply Window",
-            "Apply Window (f64)",
         )
     }
 
@@ -646,10 +638,6 @@ impl<T: StandardSample> AudioProcessingExplainText for AudioSamples<'static, T> 
 
     fn explain_text_scale_in_place(before: &Self, after: &Self) -> String {
         in_place(Self::explain_text_scale(before, after))
-    }
-
-    fn explain_text_apply_window_in_place(before: &Self, after: &Self) -> String {
-        in_place(Self::explain_text_apply_window(before, after))
     }
 
     fn explain_text_apply_filter_in_place(before: &Self, after: &Self) -> String {

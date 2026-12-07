@@ -4,7 +4,7 @@
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use non_empty_slice::{NonEmptySlice, NonEmptyVec};
+use non_empty_slice::{NonEmptySlice, NonEmptyVec, non_empty_vec};
 use spectrograms::{MdctParams, WindowType};
 
 use crate::traits::AudioTypeConversion;
@@ -404,7 +404,7 @@ impl AudioCodec for PerceptualCodec {
                     self.bit_budget,
                     self.min_bits_per_band,
                 )?;
-                let segments = NonEmptyVec::new(vec![segment]).expect("single segment");
+                let segments = non_empty_vec![segment];
                 Ok(PerceptualEncodedAudio {
                     segments,
                     original_length,
@@ -425,13 +425,16 @@ impl AudioCodec for PerceptualCodec {
                     )));
                 }
 
-                let long_ws = NonZeroUsize::new(long_ws_val).expect("validated >= 4");
-                let long_hop = NonZeroUsize::new(long_ws_val / 2).expect("window >= 4");
+                // `long_ws_val >= 4` (checked above), so these are non-zero.
+                let window_err =
+                    || ParameterError::invalid_value("window_size", "must be at least 4 samples");
+                let long_ws = NonZeroUsize::new(long_ws_val).ok_or_else(window_err)?;
+                let long_hop = NonZeroUsize::new(long_ws_val / 2).ok_or_else(window_err)?;
 
                 // Get f32 samples for transient detection.
                 let audio_f32 = audio.to_format::<f32>();
-                let mono = audio_f32.channels().next().expect("mono validated");
-                let samples: &[f32] = mono.as_slice().expect("mono is contiguous");
+                // The audio is mono (checked above), so its samples are the one channel.
+                let samples: &[f32] = audio_f32.contiguous_slice("PerceptualCodec::encode")?;
 
                 // SAFETY: original_length >= 1 (AudioSamples invariant).
                 let samples_ne = unsafe { NonEmptySlice::new_unchecked(samples) };
@@ -446,9 +449,9 @@ impl AudioCodec for PerceptualCodec {
                 let n_groups = groups.len().get();
 
                 // Short-window band layout (scaled from long-window layout).
-                let long_n_bins = NonZeroUsize::new(long_ws_val / 2).expect("validated");
-                let short_n_bins = NonZeroUsize::new(short_ws.get() / 2).max(NonZeroUsize::new(1));
-                let short_n_bins = short_n_bins.expect("short_ws >= 2");
+                let long_n_bins = long_hop;
+                let short_n_bins =
+                    NonZeroUsize::new(short_ws.get() / 2).unwrap_or(NonZeroUsize::MIN);
                 let short_layout = scale_band_layout(&self.band_layout, long_n_bins, short_n_bins);
 
                 let long_hop_val = long_hop.get();
@@ -546,8 +549,10 @@ impl AudioCodec for PerceptualCodec {
                 Some(seg.original_length),
                 sample_rate,
             )?;
-            let ch = seg_audio.channels().next().expect("mono");
-            Ok(ch.as_slice().expect("mono is contiguous").to_vec())
+            // Each segment decodes to mono audio, so its samples are the one channel.
+            Ok(seg_audio
+                .contiguous_slice("PerceptualCodec::decode")?
+                .to_vec())
         };
 
         #[cfg(feature = "parallel")]

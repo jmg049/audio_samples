@@ -20,30 +20,30 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
     match case {
         "chroma_stft" => {
             let c = ChromaStftConfig::librosa();
-            thunk(move || x.audio.chroma_stft(&c).unwrap())
+            thunk(move || x.audio.chroma_stft(&c))
         }
         "chroma_stft_S" => {
-            let s = x.s_pow();
+            let s = x.s_pow()?;
             let c = ChromaStftConfig::librosa();
-            thunk(move || chroma_stft_from_spectrogram(s.view(), sr, &c).unwrap())
+            thunk(move || chroma_stft_from_spectrogram(s.view(), sr, &c))
         }
         "piptrack" => {
             let c = PiptrackConfig::librosa();
-            thunk(move || x.audio.piptrack(&c).unwrap())
+            thunk(move || x.audio.piptrack(&c))
         }
         "piptrack_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let c = PiptrackConfig::librosa();
-            thunk(move || piptrack_from_spectrogram(s.view(), sr, &c).unwrap())
+            thunk(move || piptrack_from_spectrogram(s.view(), sr, &c))
         }
         "estimate_tuning" => {
             let c = TuningConfig::librosa();
-            thunk(move || x.audio.estimate_tuning(&c).unwrap())
+            thunk(move || x.audio.estimate_tuning(&c))
         }
         "estimate_tuning_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let c = TuningConfig::librosa();
-            thunk(move || estimate_tuning_from_spectrogram(s.view(), sr, &c).unwrap())
+            thunk(move || estimate_tuning_from_spectrogram(s.view(), sr, &c))
         }
         _ => None,
     }
@@ -53,7 +53,7 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
     match case {
         "filters_chroma" => {
             let c = ChromaFilterbankConfig::librosa();
-            thunk(move || chroma_filterbank(22050.0, nzu!(2048), &c).unwrap())
+            thunk(move || chroma_filterbank(22050.0, nzu!(2048), &c))
         }
         _ => None,
     }
@@ -63,7 +63,7 @@ pub fn vec<'a, F: AudioFloat>(case: &str, x: &'a VecCtx<F>) -> Option<Thunk<'a>>
     match case {
         "pitch_tuning" => {
             let f = to_f64(&x.values(50.0, 4000.0));
-            thunk(move || pitch_tuning(&f, 0.01, nzu!(12)).unwrap())
+            thunk(move || pitch_tuning(&f, 0.01, nzu!(12)))
         }
         _ => None,
     }

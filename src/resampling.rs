@@ -84,7 +84,7 @@
 
 use crate::{
     AudioFloat, AudioSample, AudioSampleError, AudioSampleResult, AudioSamples,
-    AudioTypeConversion, ConvertTo, LayoutError, ParameterError,
+    AudioTypeConversion, ConvertTo, LayoutError, ParameterError, ProcessingError,
     operations::types::ResamplingQuality,
     repr::{ChannelCount, SampleRate, SampleType},
     traits::StandardSample,
@@ -899,13 +899,25 @@ fn plan(in_sr: u32, out_sr: u32, quality: ResamplingQuality) -> AudioSampleResul
     })
 }
 
+/// The error for a two-stage plan whose quality has no windowed-sinc kernel. The
+/// planner only makes two-stage plans for windowed-sinc kernels.
+fn two_stage_without_sinc() -> AudioSampleError {
+    ProcessingError::algorithm_failure("resample", "a two-stage plan needs a windowed-sinc kernel")
+        .into()
+}
+
 impl Kernel {
     /// Stage A of `in_sr -> out_sr`: the quality's low-pass for the lower of
     /// the two rates, with `up` exact rows (`l = up`, `m = 1`). For
     /// upsampling this is the single-stage kernel of `in_sr -> 2 in_sr`.
-    fn stage_a(in_sr: u32, out_sr: u32, quality: ResamplingQuality, up: u64) -> Self {
+    fn stage_a(
+        in_sr: u32,
+        out_sr: u32,
+        quality: ResamplingQuality,
+        up: u64,
+    ) -> AudioSampleResult<Self> {
         let KernelKind::Sinc(spec) = kernel_kind(quality, in_sr, out_sr) else {
-            unreachable!("two-stage plans are only made for windowed-sinc kernels")
+            return Err(two_stage_without_sinc());
         };
         let spec = stage_a_spec(spec, up);
         let g = gcd(u64::from(in_sr), u64::from(out_sr));
@@ -921,7 +933,7 @@ impl Kernel {
                 coeffs.push(h(phi - (j as f64 - (half as f64 - 1.0))));
             }
         }
-        Self {
+        Ok(Self {
             l: up,
             m: 1,
             half,
@@ -933,7 +945,7 @@ impl Kernel {
             coeffs: coeffs.into(),
             hold_last: false,
             avx2_fma: has_avx2_fma_cached(),
-        }
+        })
     }
 
     /// Stage B of `in_sr -> out_sr`: from stage A's rate `up · in_sr` to
@@ -947,9 +959,9 @@ impl Kernel {
         quality: ResamplingQuality,
         up: u64,
         shared: &dyn Fn(TableKey) -> Option<Arc<[f64]>>,
-    ) -> Self {
+    ) -> AudioSampleResult<Self> {
         let KernelKind::Sinc(spec) = kernel_kind(quality, in_sr, out_sr) else {
-            unreachable!("two-stage plans are only made for windowed-sinc kernels")
+            return Err(two_stage_without_sinc());
         };
         let (l, m, half, transition, cutoff) = stage_b_shape(in_sr, out_sr, spec, up);
         // The rounded-up length allows more attenuation for the same
@@ -996,7 +1008,7 @@ impl Kernel {
             }
             coeffs.into()
         });
-        Self {
+        Ok(Self {
             l,
             m,
             half,
@@ -1008,7 +1020,7 @@ impl Kernel {
             coeffs,
             hold_last: false,
             avx2_fma: has_avx2_fma_cached(),
-        }
+        })
     }
 }
 
@@ -1220,8 +1232,8 @@ fn cached_stage_kernel(
         };
         let kernel = Arc::new(match stage {
             Stage::Single => Kernel::new(in_sr, out_sr, quality, &shared)?,
-            Stage::A(up) => Kernel::stage_a(in_sr, out_sr, quality, up),
-            Stage::B(up) => Kernel::stage_b(in_sr, out_sr, quality, up, &shared),
+            Stage::A(up) => Kernel::stage_a(in_sr, out_sr, quality, up)?,
+            Stage::B(up) => Kernel::stage_b(in_sr, out_sr, quality, up, &shared)?,
         });
         cache.insert(0, (key, Arc::clone(&kernel)));
         let mut total = 0;
@@ -1632,10 +1644,11 @@ impl StreamState {
 /// use audio_samples::operations::types::ResamplingQuality;
 /// use ndarray::array;
 ///
-/// let audio = AudioSamples::new_mono(array![1.0f32, 0.5, -0.5, -1.0], sample_rate!(44100)).unwrap();
-/// let resampled = resample(&audio, sample_rate!(48000), ResamplingQuality::High).unwrap();
+/// let audio = AudioSamples::new_mono(array![1.0f32, 0.5, -0.5, -1.0], sample_rate!(44100))?;
+/// let resampled = resample(&audio, sample_rate!(48000), ResamplingQuality::High)?;
 /// assert_eq!(resampled.sample_rate(), sample_rate!(48000));
 /// assert_eq!(resampled.samples_per_channel().get(), 5); // ceil(4 * 48000 / 44100)
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Output length
@@ -1683,12 +1696,13 @@ where
 /// use ndarray::Array1;
 ///
 /// let x = Array1::from_iter((0..22050).map(|i| (i as f64 * 0.01).sin()));
-/// let audio = AudioSamples::new_mono(x, sample_rate!(22050)).unwrap();
+/// let audio = AudioSamples::new_mono(x, sample_rate!(22050))?;
 /// let gain = 1.0 / (8000.0f64 / 22050.0).sqrt();
-/// let y = resample_scaled(&audio, sample_rate!(8000), ResamplingQuality::High, gain).unwrap();
-/// let z = resample(&audio, sample_rate!(8000), ResamplingQuality::High).unwrap();
-/// let scaled: Vec<f64> = z.as_mono().unwrap().iter().map(|v| v * gain).collect();
-/// assert_eq!(y.as_mono().unwrap().to_vec(), scaled);
+/// let y = resample_scaled(&audio, sample_rate!(8000), ResamplingQuality::High, gain)?;
+/// let z = resample(&audio, sample_rate!(8000), ResamplingQuality::High)?;
+/// let scaled: Vec<f64> = z.as_mono().ok_or("the audio is not mono")?.iter().map(|v| v * gain).collect();
+/// assert_eq!(y.as_mono().ok_or("the audio is not mono")?.to_vec(), scaled);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn resample_scaled<T: AudioFloat>(
     audio: &AudioSamples<T>,
@@ -1884,7 +1898,7 @@ fn resample_rows_in<T: AudioFloat, F: engine::RsFloat>(
     for (row, mut dst) in rows.outer_iter().zip(out.outer_iter_mut()) {
         let dst = dst
             .as_slice_mut()
-            .expect("rows of a new standard-layout array are contiguous");
+            .ok_or_else(|| LayoutError::non_contiguous("resample_rows_in"))?;
         // SAFETY: `MaybeUninit<T>` has the layout of `T`, and the engine only
         // writes valid values.
         let dst = unsafe {
@@ -2191,18 +2205,19 @@ fn upsample_by<const N: usize, T: Copy, F: AudioFloat>(
 /// let x: Vec<f64> = (0..10_000).map(|i| (i as f64 * 0.05).sin()).collect();
 /// let mut stream = StreamingResampler::<f64>::new(
 ///     sample_rate!(44100), sample_rate!(16000), channels!(1), ResamplingQuality::Medium,
-/// ).unwrap();
+/// )?;
 /// let mut total = 0;
 /// for chunk in x.chunks(1000) {
-///     let piece = AudioSamples::new_mono(Array1::from(chunk.to_vec()), sample_rate!(44100)).unwrap();
-///     if let Some(out) = stream.process_chunk(&piece).unwrap() {
+///     let piece = AudioSamples::new_mono(Array1::from(chunk.to_vec()), sample_rate!(44100))?;
+///     if let Some(out) = stream.process_chunk(&piece)? {
 ///         total += out.samples_per_channel().get();
 ///     }
 /// }
-/// if let Some(out) = stream.finish().unwrap() {
+/// if let Some(out) = stream.finish()? {
 ///     total += out.samples_per_channel().get();
 /// }
 /// assert_eq!(total, 3629); // ceil(10000 * 16000 / 44100)
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
 pub struct StreamingResampler<T: StandardSample> {
@@ -2405,10 +2420,11 @@ where
 /// use audio_samples::operations::types::ResamplingQuality;
 /// use ndarray::array;
 ///
-/// let audio = AudioSamples::new_mono(array![1.0f32, 0.0, -1.0, 0.0], sample_rate!(44100)).unwrap();
-/// let half = resample_by_ratio(&audio, 0.5, ResamplingQuality::Medium).unwrap();
+/// let audio = AudioSamples::new_mono(array![1.0f32, 0.0, -1.0, 0.0], sample_rate!(44100))?;
+/// let half = resample_by_ratio(&audio, 0.5, ResamplingQuality::Medium)?;
 /// assert_eq!(half.sample_rate(), sample_rate!(22050));
 /// assert_eq!(half.samples_per_channel().get(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn resample_by_ratio<T>(

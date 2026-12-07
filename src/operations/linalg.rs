@@ -8,11 +8,12 @@
 //! use ndarray::array;
 //!
 //! let a = array![[1.0_f64, 0.0], [0.0, 2.0], [0.0, 0.0]];
-//! let x = nnls(a.view(), array![1.0, -2.0, 0.0].view()).unwrap();
+//! let x = nnls(a.view(), array![1.0, -2.0, 0.0].view())?;
 //! assert_eq!(x.to_vec(), vec![1.0, 0.0]);
 //!
-//! let p = pinv(a.view(), 1e-15).unwrap();
+//! let p = pinv(a.view(), 1e-15)?;
 //! assert!((p[[1, 1]] - 0.5).abs() < 1e-12);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`eigh`]: eigenvalues and eigenvectors of a symmetric matrix.
@@ -44,7 +45,7 @@ use ndarray::ShapeBuilder;
 use ndarray::linalg::general_mat_mul;
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2, Axis, s};
 
-use crate::{AudioFloat, AudioSampleResult, ParameterError};
+use crate::{AudioFloat, AudioSampleResult, LayoutError, ParameterError};
 
 fn invalid<T>(parameter: &str, reason: impl Into<String>) -> AudioSampleResult<T> {
     Err(ParameterError::invalid_value(parameter, reason.into()).into())
@@ -123,9 +124,10 @@ impl SmallRng {
 /// use audio_samples::operations::linalg::eigh;
 /// use ndarray::array;
 ///
-/// let (w, v) = eigh(array![[2.0, 0.0], [0.0, 1.0]].view()).unwrap();
+/// let (w, v) = eigh(array![[2.0, 0.0], [0.0, 1.0]].view())?;
 /// assert_eq!(w.to_vec(), vec![1.0, 2.0]);
 /// assert_eq!(v[[1, 0]].abs(), 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn eigh(a: ArrayView2<'_, f64>) -> AudioSampleResult<(Array1<f64>, Array2<f64>)> {
     let n = a.nrows();
@@ -318,9 +320,10 @@ pub struct Svd {
 /// use audio_samples::operations::linalg::svd;
 /// use ndarray::array;
 ///
-/// let d = svd(array![[3.0, 0.0], [0.0, 4.0], [0.0, 0.0]].view()).unwrap();
+/// let d = svd(array![[3.0, 0.0], [0.0, 4.0], [0.0, 0.0]].view())?;
 /// assert!((d.s[0] - 4.0).abs() < 1e-12);
 /// assert!((d.s[1] - 3.0).abs() < 1e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn svd<F: AudioFloat>(a: ArrayView2<'_, F>) -> AudioSampleResult<Svd> {
     svd_f64(&to_f64(a, "a")?)
@@ -373,18 +376,19 @@ fn svd_f64(a: &Array2<f64>) -> AudioSampleResult<Svd> {
 
 /// Orthonormalises the columns of `q`, which is in column-major layout, in place by one
 /// round of modified Gram-Schmidt.
-fn orthonormalise<F: AudioFloat>(q: &mut Array2<F>) {
+fn orthonormalise<F: AudioFloat>(q: &mut Array2<F>) -> AudioSampleResult<()> {
     let rows = q.nrows();
-    let Some(data) = q.as_slice_memory_order_mut() else {
-        unreachable!("the bases are allocated contiguous");
-    };
+    let data = q
+        .as_slice_memory_order_mut()
+        .ok_or_else(|| LayoutError::non_contiguous("truncated_svd"))?;
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: the CPU supports AVX2.
         unsafe { gram_schmidt_avx2(data, rows) };
-        return;
+        return Ok(());
     }
     gram_schmidt(data, rows);
+    Ok(())
 }
 
 /// [`gram_schmidt`] compiled for AVX2. No operation is fused, so the values do not depend on
@@ -468,17 +472,17 @@ pub(crate) fn truncated_svd<F: AudioFloat>(
     let mut q = Array2::<F>::zeros((m, size).f());
     general_mat_mul(F::one(), &a, &omega, F::zero(), &mut q);
     drop(omega);
-    orthonormalise(&mut q);
+    orthonormalise(&mut q)?;
     // One round keeps the power iterations stable; the last result gets a second one.
     let mut z = Array2::<F>::zeros((n, size).f());
     for _ in 0..n_iter {
         general_mat_mul(F::one(), &a.t(), &q, F::zero(), &mut z);
-        orthonormalise(&mut z);
+        orthonormalise(&mut z)?;
         general_mat_mul(F::one(), &a, &z, F::zero(), &mut q);
-        orthonormalise(&mut q);
+        orthonormalise(&mut q)?;
     }
     drop(z);
-    orthonormalise(&mut q);
+    orthonormalise(&mut q)?;
     let b = q.t().dot(&a);
     // `b` is finite, as `a` and `q` are; only its double-precision form is kept.
     let double = b.mapv(|v| v.to_f64().unwrap_or(f64::NAN));
@@ -511,8 +515,9 @@ pub(crate) fn truncated_svd<F: AudioFloat>(
 /// use ndarray::array;
 ///
 /// let a = array![[3.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.1], [0.0, 0.0, 0.0]];
-/// let d = randomized_svd(a.view(), 1, 2, 4, 0).unwrap();
+/// let d = randomized_svd(a.view(), 1, 2, 4, 0)?;
 /// assert!((d.s[0] - 3.0).abs() < 1e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn randomized_svd<F: AudioFloat>(
     a: ArrayView2<'_, F>,
@@ -548,9 +553,10 @@ pub fn randomized_svd<F: AudioFloat>(
 /// use audio_samples::operations::linalg::pinv;
 /// use ndarray::array;
 ///
-/// let p = pinv(array![[2.0_f64, 0.0]].view(), 1e-15).unwrap();
+/// let p = pinv(array![[2.0_f64, 0.0]].view(), 1e-15)?;
 /// assert!((p[[0, 0]] - 0.5).abs() < 1e-12);
 /// assert_eq!(p[[1, 0]], 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn pinv<F: AudioFloat>(a: ArrayView2<'_, F>, rcond: f64) -> AudioSampleResult<Array2<F>> {
     if rcond.is_nan() || rcond < 0.0 {
@@ -590,8 +596,9 @@ pub fn pinv<F: AudioFloat>(a: ArrayView2<'_, F>, rcond: f64) -> AudioSampleResul
 /// use audio_samples::operations::linalg::nnls;
 /// use ndarray::array;
 ///
-/// let x = nnls(array![[1.0, 1.0], [0.0, 1.0]].view(), array![1.0, -1.0].view()).unwrap();
+/// let x = nnls(array![[1.0, 1.0], [0.0, 1.0]].view(), array![1.0, -1.0].view())?;
 /// assert_eq!(x.to_vec(), vec![1.0, 0.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nnls<F: AudioFloat>(
     a: ArrayView2<'_, F>,
@@ -958,10 +965,11 @@ impl Default for NnlsConfig {
 ///
 /// let a = array![[1.0_f64, 1.0, 0.0], [0.0, 1.0, 1.0]];
 /// let b = array![[2.0], [2.0]];
-/// let x = nnls_matrix(a.view(), b.view(), &NnlsConfig::new()).unwrap();
+/// let x = nnls_matrix(a.view(), b.view(), &NnlsConfig::new())?;
 /// let fit = a.dot(&x);
 /// assert!((fit[[0, 0]] - 2.0).abs() < 1e-3);
 /// assert!(x.iter().all(|&v| v >= 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn nnls_matrix<F: AudioFloat>(
     a: ArrayView2<'_, F>,

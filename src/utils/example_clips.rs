@@ -16,10 +16,11 @@
 //! use audio_samples::utils::generation::{ExampleClip, example_clip};
 //! use std::time::Duration;
 //!
-//! let clip = example_clip::<f32>(ExampleClip::DrumLoop, Duration::from_secs(4), sample_rate!(22050)).unwrap();
+//! let clip = example_clip::<f32>(ExampleClip::DrumLoop, Duration::from_secs(4), sample_rate!(22050))?;
 //! assert_eq!(clip.sample_rate().get(), 22050);
 //! assert_eq!(clip.samples_per_channel().get(), 4 * 22050);
 //! assert_eq!(clip.num_channels().get(), 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::f64::consts::{LN_2, LN_10, PI, TAU};
@@ -159,11 +160,12 @@ impl ExampleClip {
 /// use audio_samples::utils::generation::{ExampleClip, example_clip};
 /// use std::time::Duration;
 ///
-/// let speech = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000)).unwrap();
+/// let speech = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000))?;
 /// assert_eq!(speech.samples_per_channel().get(), 32000);
 ///
-/// let again = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000)).unwrap();
+/// let again = example_clip::<i16>(ExampleClip::Speech, Duration::from_secs(2), sample_rate!(16000))?;
 /// assert_eq!(speech.as_slice(), again.as_slice());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn example_clip<T>(
     clip: ExampleClip,

@@ -41,19 +41,20 @@
 //!
 //! // A concept: the alias of a 7 kHz tone sampled at 8 kHz.
 //! let doc = topics::aliasing(7_000.0, 8_000.0);
-//! assert_eq!(doc.quantity("Alias frequency").unwrap().value, 1_000.0);
+//! assert_eq!(doc.quantity("Alias frequency").ok_or("no quantity")?.value, 1_000.0);
 //! println!("{doc}");
 //!
 //! // A configuration, with context.
 //! # #[cfg(feature = "transforms")] {
 //! use audio_samples::nzu;
 //! use spectrograms::{StftParams, WindowType};
-//! let stft = StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true).unwrap();
+//! let stft = StftParams::new(nzu!(256), nzu!(128), WindowType::Hanning, true)?;
 //! let ctx = ExplainContext::new().with_sample_rate(16_000.0).with_f0_range(80.0, 400.0);
 //! let doc = stft.explain_with(&ctx);
-//! assert_eq!(doc.quantity("Frequency resolution").unwrap().value, 62.5);
+//! assert_eq!(doc.quantity("Frequency resolution").ok_or("no quantity")?.value, 62.5);
 //! assert!(doc.has_warning(WarningLevel::Caution)); // 16 ms is shorter than 2 periods of 80 Hz
 //! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 #![cfg_attr(
@@ -275,7 +276,8 @@ impl ExplainContext {
 ///     }
 /// }
 ///
-/// assert!((Gain(0.5).explain().quantity("Gain").unwrap().value + 6.0206).abs() < 1e-3);
+/// assert!((Gain(0.5).explain().quantity("Gain").ok_or("no quantity")?.value + 6.0206).abs() < 1e-3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub trait Explain {
     /// Explains `self` using whatever facts `ctx` provides.

@@ -26,7 +26,7 @@
 //! cargo run --release --example tutorial_13_onsets_tempo --features educational,full
 //! ```
 
-use std::num::NonZeroUsize;
+use audio_samples::nzu;
 
 use audio_samples::educational::{Explain, ExplainContext};
 use audio_samples::operations::AudioBeatTracking;
@@ -41,7 +41,11 @@ const HOP: f64 = 512.0;
 
 /// Exponentially decaying noise bursts ("clicks") starting at `times` (s), with
 /// peak amplitudes `amps`.
-fn click_track(times: &[f64], amps: &[f64], seconds: f64) -> AudioSamples<'static, f64> {
+fn click_track(
+    times: &[f64],
+    amps: &[f64],
+    seconds: f64,
+) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
     let mut x = vec![0.0f64; (seconds * SR) as usize];
     let mut seed = 0x2545_F491_4F6C_DD1Du64;
     for (&t, &amp) in times.iter().zip(amps) {
@@ -56,7 +60,10 @@ fn click_track(times: &[f64], amps: &[f64], seconds: f64) -> AudioSamples<'stati
             }
         }
     }
-    AudioSamples::new_mono(Array1::from(x), sample_rate!(44100)).expect("non-empty")
+    Ok(AudioSamples::new_mono(
+        Array1::from(x),
+        sample_rate!(44100),
+    )?)
 }
 
 /// The default configuration with the threshold floor lowered from 0.1 to
@@ -126,7 +133,7 @@ fn my_tempo(env: &[f64]) -> (f64, usize, Vec<f64>) {
     (60.0 * frame_rate / best as f64, best, ac)
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 13: onsets and tempo ==\n");
 
     // ------------------------------------------------------------ 1. Onsets
@@ -134,20 +141,18 @@ fn main() {
     // The first three bursts are 0.045 instead of 0.9: 26 dB quieter.
     let amps = [0.045, 0.045, 0.045, 0.9, 0.9, 0.9, 0.9, 0.9];
     assert!((20.0 * (0.045f64 / 0.9).log10() + 26.02).abs() < 0.005);
-    let audio = click_track(&truth, &amps, 4.25);
+    let audio = click_track(&truth, &amps, 4.25)?;
     println!(
         "1. Click track: 8 noise bursts at 0.25, 0.75, ..., 3.75 s (44.1 kHz), the first three 26 dB quieter"
     );
-    let default_onsets = audio
-        .detect_onsets(&OnsetDetectionConfig::default())
-        .expect("detect");
+    let default_onsets = audio.detect_onsets(&OnsetDetectionConfig::default())?;
     println!("   default configuration: {} onsets", default_onsets.len());
     // The three quiet bursts fall below the 0.1 floor; bursts 4 to 8 are found.
     assert_eq!(default_onsets.len(), 5);
     for (t, want) in default_onsets.iter().zip(&truth[3..]) {
         assert!((t - want).abs() < HOP / SR);
     }
-    let onsets = audio.detect_onsets(&sensitive()).expect("detect");
+    let onsets = audio.detect_onsets(&sensitive())?;
     println!("   threshold floor 0.01:  {} onsets", onsets.len());
     assert_eq!(onsets.len(), 8);
     let errors_ms: Vec<f64> = onsets
@@ -166,9 +171,7 @@ fn main() {
     assert!((0.5 * SR / HOP - 43.07).abs() < 0.005);
     assert!((1000.0 * (0.5 - 43.0 * HOP / SR) - 0.77).abs() < 0.005);
     // The threshold's input: the normalised ODF at each burst.
-    let (_, odf_default) = audio
-        .onset_detection_function(&OnsetDetectionConfig::default())
-        .expect("odf");
+    let (_, odf_default) = audio.onset_detection_function(&OnsetDetectionConfig::default())?;
     let seen = normalised(&odf_default);
     let burst_peaks: Vec<f64> = truth
         .iter()
@@ -204,7 +207,7 @@ fn main() {
         ),
         (
             "floor 0.01 + min separation 512 frames",
-            |c| c.peak_picking.min_peak_separation = NonZeroUsize::new(512).expect("nz"),
+            |c| c.peak_picking.min_peak_separation = nzu!(512),
             3,
         ),
         (
@@ -216,7 +219,7 @@ fn main() {
     for (name, change, expected) in cases {
         let mut c = sensitive();
         change(&mut c);
-        let n = audio.detect_onsets(&c).expect("detect").len();
+        let n = audio.detect_onsets(&c)?.len();
         println!("   {name:42} -> {n} onsets");
         assert_eq!(n, expected, "{name}");
     }
@@ -225,19 +228,16 @@ fn main() {
     println!("\n3. The onset detection function and peak picking, re-derived");
     let mut raw_cfg = OnsetDetectionConfig::default();
     raw_cfg.adaptive_threshold = false;
-    let (_, odf_raw) = audio.onset_detection_function(&raw_cfg).expect("odf");
+    let (_, odf_raw) = audio.onset_detection_function(&raw_cfg)?;
     let win = raw_cfg.effective_window_size(SR);
     let stft = StftParams::builder()
         .n_fft(win)
         .hop_size(raw_cfg.hop_size)
         .window(raw_cfg.cqt_params.window.clone())
         .centre(true)
-        .build()
-        .expect("stft");
-    let sp = SpectrogramParams::new(stft, SR).expect("params");
-    let mag = audio
-        .cqt_magnitude_spectrogram(&sp, &raw_cfg.cqt_params)
-        .expect("cqt");
+        .build()?;
+    let sp = SpectrogramParams::new(stft, SR)?;
+    let mag = audio.cqt_magnitude_spectrogram(&sp, &raw_cfg.cqt_params)?;
     let m = mag.data();
     let mut worst = 0.0f64;
     for t in 1..m.ncols() {
@@ -257,9 +257,10 @@ fn main() {
         .iter()
         .map(|t| {
             let f = (t * SR / HOP).round() as usize;
+            // The range holds four frames, so `max_by` always finds one.
             (f - 2..=f + 1)
                 .max_by(|&a, &b| odf_raw[a].total_cmp(&odf_raw[b]))
-                .expect("frames")
+                .unwrap_or(f)
         })
         .collect();
     let heights: Vec<f64> = peaks_at.iter().map(|&i| odf_raw[i]).collect();
@@ -314,7 +315,7 @@ fn main() {
         let amps: Vec<f64> = (0..n)
             .map(|k| if k % 2 == 0 { 0.9 } else { 0.9 * off })
             .collect();
-        (click_track(&times, &amps, 8.5), times)
+        Ok::<_, Box<dyn std::error::Error>>((click_track(&times, &amps, 8.5)?, times))
     };
     let mut results = Vec::new();
     for (bpm, off) in [
@@ -326,9 +327,9 @@ fn main() {
         (174.0, 1.0),
         (80.0, 0.2),
     ] {
-        let (track, _) = tempo_track(bpm, off);
-        let est = track.estimate_tempo(&cfg).expect("tempo");
-        let env = onset_strength_envelope(&track, &cfg.onset_config, None).expect("envelope");
+        let (track, _) = tempo_track(bpm, off)?;
+        let est = track.estimate_tempo(&cfg)?;
+        let env = onset_strength_envelope(&track, &cfg.onset_config, None)?;
         let (mine, lag, ac) = my_tempo(&env);
         let label = if off < 1.0 { " (quiet off-beats)" } else { "" };
         println!(
@@ -338,12 +339,12 @@ fn main() {
         assert!((mine - est).abs() < 1e-9, "re-derived {mine} vs {est}");
         results.push((bpm, off, est, ac));
     }
-    let est = |b: f64, off: f64| {
+    let est = |b: f64, off: f64| -> Result<f64, String> {
         results
             .iter()
             .find(|r| r.0 == b && r.1 == off)
-            .expect("tempo")
-            .2
+            .map(|r| r.2)
+            .ok_or_else(|| format!("no estimate for {b} BPM at offset {off}"))
     };
     for (b, e) in [
         (60.0, 60.09),
@@ -353,13 +354,13 @@ fn main() {
         (140.0, 139.67),
         (174.0, 172.27),
     ] {
-        assert!((est(b, 1.0) - e).abs() < 0.005);
+        assert!((est(b, 1.0)? - e).abs() < 0.005);
     }
-    assert!((est(80.0, 0.2) - 40.06).abs() < 0.005); // half tempo
+    assert!((est(80.0, 0.2)? - 40.06).abs() < 0.005); // half tempo
     let ac80 = &results
         .iter()
         .find(|r| r.0 == 80.0 && r.1 == 0.2)
-        .expect("80")
+        .ok_or("not found")?
         .3;
     println!(
         "   80 BPM, quiet off-beats: autocorrelation at lag 65 (79.5 BPM) {:.5}, at lag 129 (40.1 BPM) {:.5}",
@@ -380,10 +381,8 @@ fn main() {
     assert!(ac80[129] * prior(129.0) > ac80[65] * prior(65.0));
     assert!((ac80[129] / ac80[65] - 3.35).abs() < 0.005);
 
-    let (accented, times80) = tempo_track(80.0, 0.2);
-    let (_, odf80) = accented
-        .onset_detection_function(&OnsetDetectionConfig::default())
-        .expect("odf");
+    let (accented, times80) = tempo_track(80.0, 0.2)?;
+    let (_, odf80) = accented.onset_detection_function(&OnsetDetectionConfig::default())?;
     let per_click: Vec<f64> = times80
         .iter()
         .map(|t| {
@@ -407,11 +406,18 @@ fn main() {
     // ------------------------------------------------------------ 5. Explain
     let doc =
         OnsetDetectionConfig::default().explain_with(&ExplainContext::new().with_sample_rate(SR));
-    let w = doc.quantity("Window size").expect("q").value;
-    let res = doc.quantity("Time resolution").expect("q").value;
-    let sep = doc.quantity("Minimum peak separation").expect("q").value;
+    let w = doc.quantity("Window size").ok_or("missing quantity")?.value;
+    let res = doc
+        .quantity("Time resolution")
+        .ok_or("missing quantity")?
+        .value;
+    let sep = doc
+        .quantity("Minimum peak separation")
+        .ok_or("missing quantity")?
+        .value;
     assert_eq!(w, 3207.0);
     assert!((res - 11.61).abs() < 0.005);
     assert!((sep - 34.83).abs() < 0.005); // 3 frames
     println!("\n5. The default configuration explained:\n\n{doc}");
+    Ok(())
 }

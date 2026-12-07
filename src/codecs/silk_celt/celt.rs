@@ -147,12 +147,6 @@ pub fn celt_decode_frame(
         sample_rate,
     )?;
 
-    let ch = audio
-        .channels()
-        .next()
-        .expect("reconstruct_signal always returns mono");
-    Ok(ch
-        .as_slice()
-        .expect("mono channel is always contiguous")
-        .to_vec())
+    // `reconstruct_signal` returns mono audio, so its samples are the one channel.
+    Ok(audio.contiguous_slice("celt_decode_frame")?.to_vec())
 }

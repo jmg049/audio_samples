@@ -12,7 +12,7 @@ use audio_samples::operations::spectrum::{MelSpectrogramConfig, MfccConfig, Stft
 use audio_samples::{AudioFloat, AudioSpectrum, nzu};
 use ndarray::{Array2, Array3, Axis};
 
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 const SR: f64 = 22050.0;
 
@@ -26,10 +26,10 @@ fn uniform(rows: usize, cols: usize, seed: u64) -> Array2<f64> {
     })
 }
 
-fn mel<F: AudioFloat>(x: &AudioCtx<F>) -> Array3<F> {
+fn mel<F: AudioFloat>(x: &AudioCtx<F>) -> Option<Array3<F>> {
     let cfg =
         MelSpectrogramConfig::librosa().with_mel(MelFilterbankConfig::new().with_n_mels(nzu!(64)));
-    x.audio.melspectrogram(&cfg).unwrap()
+    x.audio.melspectrogram(&cfg).or_report()
 }
 
 fn mel_cfg() -> MelInversionConfig {
@@ -43,12 +43,12 @@ fn griffin() -> GriffinLimConfig {
 pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<'a>> {
     match case {
         "mel_to_stft" => {
-            let (m, c) = (mel(x), mel_cfg());
-            thunk(move || mel_to_stft(m.view(), &c).unwrap())
+            let (m, c) = (mel(x)?, mel_cfg());
+            thunk(move || mel_to_stft(m.view(), &c))
         }
         "mel_to_audio" => {
-            let (m, c, g) = (mel(x), mel_cfg(), griffin());
-            thunk(move || mel_to_audio(m.view(), &c, &g).unwrap())
+            let (m, c, g) = (mel(x)?, mel_cfg(), griffin());
+            thunk(move || mel_to_audio(m.view(), &c, &g))
         }
         "mfcc_to_mel" | "mfcc_to_audio" => {
             let cfg = MfccConfig::librosa().with_n_mfcc(nzu!(20));
@@ -56,13 +56,13 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                 MelSpectrogramConfig::librosa()
                     .with_mel(MelFilterbankConfig::new().with_n_mels(nzu!(64))),
             );
-            let m = x.audio.mfcc_frames(&cfg).unwrap();
+            let m = x.audio.mfcc_frames(&cfg).or_report()?;
             let inv = MfccInversionConfig::new().with_n_mels(nzu!(64));
             if case == "mfcc_to_mel" {
-                thunk(move || mfcc_to_mel(m.view(), &inv).unwrap())
+                thunk(move || mfcc_to_mel(m.view(), &inv))
             } else {
                 let (c, g) = (mel_cfg(), griffin());
-                thunk(move || mfcc_to_audio(m.view(), &inv, &c, &g).unwrap())
+                thunk(move || mfcc_to_audio(m.view(), &inv, &c, &g))
             }
         }
         "nnls_matrix" => {
@@ -71,11 +71,11 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
                 nzu!(2048),
                 &MelFilterbankConfig::new().with_n_mels(nzu!(64)),
             )
-            .unwrap()
-            .mapv(|v| <F as num_traits::NumCast>::from(v).unwrap());
-            let m = mel(x).index_axis_move(Axis(0), 0);
+            .or_report()?
+            .mapv(F::of);
+            let m = mel(x)?.index_axis_move(Axis(0), 0);
             let c = NnlsConfig::new();
-            thunk(move || nnls_matrix(basis.view(), m.view(), &c).unwrap())
+            thunk(move || nnls_matrix(basis.view(), m.view(), &c))
         }
         "decompose" => {
             let s = StftConfig::new()
@@ -84,11 +84,11 @@ pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<
             let mag = x
                 .audio
                 .stft_matrix(&s)
-                .unwrap()
+                .or_report()?
                 .mapv(num_complex::Complex::norm)
                 .index_axis_move(Axis(0), 0);
             let c = NmfConfig::new(8);
-            thunk(move || decompose(mag.view(), &c, false).unwrap())
+            thunk(move || decompose(mag.view(), &c, false))
         }
         _ => None,
     }
@@ -101,19 +101,19 @@ pub fn constant<'a, F: AudioFloat>(case: &str, _x: &'a ConstCtx<F>) -> Option<Th
                 uniform(200, 60, 23),
                 uniform(200, 1, 24).column(0).to_owned(),
             );
-            thunk(move || nnls(a.view(), b.view()).unwrap())
+            thunk(move || nnls(a.view(), b.view()))
         }
         "nnls_vector_tiny" => {
             let (a, b) = (uniform(16, 8, 21), uniform(16, 4, 22).column(0).to_owned());
-            thunk(move || nnls(a.view(), b.view()).unwrap())
+            thunk(move || nnls(a.view(), b.view()))
         }
         "nnls_matrix_tiny" => {
             let (a, b) = (uniform(16, 8, 21), uniform(16, 4, 22));
-            thunk(move || nnls_matrix(a.view(), b.view(), &NnlsConfig::new()).unwrap())
+            thunk(move || nnls_matrix(a.view(), b.view(), &NnlsConfig::new()))
         }
         "decompose_tiny" => {
             let a = uniform(16, 8, 21);
-            thunk(move || decompose(a.view(), &NmfConfig::new(3), false).unwrap())
+            thunk(move || decompose(a.view(), &NmfConfig::new(3), false))
         }
         _ => None,
     }

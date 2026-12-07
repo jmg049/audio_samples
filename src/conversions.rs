@@ -19,13 +19,14 @@
 //!
 //! // To 16-bit PCM: negative values scale by 32768 and positive by 32767,
 //! // so -1.0 becomes -32768 and +1.0 becomes 32767.
-//! let audio_f32 = AudioSamples::new_mono(array![0.5f32, -0.3, 0.8], sample_rate!(44100)).unwrap();
+//! let audio_f32 = AudioSamples::new_mono(array![0.5f32, -0.3, 0.8], sample_rate!(44100))?;
 //! let audio_i16 = audio_f32.to_format::<i16>();
 //! assert!((audio_i16[0] - 16384).abs() <= 1); // 0.5 × 32767 ≈ 16384
 //!
 //! // Back to f32: the amplitude survives to 16-bit precision.
 //! let audio_back: AudioSamples<'static, f32> = audio_i16.to_format::<f32>();
 //! assert!((audio_back[0] - 0.5).abs() < 1e-3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Scaling convention
@@ -94,11 +95,12 @@ where
     /// use audio_samples::{AudioSamples, AudioTypeConversion, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![0.5f32, -1.0, 0.0], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![0.5f32, -1.0, 0.0], sample_rate!(44100))?;
     /// let audio_i16 = audio.to_format::<i16>();
     /// assert_eq!(audio_i16[0], 16384);             // 0.5 × 32767 = 16383.5, rounded
     /// assert_eq!(audio_i16[1], i16::MIN);          // -1.0 → i16::MIN
     /// assert_eq!(audio_i16[2], 0);                 // 0.0 → 0
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn to_format<O>(&self) -> AudioSamples<'static, O>
@@ -131,10 +133,11 @@ where
     /// use audio_samples::{AudioSamples, AudioTypeConversion, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![0i16, i16::MAX], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![0i16, i16::MAX], sample_rate!(44100))?;
     /// let audio_f32: AudioSamples<'static, f32> = audio.to_type::<f32>();
     /// assert_eq!(audio_f32[0], 0.0);
     /// assert!((audio_f32[1] - 1.0).abs() < 1e-4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn to_type<O>(self) -> AudioSamples<'static, O>
@@ -172,10 +175,11 @@ where
     /// use ndarray::array;
     ///
     /// // Raw cast: i16 value 1000 becomes f32 value 1000.0, not 0.030518...
-    /// let audio = AudioSamples::new_mono(array![1000i16, -500], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![1000i16, -500], sample_rate!(44100))?;
     /// let raw = audio.cast_as::<f32>();
     /// assert_eq!(raw[0], 1000.0_f32);
     /// assert_eq!(raw[1], -500.0_f32);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn cast_as<O>(&self) -> AudioSamples<'static, O>
@@ -207,11 +211,12 @@ where
     /// use audio_samples::{AudioSamples, AudioTypeConversion, sample_rate};
     /// use ndarray::array;
     ///
-    /// let audio = AudioSamples::new_mono(array![255u8, 128u8, 0u8], sample_rate!(44100)).unwrap();
+    /// let audio = AudioSamples::new_mono(array![255u8, 128u8, 0u8], sample_rate!(44100))?;
     /// let raw: AudioSamples<'static, i16> = audio.cast_to::<i16>();
     /// assert_eq!(raw[0], 255);
     /// assert_eq!(raw[1], 128);
     /// assert_eq!(raw[2], 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
     fn cast_to<O>(self) -> AudioSamples<'static, O>

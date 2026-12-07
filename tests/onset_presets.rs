@@ -3,6 +3,14 @@
 //! intended durations at every sample rate and hop size, and the presets must
 //! find the onsets of the material they are named for.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::f64::consts::PI;
 use std::num::{NonZeroU32, NonZeroUsize};
 

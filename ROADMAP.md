@@ -4,7 +4,7 @@ Planned work. The order may change, and there is no guarantee items are worked o
 
 ## API stability
 
-Within a major version, changes are additive, with deprecations rather than silent breakage. Output changes that fix a bug are recorded in the changelog.
+Nothing changes silently: removed or changed items, and output changes that fix a bug, are recorded in the changelog.
 
 Quality criteria for every release:
 

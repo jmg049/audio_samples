@@ -79,10 +79,29 @@ impl Layout {
 /// Padding (elements) after each row of a permuted spectrum.
 const PAD: usize = 4;
 
+/// The radix of a [`FourStep`] pass. Only these two are planned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::resampling) enum Radix {
+    Four,
+    Eight,
+}
+
+impl Radix {
+    /// The radix as a number.
+    pub(in crate::resampling) const fn get(self) -> usize {
+        match self {
+            Self::Four => 4,
+            Self::Eight => 8,
+        }
+    }
+}
+
 /// A transform of `r · m` points in [`Layout`] order (see the module
 /// documentation).
 pub(super) struct FourStep<F> {
     layout: Layout,
+    /// The radix of the pass; `layout.r` as a number.
+    radix: Radix,
     /// `e^(-2πi n2 k1 / n)` for `k1 >= 1` at [`tw_pos`]`(r, k1, n2)`.
     twiddles: Vec<Complex<F>>,
     /// The twiddles of `n2` and `n2 + 1` as real parts `(re, re)` of both,
@@ -98,11 +117,12 @@ impl<F: RsFloat> FourStep<F> {
     /// The transform of `n` points, if `n` is one this form serves:
     /// powers of two from 512 to 4096 (radix 4 for 512, 8 above).
     pub(super) fn new(n: usize) -> Option<Self> {
-        let r = match n {
-            512 => 4,
-            1024 | 2048 | 4096 => 8,
+        let radix = match n {
+            512 => Radix::Four,
+            1024 | 2048 | 4096 => Radix::Eight,
             _ => return None,
         };
+        let r = radix.get();
         let m = n / r;
         let mut twiddles = vec![Complex::new(F::zero(), F::zero()); (r - 1) * m];
         for k1 in 1..r {
@@ -121,6 +141,7 @@ impl<F: RsFloat> FourStep<F> {
         }
         let (fwd, inv) = F::with_planner(|p| (p.plan_fft_forward(m), p.plan_fft_inverse(m)));
         Some(Self {
+            radix,
             layout: Layout {
                 r,
                 m,
@@ -154,9 +175,9 @@ impl<F: RsFloat> FourStep<F> {
         scratch: &mut [Complex<F>],
         simd: bool,
     ) {
-        let Layout { r, m, stride } = self.layout;
+        let Layout { m, stride, .. } = self.layout;
         F::radix_pass(
-            r,
+            self.radix,
             false,
             simd,
             src,
@@ -184,13 +205,13 @@ impl<F: RsFloat> FourStep<F> {
         simd: bool,
         padded: bool,
     ) {
-        let Layout { r, m, stride } = self.layout;
+        let Layout { m, stride, .. } = self.layout;
         for row in buf.chunks_exact_mut(stride) {
             self.inv.process_with_scratch(&mut row[..m], scratch);
         }
         let ds = if padded { stride } else { m };
         F::radix_pass(
-            r,
+            self.radix,
             true,
             simd,
             buf,
@@ -340,11 +361,12 @@ pub(super) mod simd {
         // SAFETY: arithmetic only (the caller has AVX2).
         unsafe {
             let mut y = a;
+            // Checked when the function is compiled for each `R`.
+            const { assert!(R == 2 || R == 4 || R == 8, "radix 2, 4 or 8") };
             match R {
                 2 => y.copy_from_slice(&dft2([a[0], a[1]])),
                 4 => y.copy_from_slice(&dft4::<INV>([a[0], a[1], a[2], a[3]])),
-                8 => y.copy_from_slice(&dft8::<INV>(std::array::from_fn(|i| a[i]))),
-                _ => unreachable!("radix 2, 4 or 8"),
+                _ => y.copy_from_slice(&dft8::<INV>(std::array::from_fn(|i| a[i]))),
             }
             y
         }

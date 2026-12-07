@@ -52,10 +52,10 @@ pub(crate) fn for_each_row_tile<T: Copy>(
             &mut buf,
             wt,
         );
-        f(
-            t0,
-            ArrayView2::from_shape((rows, wt), &buf).expect("buffer holds rows x wt values"),
-        );
+        // SAFETY: `buf` holds exactly `rows * wt` values in row-major order (resized
+        // and filled above), and the view borrows it only for this call.
+        let tile = unsafe { ArrayView2::from_shape_ptr((rows, wt), buf.as_ptr()) };
+        f(t0, tile);
         t0 += wt;
     }
 }
@@ -86,10 +86,10 @@ pub(crate) fn for_each_col_tile<T: Copy>(
         buf.clear();
         buf.resize(rows * wt, x[[0, 0]]);
         transpose_into(&x.slice(ndarray::s![.., t0..t0 + wt]), &mut buf, rows);
-        f(
-            t0,
-            ArrayView2::from_shape((rows, wt).f(), &buf).expect("buffer holds rows x wt values"),
-        );
+        // SAFETY: `buf` holds exactly `rows * wt` values in column-major order
+        // (resized and filled above), and the view borrows it only for this call.
+        let tile = unsafe { ArrayView2::from_shape_ptr((rows, wt).f(), buf.as_ptr()) };
+        f(t0, tile);
         t0 += wt;
     }
 }
@@ -104,15 +104,17 @@ fn transpose_into<T: Copy>(src: &ArrayView2<'_, T>, dst: &mut [T], stride: usize
     let mut i0 = 0;
     while i0 < n_i {
         let bi = B.min(n_i - i0);
-        let rows: [Option<&[T]>; B] = std::array::from_fn(|q| {
-            if q < bi {
-                src.row(i0 + q).to_slice()
-            } else {
-                None
+        // The B rows of the block as slices, when there are B of them and all are
+        // contiguous.
+        let mut r: [&[T]; B] = [&[]; B];
+        let mut contiguous = bi == B;
+        for (q, slot) in r.iter_mut().enumerate().take(bi) {
+            match src.row(i0 + q).to_slice() {
+                Some(row) => *slot = row,
+                None => contiguous = false,
             }
-        });
-        if bi == B && rows.iter().all(Option::is_some) {
-            let r: [&[T]; B] = std::array::from_fn(|q| rows[q].expect("checked"));
+        }
+        if contiguous {
             for j in 0..n_j {
                 let d = &mut dst[j * stride + i0..j * stride + i0 + B];
                 for q in 0..B {

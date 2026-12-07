@@ -14,6 +14,7 @@
 //! use audio_samples::operations::beat::track_beats_core;
 //! use non_empty_slice::NonEmptyVec;
 //! use std::num::NonZeroUsize;
+//! use audio_samples::nzu;
 //!
 //! // An onset envelope with a spike every beat at 120 BPM
 //! // (hop 512 at 44.1 kHz: 43.07 frames per beat), starting at frame 10.
@@ -22,12 +23,12 @@
 //! for k in 0..7 {
 //!     env[(10.0 + k as f64 * ibi).round() as usize] = 1.0;
 //! }
-//! let onset = NonEmptyVec::new(env).unwrap();
+//! let onset = NonEmptyVec::new(env)?;
 //!
-//! let beats = track_beats_core(&onset, 120.0, 44100.0, NonZeroUsize::new(512).unwrap(), None)
-//!     .unwrap();
+//! let beats = track_beats_core(&onset, 120.0, 44100.0, nzu!(512), None)?;
 //! assert_eq!(beats.len(), 7);
 //! assert!((beats[1] - beats[0] - 0.5).abs() < 0.02); // 0.5 s apart
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Conventions
@@ -211,13 +212,14 @@ where
     ///         x[k * sr / 2 + i] = 0.9 * (-(i as f32) / 32.0).exp() * (0.43 * i as f32).sin();
     ///     }
     /// }
-    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(22050)).unwrap();
+    /// let audio = AudioSamples::new_mono(Array1::from_vec(x), sample_rate!(22050))?;
     ///
     /// let config = BeatTrackingConfig::new(120.0, None, OnsetDetectionConfig::default());
-    /// let result = audio.detect_beats(&config).unwrap();
+    /// let result = audio.detect_beats(&config)?;
     /// assert_eq!(result.tempo_bpm, 120.0); // the requested tempo
     /// assert!(!result.beat_times.is_empty());
     /// assert!(result.beat_times.windows(2).all(|w| w[0] < w[1]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     fn detect_beats(&self, config: &BeatTrackingConfig) -> AudioSampleResult<BeatTrackingData> {
         let sr = self.sample_rate_hz();
@@ -448,21 +450,23 @@ fn peak_index(slice: &[f64]) -> usize {
 /// use audio_samples::operations::beat::track_beats_core;
 /// use non_empty_slice::NonEmptyVec;
 /// use std::num::NonZeroUsize;
+/// use audio_samples::nzu;
 ///
 /// // Spikes 43 frames apart (120 BPM at hop 512, 44.1 kHz).
 /// let mut env = vec![0.0f64; 100];
 /// env[5] = 1.0;
 /// env[48] = 1.0;
 /// env[91] = 1.0;
-/// let onset = NonEmptyVec::new(env).unwrap();
+/// let onset = NonEmptyVec::new(env)?;
 /// let beats = track_beats_core(
 ///     &onset,
 ///     120.0,
 ///     44100.0,
-///     NonZeroUsize::new(512).unwrap(),
+///     nzu!(512),
 ///     None,
-/// ).unwrap();
+/// )?;
 /// assert_eq!(beats.len(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn track_beats_core(

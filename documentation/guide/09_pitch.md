@@ -202,24 +202,27 @@ let complex = |harmonics: &[(f64, f64)]| {
     let x: Vec<f64> = (0..n)
         .map(|i| harmonics.iter().map(|&(h, a)| a * (2.0 * PI * h * 200.0 * i as f64 / fs).cos()).sum())
         .collect();
-    AudioSamples::new_mono(Array1::from(x), sample_rate!(16000)).unwrap()
+    AudioSamples::new_mono(Array1::from(x), sample_rate!(16000))
 };
 
 // 1. Missing fundamental: no energy at 200 Hz, yet both detectors find it.
-let missing = complex(&[(2.0, 1.0), (3.0, 1.0), (4.0, 1.0), (5.0, 1.0), (6.0, 1.0)]);
-let mag = missing.rfft(std::num::NonZeroUsize::new(n).unwrap()).unwrap();
+let missing = complex(&[(2.0, 1.0), (3.0, 1.0), (4.0, 1.0), (5.0, 1.0), (6.0, 1.0)])?;
+let mag = missing.rfft(std::num::NonZeroUsize::new(n).ok_or("the value must be greater than 0")?)?;
 assert!(mag[[0, 20]] < 1e-9 * mag[[0, 40]]); // bin 20 = 200 Hz is empty
-assert!((missing.detect_pitch_yin(0.1, 80.0, 500.0).unwrap().unwrap() - 200.0).abs() < 0.1);
-assert_eq!(missing.detect_pitch_autocorr(80.0, 500.0).unwrap().unwrap(), 200.0);
+assert!((missing.detect_pitch_yin(0.1, 80.0, 500.0)?.ok_or("no pitch found")? - 200.0).abs() < 0.1);
+assert_eq!(missing.detect_pitch_autocorr(80.0, 500.0)?.ok_or("no pitch found")?, 200.0);
 
 // 2. Weak odd harmonics: an octave error, controlled by the YIN threshold.
-let weak = complex(&[(1.0, 0.1), (2.0, 1.0), (3.0, 0.1), (4.0, 1.0), (5.0, 0.1), (6.0, 1.0)]);
-let at = |theta: f64| weak.detect_pitch_yin(theta, 80.0, 500.0).unwrap().unwrap();
-assert!((at(0.1) - 400.0).abs() < 1.0); // octave error: half the period
-assert!((at(0.01) - 200.0).abs() < 0.1); // strict threshold: the true period
+let weak = complex(&[(1.0, 0.1), (2.0, 1.0), (3.0, 0.1), (4.0, 1.0), (5.0, 0.1), (6.0, 1.0)])?;
+let at = |theta: f64| -> Result<f64, Box<dyn std::error::Error>> {
+    Ok(weak.detect_pitch_yin(theta, 80.0, 500.0)?.ok_or("no pitch found")?)
+};
+assert!((at(0.1)? - 400.0).abs() < 1.0); // octave error: half the period
+assert!((at(0.01)? - 200.0).abs() < 0.1); // strict threshold: the true period
 // Autocorrelation is biased towards short lags (fewer terms in the sum at
 // long lags) and also doubles the pitch.
-assert_eq!(weak.detect_pitch_autocorr(80.0, 500.0).unwrap().unwrap(), 400.0);
+assert_eq!(weak.detect_pitch_autocorr(80.0, 500.0)?.ok_or("no pitch found")?, 400.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 At the half period (lag 40) the CMND has a deep dip of its own, and any
@@ -246,8 +249,7 @@ let glide = chirp::<f64>(100.0, 200.0, Duration::from_millis(500), sample_rate!(
 
 // 512 samples (32 ms) is more than the 402 needed to search down to 80 Hz.
 let track = glide
-    .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)
-    ?;
+    .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)?;
 let mut worst: f64 = 0.0;
 for frame in track.frames().iter().filter(|f| f.time + 512.0 / fs <= 0.5) {
     let truth = 100.0 + 200.0 * (frame.time + 256.0 / fs);
@@ -260,8 +262,7 @@ assert!((worst - 0.12).abs() < 0.005);
 
 // 256 samples (16 ms) cannot hold two periods of 80 Hz: every frame is unvoiced.
 let short = glide
-    .track_pitch(nzu!(256), nzu!(64), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)
-    ?;
+    .track_pitch(nzu!(256), nzu!(64), PitchDetectionMethod::Yin, 0.1, 80.0, 400.0)?;
 assert!(short.frames().iter().all(|f| f.frequency.is_none()));
 assert_eq!(short.mean_pitch(), None);
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -281,17 +282,18 @@ use audio_samples::educational::{WarningLevel, topics};
 // YIN searching 80-400 Hz at 16 kHz.
 let doc = topics::yin(0.1, 80.0, 400.0, 16_000.0, Some(256));
 println!("{doc}");
-assert_eq!(doc.quantity("Longest lag").unwrap().value, 200.0);
-assert_eq!(doc.quantity("Minimum frame length").unwrap().value, 402.0);
+assert_eq!(doc.quantity("Longest lag").ok_or("missing quantity")?.value, 200.0);
+assert_eq!(doc.quantity("Minimum frame length").ok_or("missing quantity")?.value, 402.0);
 assert!(doc.has_warning(WarningLevel::Problem)); // 256 < 402
 assert!(!topics::yin(0.1, 80.0, 400.0, 16_000.0, Some(512)).has_warning(WarningLevel::Problem));
 
 // Autocorrelation searching 80-1000 Hz: the grid step at the top of the range.
 let doc = topics::autocorrelation_pitch(80.0, 1000.0, 16_000.0);
-assert_eq!(doc.quantity("Shortest lag").unwrap().value, 16.0);
-let step = doc.quantity("Pitch step at f_max").unwrap().value;
+assert_eq!(doc.quantity("Shortest lag").ok_or("missing quantity")?.value, 16.0);
+let step = doc.quantity("Pitch step at f_max").ok_or("missing quantity")?.value;
 assert!((step - (1000.0 - 16_000.0 / 17.0)).abs() < 1e-9); // 58.8 Hz
 assert!(doc.has_warning_containing("octave errors"));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 The YIN explanation prints the four formulas of this chapter and the minimum
@@ -321,7 +323,8 @@ let step: f64 = 16_000.0 / 16.0 - 16_000.0 / 17.0;
 assert!((step - 58.82).abs() < 0.01);
 assert_eq!(1000.0f64 * 1000.0 / 16_000.0, 62.5);
 let doc = topics::autocorrelation_pitch(80.0, 1000.0, 16_000.0);
-assert!((doc.quantity("Pitch step at f_max").unwrap().value - step).abs() < 1e-9);
+assert!((doc.quantity("Pitch step at f_max").ok_or("missing quantity")?.value - step).abs() < 1e-9);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 **2.** $\tau_{max} = \lfloor 16000/60 \rfloor = 266$, so $N_{min} = 2 \cdot 267 = 534$
@@ -341,12 +344,10 @@ assert!(doc.has_warning_containing("shorter than the 534 samples"));
 
 let low = sine_wave::<f64>(70.0, Duration::from_millis(300), sample_rate!(16000), 0.8)?;
 let track = low
-    .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)
-    ?;
+    .track_pitch(nzu!(512), nzu!(128), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)?;
 assert!(track.frames().iter().all(|f| f.frequency.is_none()));
 let track = low
-    .track_pitch(nzu!(1024), nzu!(256), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)
-    ?;
+    .track_pitch(nzu!(1024), nzu!(256), PitchDetectionMethod::Yin, 0.1, 60.0, 400.0)?;
 assert!((track.mean_pitch().ok_or("no voiced frames")? - 70.0).abs() < 0.5);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -376,10 +377,13 @@ let cmnd = |tau: usize| d[tau] * tau as f64 / d[1..=tau].iter().sum::<f64>();
 assert!((cmnd(40) - 0.0196).abs() < 5e-5);
 assert!((32..40).all(|t| cmnd(t) > cmnd(40))); // 40 is the bottom of the dip
 
-let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(16000)).unwrap();
-let f = |theta: f64| audio.detect_pitch_yin(theta, 80.0, 500.0).unwrap().unwrap();
-assert!((f(0.021) - 400.0).abs() < 1.0);
-assert!((f(0.019) - 200.0).abs() < 0.1);
+let audio = AudioSamples::new_mono(Array1::from(x), sample_rate!(16000))?;
+let f = |theta: f64| -> Result<f64, Box<dyn std::error::Error>> {
+    Ok(audio.detect_pitch_yin(theta, 80.0, 500.0)?.ok_or("no pitch found")?)
+};
+assert!((f(0.021)? - 400.0).abs() < 1.0);
+assert!((f(0.019)? - 200.0).abs() < 0.1);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Common pitfalls

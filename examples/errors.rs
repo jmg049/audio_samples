@@ -124,19 +124,17 @@ fn inspect(err: &AudioSampleError) {
 fn taxonomy_demo() {
     // A mono-only operation handed stereo audio.
     let layout = LayoutError::channel_count_unsupported("stft", ChannelRequirement::Mono, 2);
-    match &layout {
-        LayoutError::ChannelCountUnsupported {
-            operation,
-            required,
-            actual,
-            ..
-        } => {
-            println!("  `{operation}` needs {required}, got {actual} channel(s)");
-            if matches!(required, ChannelRequirement::Mono) {
-                println!("  → caller can react: down-mix with `.to_mono()` and retry");
-            }
+    if let LayoutError::ChannelCountUnsupported {
+        operation,
+        required,
+        actual,
+        ..
+    } = &layout
+    {
+        println!("  `{operation}` needs {required}, got {actual} channel(s)");
+        if matches!(required, ChannelRequirement::Mono) {
+            println!("  → caller can react: down-mix with `.to_mono()` and retry");
         }
-        _ => unreachable!(),
     }
     render(AudioSampleError::from(layout));
 
@@ -161,8 +159,10 @@ fn taxonomy_demo() {
 /// here a real [`ndarray::ShapeError`] sits underneath a `LayoutError`.
 fn cause_chain_demo() {
     // 5 elements cannot fill a 2×3 array - ndarray returns a genuine ShapeError.
-    let shape_err = ndarray::Array2::<f32>::from_shape_vec((2, 3), vec![0.0; 5])
-        .expect_err("a 2x3 array needs 6 elements, so this must fail");
+    let Err(shape_err) = ndarray::Array2::<f32>::from_shape_vec((2, 3), vec![0.0; 5]) else {
+        println!("  (a 2x3 array from 5 elements unexpectedly succeeded)");
+        return;
+    };
 
     let err: AudioSampleError = LayoutError::shape_error("reshape_to_stereo", shape_err).into();
 

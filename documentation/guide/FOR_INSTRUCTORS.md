@@ -28,14 +28,14 @@ library's conventions differ from them.
   use audio_samples::educational::{Explain, ExplainContext};
   use spectrograms::{StftParams, WindowType};
   use std::num::NonZeroUsize;
+  use audio_samples::nzu;
 
   let stft = StftParams::new(
-      NonZeroUsize::new(256).unwrap(),
-      NonZeroUsize::new(128).unwrap(),
+      nzu!(256),
+      nzu!(128),
       WindowType::Hanning,
       true,
-  )
-  .unwrap();
+  )?;
   let ctx = ExplainContext::new()
       .with_sample_rate(16_000.0)
       .with_f0_range(80.0, 300.0);
@@ -44,6 +44,7 @@ library's conventions differ from them.
   // (25 ms), so the explanation carries a warning.
   assert!(!doc.warnings.is_empty());
   println!("{doc}"); // terminal text; doc.to_markdown() for Jupyter or an LMS page
+  # Ok::<(), Box<dyn std::error::Error>>(())
   ```
 
   The same is available in Python as `audio.explain(params)` and the

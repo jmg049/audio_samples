@@ -42,9 +42,10 @@
 //! assert!((amplitude_to_db(0.5) + 6.02).abs() < 0.01);
 //!
 //! // A4 is MIDI 69, 440 Hz.
-//! let midi = note_to_midi("A4").unwrap();
+//! let midi = note_to_midi("A4")?;
 //! assert_eq!(midi, 69);
 //! assert_eq!(midi_to_hz(midi as f64), 440.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use crate::{AudioSampleError, AudioSampleResult, NoteParseError, ParameterError};
@@ -1466,14 +1467,15 @@ const MIDI_TO_NOTE_MAP: [&str; 12] = [
 /// ```rust
 /// use audio_samples::utils::audio_math::note_to_midi;
 ///
-/// assert_eq!(note_to_midi("A4").unwrap(), 69);
-/// assert_eq!(note_to_midi("C4").unwrap(), 60);
-/// assert_eq!(note_to_midi("C#4").unwrap(), 61);
-/// assert_eq!(note_to_midi("Db4").unwrap(), 61);
-/// assert_eq!(note_to_midi("d\u{266D}4").unwrap(), 61); // lowercase, Unicode flat
-/// assert_eq!(note_to_midi("B#3").unwrap(), 60);
-/// assert_eq!(note_to_midi("C-1").unwrap(), 0);
-/// assert_eq!(note_to_midi("A4+50").unwrap(), 70); // 69.5 rounds to even
+/// assert_eq!(note_to_midi("A4")?, 69);
+/// assert_eq!(note_to_midi("C4")?, 60);
+/// assert_eq!(note_to_midi("C#4")?, 61);
+/// assert_eq!(note_to_midi("Db4")?, 61);
+/// assert_eq!(note_to_midi("d\u{266D}4")?, 61); // lowercase, Unicode flat
+/// assert_eq!(note_to_midi("B#3")?, 60);
+/// assert_eq!(note_to_midi("C-1")?, 0);
+/// assert_eq!(note_to_midi("A4+50")?, 70); // 69.5 rounds to even
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn note_to_midi(note_name: &str) -> AudioSampleResult<u8> {
@@ -1606,27 +1608,36 @@ pub fn note_to_midi(note_name: &str) -> AudioSampleResult<u8> {
 /// ```rust
 /// use audio_samples::utils::audio_math::midi_to_note;
 ///
-/// assert_eq!(midi_to_note(69).unwrap(), "A4");
-/// assert_eq!(midi_to_note(60).unwrap(), "C4");
-/// assert_eq!(midi_to_note(61).unwrap(), "C#4");
+/// assert_eq!(midi_to_note(69)?, "A4");
+/// assert_eq!(midi_to_note(60)?, "C4");
+/// assert_eq!(midi_to_note(61)?, "C#4");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn midi_to_note(midi_note: u8) -> AudioSampleResult<String> {
     if midi_note > 127 {
-        return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
-            "midi_note",
-            midi_note,
-            0,
-            127,
-            "MIDI notes run from 0 to 127",
-        )));
+        return Err(midi_note_out_of_range(midi_note));
     }
+    Ok(midi_note_name(midi_note))
+}
 
+/// The error [`midi_to_note`] returns for a note above 127.
+fn midi_note_out_of_range(midi_note: u8) -> AudioSampleError {
+    AudioSampleError::Parameter(ParameterError::out_of_range(
+        "midi_note",
+        midi_note,
+        0,
+        127,
+        "MIDI notes run from 0 to 127",
+    ))
+}
+
+/// The name of a MIDI note, such as `A4` for 69, without the range check.
+fn midi_note_name(midi_note: u8) -> String {
     let octave = (i32::from(midi_note) / 12) - 1;
     let note_index = midi_note % 12;
     let note_name = MIDI_TO_NOTE_MAP[note_index as usize];
-
-    Ok(format!("{note_name}{octave}"))
+    format!("{note_name}{octave}")
 }
 
 /// [`midi_to_note`] as a `&'static str` from a table built on first use, so
@@ -1641,18 +1652,15 @@ pub fn midi_to_note(midi_note: u8) -> AudioSampleResult<String> {
 /// ```rust
 /// use audio_samples::utils::audio_math::{midi_to_note, midi_to_note_static};
 ///
-/// assert_eq!(midi_to_note_static(69).unwrap(), "A4");
-/// assert_eq!(midi_to_note_static(60).unwrap(), midi_to_note(60).unwrap());
+/// assert_eq!(midi_to_note_static(69)?, "A4");
+/// assert_eq!(midi_to_note_static(60)?, midi_to_note(60)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn midi_to_note_static(midi_note: u8) -> AudioSampleResult<&'static str> {
-    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        (0..=127u8)
-            .map(|m| midi_to_note(m).expect("0..=127 is valid"))
-            .collect()
-    });
+    static NAMES: std::sync::LazyLock<Vec<String>> =
+        std::sync::LazyLock::new(|| (0..=127u8).map(midi_note_name).collect());
     if midi_note > 127 {
-        // The same error as midi_to_note.
-        return Err(midi_to_note(midi_note).expect_err("out of range"));
+        return Err(midi_note_out_of_range(midi_note));
     }
     Ok(NAMES[usize::from(midi_note)].as_str())
 }
@@ -1669,21 +1677,21 @@ pub fn midi_to_note_static(midi_note: u8) -> AudioSampleResult<&'static str> {
 /// ```rust
 /// use audio_samples::utils::audio_math::{frequency_to_note, frequency_to_note_static};
 ///
-/// let (name, cents) = frequency_to_note_static(445.0).unwrap();
-/// let (owned, cents_owned) = frequency_to_note(445.0).unwrap();
+/// let (name, cents) = frequency_to_note_static(445.0)?;
+/// let (owned, cents_owned) = frequency_to_note(445.0)?;
 /// assert_eq!((name, cents), (owned.as_str(), cents_owned));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn frequency_to_note_static(freq_hz: f64) -> AudioSampleResult<(&'static str, f64)> {
-    // Invalid or out-of-range input: the same error as frequency_to_note.
-    let invalid = || Err(frequency_to_note(freq_hz).expect_err("invalid frequency"));
+    // Invalid or out-of-range input: the same errors as frequency_to_note.
     if !(freq_hz.is_finite() && freq_hz > 0.0) {
-        return invalid();
+        return Err(invalid_frequency(freq_hz));
     }
     let midi_float = hz_to_midi(freq_hz);
     let midi_rounded = midi_float.round();
     let cents = (midi_float - midi_rounded) * 100.0;
     if !(0.0..=127.0).contains(&midi_rounded) {
-        return invalid();
+        return Err(frequency_out_of_midi_range(freq_hz, midi_rounded));
     }
     Ok((midi_to_note_static(midi_rounded as u8)?, cents))
 }
@@ -1708,9 +1716,10 @@ pub fn frequency_to_note_static(freq_hz: f64) -> AudioSampleResult<(&'static str
 /// ```
 /// use audio_samples::utils::audio_math::note_to_midi_fractional;
 ///
-/// assert_eq!(note_to_midi_fractional("A4+50").unwrap(), 69.5);
-/// assert_eq!(note_to_midi_fractional("C").unwrap(), 12.0);
-/// assert_eq!(note_to_midi_fractional("C-2").unwrap(), -12.0);
+/// assert_eq!(note_to_midi_fractional("A4+50")?, 69.5);
+/// assert_eq!(note_to_midi_fractional("C")?, 12.0);
+/// assert_eq!(note_to_midi_fractional("C-2")?, -12.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn note_to_midi_fractional(note_name: &str) -> AudioSampleResult<f64> {
     let bad = || {
@@ -1812,16 +1821,39 @@ pub fn note_to_midi_fractional(note_name: &str) -> AudioSampleResult<f64> {
 /// ```rust
 /// use audio_samples::utils::audio_math::note_to_frequency;
 ///
-/// let a4 = note_to_frequency("A4").unwrap();
-/// let c4 = note_to_frequency("C4").unwrap();
+/// let a4 = note_to_frequency("A4")?;
+/// let c4 = note_to_frequency("C4")?;
 ///
 /// assert!((a4 - 440.0).abs() < 1e-6);
 /// assert!((c4 - 261.63).abs() < 1e-2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn note_to_frequency(note_name: &str) -> AudioSampleResult<f64> {
     let midi_note = note_to_midi(note_name)?;
     Ok(midi_to_hz(f64::from(midi_note)))
+}
+
+/// The error [`frequency_to_note`] returns for a frequency that is not finite and positive.
+fn invalid_frequency(freq_hz: f64) -> AudioSampleError {
+    AudioSampleError::Parameter(ParameterError::invalid_value(
+        "freq_hz",
+        format!("got {freq_hz} Hz; the frequency must be finite and above 0"),
+    ))
+}
+
+/// The error [`frequency_to_note`] returns for a frequency nearest to a MIDI note
+/// outside 0..=127.
+fn frequency_out_of_midi_range(freq_hz: f64, midi_rounded: f64) -> AudioSampleError {
+    AudioSampleError::Parameter(ParameterError::out_of_range(
+        "freq_hz",
+        freq_hz,
+        midi_to_hz(-0.5),
+        midi_to_hz(127.5),
+        format!(
+            "{freq_hz} Hz is nearest to MIDI {midi_rounded}, outside the representable range 0..=127"
+        ),
+    ))
 }
 
 /// Converts a frequency expressed in Hertz into the nearest musical note and cents offset.
@@ -1870,21 +1902,19 @@ pub fn note_to_frequency(note_name: &str) -> AudioSampleResult<f64> {
 /// ```rust
 /// use audio_samples::utils::audio_math::frequency_to_note;
 ///
-/// let (note, cents) = frequency_to_note(440.0).unwrap();
+/// let (note, cents) = frequency_to_note(440.0)?;
 ///
 /// assert_eq!(note, "A4");
 /// assert!(cents.abs() < 1e-6);
 ///
 /// // Below the MIDI range: an error, not a mislabelled "C-1".
 /// assert!(frequency_to_note(4.0).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 pub fn frequency_to_note(freq_hz: f64) -> AudioSampleResult<(String, f64)> {
     if !(freq_hz.is_finite() && freq_hz > 0.0) {
-        return Err(AudioSampleError::Parameter(ParameterError::invalid_value(
-            "freq_hz",
-            format!("got {freq_hz} Hz; the frequency must be finite and above 0"),
-        )));
+        return Err(invalid_frequency(freq_hz));
     }
 
     let midi_float = hz_to_midi(freq_hz);
@@ -1894,15 +1924,7 @@ pub fn frequency_to_note(freq_hz: f64) -> AudioSampleResult<(String, f64)> {
     // Range-check BEFORE converting: a saturating `as u8` cast would silently
     // turn every frequency below ~7.9 Hz into MIDI 0 ("C-1").
     if !(0.0..=127.0).contains(&midi_rounded) {
-        return Err(AudioSampleError::Parameter(ParameterError::out_of_range(
-            "freq_hz",
-            freq_hz,
-            midi_to_hz(-0.5),
-            midi_to_hz(127.5),
-            format!(
-                "{freq_hz} Hz is nearest to MIDI {midi_rounded}, outside the representable range 0..=127"
-            ),
-        )));
+        return Err(frequency_out_of_midi_range(freq_hz, midi_rounded));
     }
 
     let note_name = midi_to_note(midi_rounded as u8)?;
@@ -2042,7 +2064,8 @@ pub fn ratio_to_cents(ratio: f64) -> f64 {
 ///
 /// assert_eq!(freqs.len(), 513);
 /// assert_eq!(freqs[0], 0.0);
-/// assert!(freqs.last().unwrap() <= &22_050.0);
+/// assert!(freqs.last().ok_or("no values")? <= &22_050.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[inline]
 #[must_use]
@@ -2867,12 +2890,13 @@ fn mode_to_major(letter: char, accidentals: &str, mode: usize) -> String {
 /// ```rust
 /// use audio_samples::utils::audio_math::key_to_notes;
 ///
-/// let c = key_to_notes("C:maj", false, false).unwrap();
+/// let c = key_to_notes("C:maj", false, false)?;
 /// assert_eq!(c, ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]);
-/// let eb = key_to_notes("Eb:min", true, false).unwrap();
+/// let eb = key_to_notes("Eb:min", true, false)?;
 /// assert_eq!(eb[11], "C\u{266D}");
-/// assert_eq!(key_to_notes("G#:maj", false, false).unwrap()[7], "F##");
+/// assert_eq!(key_to_notes("G#:maj", false, false)?[7], "F##");
 /// assert!(key_to_notes("H:maj", true, false).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn key_to_notes(key: &str, unicode: bool, natural: bool) -> AudioSampleResult<Vec<String>> {
     let parsed = parse_key(key)?;
@@ -3029,8 +3053,9 @@ pub fn key_to_notes(key: &str, unicode: bool, natural: bool) -> AudioSampleResul
 /// ```rust
 /// use audio_samples::utils::audio_math::{key_to_notes, key_to_notes_static};
 ///
-/// let notes = key_to_notes_static("F#:maj", true, false).unwrap();
-/// assert_eq!(notes.to_vec(), key_to_notes("F#:maj", true, false).unwrap());
+/// let notes = key_to_notes_static("F#:maj", true, false)?;
+/// assert_eq!(notes.to_vec(), key_to_notes("F#:maj", true, false)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn key_to_notes_static(
     key: &str,
@@ -3054,7 +3079,9 @@ pub fn key_to_notes_static(
         .into_iter()
         .map(|n| &*Box::leak(n.into_boxed_str()))
         .collect();
-    let table: [&'static str; 12] = names.try_into().expect("key_to_notes returns twelve names");
+    let table: [&'static str; 12] = names.try_into().map_err(|_| {
+        crate::ProcessingError::algorithm_failure("key_to_notes", "did not return twelve names")
+    })?;
     let table: &'static [&'static str; 12] = Box::leak(Box::new(table));
     let mut cache = CACHE
         .lock()
@@ -3088,10 +3115,11 @@ pub fn key_to_notes_static(
 /// ```rust
 /// use audio_samples::utils::audio_math::key_to_degrees;
 ///
-/// assert_eq!(key_to_degrees("C:maj").unwrap(), [0, 2, 4, 5, 7, 9, 11]);
-/// assert_eq!(key_to_degrees("C#:maj").unwrap(), [1, 3, 5, 6, 8, 10, 0]);
-/// assert_eq!(key_to_degrees("A:min").unwrap(), [9, 11, 0, 2, 4, 5, 7]);
-/// assert_eq!(key_to_degrees("D:dorian").unwrap(), [2, 4, 5, 7, 9, 11, 0]);
+/// assert_eq!(key_to_degrees("C:maj")?, [0, 2, 4, 5, 7, 9, 11]);
+/// assert_eq!(key_to_degrees("C#:maj")?, [1, 3, 5, 6, 8, 10, 0]);
+/// assert_eq!(key_to_degrees("A:min")?, [9, 11, 0, 2, 4, 5, 7]);
+/// assert_eq!(key_to_degrees("D:dorian")?, [2, 4, 5, 7, 9, 11, 0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn key_to_degrees(key: &str) -> AudioSampleResult<[u8; 7]> {
     const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];

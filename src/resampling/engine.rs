@@ -29,7 +29,7 @@ mod four_step;
 
 use super::{Kernel, Plan};
 use crate::AudioFloat;
-use four_step::{FourStep, Layout};
+use four_step::{FourStep, Layout, Radix};
 use realfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 use std::cell::RefCell;
@@ -78,7 +78,7 @@ pub(super) trait RsFloat: AudioFloat + rustfft::FftNum {
     /// there is some (only when the CPU has them).
     #[allow(clippy::too_many_arguments)]
     fn radix_pass(
-        r: usize,
+        radix: Radix,
         inv: bool,
         simd: bool,
         src: &[Complex<Self>],
@@ -244,7 +244,7 @@ macro_rules! rs_float {
 
             #[inline(always)]
             fn radix_pass(
-                r: usize,
+                radix: Radix,
                 inv: bool,
                 simd: bool,
                 src: &[Complex<Self>],
@@ -255,7 +255,7 @@ macro_rules! rs_float {
                 ss: usize,
                 ds: usize,
             ) {
-                $radix(r, inv, simd, src, dst, tw, split, m, ss, ds);
+                $radix(radix, inv, simd, src, dst, tw, split, m, ss, ds);
             }
 
             #[inline(always)]
@@ -339,7 +339,7 @@ rs_float!(
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn radix_pass_f32(
-    r: usize,
+    radix: Radix,
     inv: bool,
     _simd: bool,
     src: &[Complex<f32>],
@@ -350,14 +350,14 @@ fn radix_pass_f32(
     ss: usize,
     ds: usize,
 ) {
-    radix_portable(r, inv, src, dst, tw, m, ss, ds);
+    radix_portable(radix, inv, src, dst, tw, m, ss, ds);
 }
 
 /// [`RsFloat::radix_pass`] for `f64`: AVX2 + FMA when `simd`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn radix_pass_f64(
-    r: usize,
+    radix: Radix,
     inv: bool,
     simd: bool,
     src: &[Complex<f64>],
@@ -374,25 +374,22 @@ fn radix_pass_f64(
         // SAFETY: `simd` is only set on CPUs with AVX2 and FMA; the sizes
         // are checked by the kernel.
         unsafe {
-            match (r, inv) {
-                (2, false) => pass::<2, false>(src, dst, split, m, ss, ds),
-                (2, true) => pass::<2, true>(src, dst, split, m, ss, ds),
-                (4, false) => pass::<4, false>(src, dst, split, m, ss, ds),
-                (4, true) => pass::<4, true>(src, dst, split, m, ss, ds),
-                (8, false) => pass::<8, false>(src, dst, split, m, ss, ds),
-                (8, true) => pass::<8, true>(src, dst, split, m, ss, ds),
-                _ => unreachable!("radix 2, 4 or 8"),
+            match (radix, inv) {
+                (Radix::Four, false) => pass::<4, false>(src, dst, split, m, ss, ds),
+                (Radix::Four, true) => pass::<4, true>(src, dst, split, m, ss, ds),
+                (Radix::Eight, false) => pass::<8, false>(src, dst, split, m, ss, ds),
+                (Radix::Eight, true) => pass::<8, true>(src, dst, split, m, ss, ds),
             }
         }
         return;
     }
     let _ = simd;
-    radix_portable(r, inv, src, dst, tw, m, ss, ds);
+    radix_portable(radix, inv, src, dst, tw, m, ss, ds);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn radix_portable<F: RsFloat>(
-    r: usize,
+    radix: Radix,
     inv: bool,
     src: &[Complex<F>],
     dst: &mut [Complex<F>],
@@ -402,14 +399,11 @@ fn radix_portable<F: RsFloat>(
     ds: usize,
 ) {
     use four_step::radix_pass_portable as pass;
-    match (r, inv) {
-        (2, false) => pass::<F, 2, false>(src, dst, tw, m, ss, ds),
-        (2, true) => pass::<F, 2, true>(src, dst, tw, m, ss, ds),
-        (4, false) => pass::<F, 4, false>(src, dst, tw, m, ss, ds),
-        (4, true) => pass::<F, 4, true>(src, dst, tw, m, ss, ds),
-        (8, false) => pass::<F, 8, false>(src, dst, tw, m, ss, ds),
-        (8, true) => pass::<F, 8, true>(src, dst, tw, m, ss, ds),
-        _ => unreachable!("radix 2, 4 or 8"),
+    match (radix, inv) {
+        (Radix::Four, false) => pass::<F, 4, false>(src, dst, tw, m, ss, ds),
+        (Radix::Four, true) => pass::<F, 4, true>(src, dst, tw, m, ss, ds),
+        (Radix::Eight, false) => pass::<F, 8, false>(src, dst, tw, m, ss, ds),
+        (Radix::Eight, true) => pass::<F, 8, true>(src, dst, tw, m, ss, ds),
     }
 }
 
@@ -623,8 +617,14 @@ fn run_impl<T: Copy, F: RsFloat, const FMA: bool>(
     to_f: &impl Fn(T) -> F,
     from_f: &impl Fn(F) -> T,
 ) {
-    let Stages::Fft { a, a_short, b } = &e.stages else {
-        unreachable!("block-wise plans run in `DftStage::run`")
+    let (a, a_short, b) = match &e.stages {
+        Stages::Fft { a, a_short, b } => (a, a_short, b),
+        // `run_with` sends block-wise plans to `DftStage::run` before calling this;
+        // doing the same here keeps this function correct on its own.
+        Stages::Dft(d) => {
+            d.run(x, native, out, to_f, from_f, e.avx2_fma);
+            return;
+        }
     };
     // Convolution-rate samples the input spans, with the filter's reach.
     let span = x.len() * a.up + 2 * a.g;

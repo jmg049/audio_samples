@@ -9,6 +9,14 @@
 //! cargo test --test processing_pipeline --no-default-features --features statistics,processing,editing,transforms
 //! ```
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::num::NonZeroUsize;
 use std::time::Duration;
 

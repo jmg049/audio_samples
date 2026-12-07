@@ -26,8 +26,7 @@ use audio_samples::operations::dynamic_range::{
 };
 use audio_samples::operations::types::{DynamicRangeMethod, KneeType};
 use audio_samples::{
-    AudioDynamicRange, AudioSampleResult, AudioSamples, CompressorConfig, LimiterConfig,
-    sample_rate,
+    AudioDynamicRange, AudioSamples, CompressorConfig, LimiterConfig, sample_rate,
 };
 use non_empty_slice::{NonEmptySlice, NonEmptyVec};
 
@@ -38,12 +37,17 @@ fn db(x: f64) -> f64 {
 }
 
 /// Piecewise-constant test signal: (level, duration in ms) segments.
-fn steps(segments: &[(f64, f64)]) -> AudioSamples<'static, f64> {
+fn steps(
+    segments: &[(f64, f64)],
+) -> Result<AudioSamples<'static, f64>, Box<dyn std::error::Error>> {
     let x: Vec<f64> = segments
         .iter()
         .flat_map(|&(v, ms)| std::iter::repeat_n(v, (ms * FS / 1000.0) as usize))
         .collect();
-    AudioSamples::from_mono_vec(NonEmptyVec::new(x).unwrap(), sample_rate!(48000))
+    Ok(AudioSamples::from_mono_vec(
+        NonEmptyVec::new(x)?,
+        sample_rate!(48000),
+    ))
 }
 
 /// Static curve written out (Giannoulis, Massberg & Reiss 2012).
@@ -73,7 +77,7 @@ fn compressor(threshold_db: f64, ratio: f64, knee: KneeType, width: f64) -> Comp
     c
 }
 
-fn main() -> AudioSampleResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Tutorial 12: dynamics ==\n");
 
     // ---------------------------------------------------------------- 1
@@ -103,11 +107,11 @@ fn main() -> AudioSampleResult<()> {
     };
     assert!((slope(-25.0) - 1.0).abs() < 1e-5 && (slope(-15.0) - 0.25).abs() < 1e-5);
     // The trait method returns the same curve as output levels (+ makeup gain).
-    let audio = steps(&[(0.5, 1.0)]);
+    let audio = steps(&[(0.5, 1.0)])?;
     let levels = [-30.0, -20.0, -8.0];
     let curve = audio.get_compression_curve(
         &compressor(-20.0, 4.0, KneeType::Hard, 0.0),
-        NonEmptySlice::new(&levels).unwrap(),
+        NonEmptySlice::new(&levels).ok_or("the input is empty")?,
     )?;
     println!("   get_compression_curve(-30, -20, -8) = {curve:?}");
     assert_eq!(curve, vec![-30.0, -20.0, -17.0]);
@@ -123,7 +127,7 @@ fn main() -> AudioSampleResult<()> {
         "2. Ballistics on a step: -40 dBFS -> 0 dBFS -> -40 dBFS (attack 5 ms, release 50 ms)"
     );
     let cfg = compressor(-20.0, 4.0, KneeType::Hard, 0.0);
-    let x = steps(&[(0.01, 100.0), (1.0, 200.0), (0.01, 300.0)]);
+    let x = steps(&[(0.01, 100.0), (1.0, 200.0), (0.01, 300.0)])?;
     let gr = x.get_gain_reduction(&cfg)?;
     // Invert the hard-knee curve above the threshold to recover the envelope:
     // r = (1 - 1/R)(L - T)  =>  L = T + r / (1 - 1/R).
@@ -132,7 +136,7 @@ fn main() -> AudioSampleResult<()> {
     let first_at = |level: f64| {
         (on..on + 4_800)
             .find(|&n| gr[n] > 0.0 && env(n) >= level)
-            .unwrap()
+            .unwrap_or(on + 4_800)
     };
     let (lo, hi) = (0.01, 1.0);
     let n63 = first_at(lo + (1.0 - (-1f64).exp()) * (hi - lo));
@@ -156,11 +160,13 @@ fn main() -> AudioSampleResult<()> {
     // Release, measured directly on the EnvelopeFollower (the compressor's
     // reduction is zero below the threshold, so it cannot show the whole decay).
     let mut f = EnvelopeFollower::new(5.0, 50.0, FS, DynamicRangeMethod::Peak);
-    let xs = x.as_slice().unwrap();
+    let xs = x.as_slice().ok_or("the samples are not contiguous")?;
     let e: Vec<f64> = xs.iter().map(|&v| f.process(v)).collect();
     let off = 14_400; // step down at 300 ms
     let target = lo + (-1f64).exp() * (e[off - 1] - lo);
-    let n37 = (off..xs.len()).find(|&n| e[n] <= target).unwrap();
+    let n37 = (off..xs.len())
+        .find(|&n| e[n] <= target)
+        .ok_or("not found")?;
     let t_rel = (n37 - off + 1) as f64 / FS * 1000.0;
     println!("   release: down to 36.8 % of the step after {t_rel:.3} ms (tau_R = 50 ms)");
     assert!((t_rel - 50.0).abs() < 0.03);
@@ -188,7 +194,7 @@ fn main() -> AudioSampleResult<()> {
         .collect();
     let err = y_mine
         .iter()
-        .zip(y_lib.as_slice().unwrap())
+        .zip(y_lib.as_slice().ok_or("the samples are not contiguous")?)
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f64::max);
     println!("   max |mine - apply_compressor| = {err:.2e}");
@@ -198,7 +204,7 @@ fn main() -> AudioSampleResult<()> {
 
     // ---------------------------------------------------------------- 4
     println!("4. Limiter: ceiling -6 dBFS, attack 1 ms, on a step from silence to 0 dBFS");
-    let burst = steps(&[(0.0, 20.0), (1.0, 50.0)]);
+    let burst = steps(&[(0.0, 20.0), (1.0, 50.0)])?;
     let start = 960;
     for lookahead_ms in [0.0, 5.0] {
         let lim = LimiterConfig::new(
@@ -212,7 +218,7 @@ fn main() -> AudioSampleResult<()> {
             false,
         );
         let y = burst.apply_limiter(&lim)?;
-        let ys = y.as_slice().unwrap();
+        let ys = y.as_slice().ok_or("the samples are not contiguous")?;
         let peak = ys.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let overshoot = db(peak) + 6.0;
         println!(
@@ -240,12 +246,27 @@ fn main() -> AudioSampleResult<()> {
     println!("5. Explain\n");
     let doc = x.explain(&cfg);
     println!("{doc}");
-    let rise = doc.quantity("Attack 10-90% rise time").unwrap().value;
+    let rise = doc
+        .quantity("Attack 10-90% rise time")
+        .ok_or("missing quantity")?
+        .value;
     assert!((rise - 5.0 * 9f64.ln()).abs() < 1e-9); // 10.99 ms
     assert!(
-        (doc.quantity("Attack coefficient").unwrap().value - (-1.0 / 240.0f64).exp()).abs() < 1e-12
+        (doc.quantity("Attack coefficient")
+            .ok_or("missing quantity")?
+            .value
+            - (-1.0 / 240.0f64).exp())
+        .abs()
+            < 1e-12
     );
-    assert!((doc.quantity("Gain reduction at 0 dBFS").unwrap().value - 15.0).abs() < 1e-9);
+    assert!(
+        (doc.quantity("Gain reduction at 0 dBFS")
+            .ok_or("missing quantity")?
+            .value
+            - 15.0)
+            .abs()
+            < 1e-9
+    );
     assert!(doc.has_warning_containing("No lookahead"));
     let lim_doc = x.explain(&LimiterConfig::transparent());
     assert!(

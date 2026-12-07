@@ -17,98 +17,98 @@ use audio_samples::operations::spectrum::{
 use audio_samples::{AudioFloat, AudioSpectrum, nzu};
 
 use crate::spectrum::{fft_freqs, mel_db};
-use crate::{AudioCtx, ConstCtx, SeqCtx, Thunk, VecCtx, thunk};
+use crate::{AudioCtx, ConstCtx, OrReport, SeqCtx, Thunk, VecCtx, thunk};
 
 pub fn audio<'a, F: AudioFloat>(case: &str, x: &'a AudioCtx<F>) -> Option<Thunk<'a>> {
     let sr = f64::from(x.sr);
     match case {
         "mfcc" => {
             let c = MfccConfig::librosa();
-            thunk(move || x.audio.mfcc_frames(&c).unwrap())
+            thunk(move || x.audio.mfcc_frames(&c))
         }
         "mfcc_S" => {
-            let s = mel_db(x);
+            let s = mel_db(x)?;
             let c = MfccConfig::librosa();
-            thunk(move || mfcc_from_mel_db(&s, &c).unwrap())
+            thunk(move || mfcc_from_mel_db(&s, &c))
         }
         "delta" => {
-            let m = x.audio.mfcc_frames(&MfccConfig::librosa()).unwrap();
+            let m = x.audio.mfcc_frames(&MfccConfig::librosa()).or_report()?;
             let c = DeltaConfig::librosa();
-            thunk(move || delta(&m, &c).unwrap())
+            thunk(move || delta(&m, &c))
         }
         "stack_memory" => {
-            let m = x.audio.mfcc_frames(&MfccConfig::librosa()).unwrap();
-            thunk(move || stack_memory(&m, nzu!(2), 1).unwrap())
+            let m = x.audio.mfcc_frames(&MfccConfig::librosa()).or_report()?;
+            thunk(move || stack_memory(&m, nzu!(2), 1))
         }
         "spectral_centroid" => {
             let c = SpectralCentroidConfig::librosa();
-            thunk(move || x.audio.spectral_centroid_frames(&c).unwrap())
+            thunk(move || x.audio.spectral_centroid_frames(&c))
         }
         "spectral_centroid_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let f = fft_freqs(x, 2048);
-            thunk(move || spectral_centroid_from_spectrogram(s.view(), &f).unwrap())
+            thunk(move || spectral_centroid_from_spectrogram(s.view(), &f))
         }
         "spectral_bandwidth" => {
             let c = SpectralBandwidthConfig::librosa();
-            thunk(move || x.audio.spectral_bandwidth_frames(&c).unwrap())
+            thunk(move || x.audio.spectral_bandwidth_frames(&c))
         }
         "spectral_bandwidth_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let f = fft_freqs(x, 2048);
             let c = SpectralBandwidthConfig::librosa();
-            thunk(move || spectral_bandwidth_from_spectrogram(s.view(), &f, None, &c).unwrap())
+            thunk(move || spectral_bandwidth_from_spectrogram(s.view(), &f, None, &c))
         }
         "spectral_contrast" => {
             let c = SpectralContrastConfig::librosa();
-            thunk(move || x.audio.spectral_contrast_frames(&c).unwrap())
+            thunk(move || x.audio.spectral_contrast_frames(&c))
         }
         "spectral_contrast_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let f = fft_freqs(x, 2048);
             let c = SpectralContrastConfig::librosa();
-            thunk(move || spectral_contrast_from_spectrogram(s.view(), &f, sr, &c).unwrap())
+            thunk(move || spectral_contrast_from_spectrogram(s.view(), &f, sr, &c))
         }
         "spectral_flatness" => {
             let c = SpectralFlatnessConfig::librosa();
-            thunk(move || x.audio.spectral_flatness_frames(&c).unwrap())
+            thunk(move || x.audio.spectral_flatness_frames(&c))
         }
         "spectral_flatness_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let c = SpectralFlatnessConfig::librosa();
-            thunk(move || spectral_flatness_from_spectrogram(s.view(), &c).unwrap())
+            thunk(move || spectral_flatness_from_spectrogram(s.view(), &c))
         }
         "spectral_rolloff" => {
             let c = SpectralRolloffConfig::librosa();
-            thunk(move || x.audio.spectral_rolloff_frames(&c).unwrap())
+            thunk(move || x.audio.spectral_rolloff_frames(&c))
         }
         "spectral_rolloff_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let f = fft_freqs(x, 2048);
             let c = SpectralRolloffConfig::librosa();
-            thunk(move || spectral_rolloff_from_spectrogram(s.view(), &f, &c).unwrap())
+            thunk(move || spectral_rolloff_from_spectrogram(s.view(), &f, &c))
         }
         "poly_features" => {
             let c = PolyFeaturesConfig::librosa();
-            thunk(move || x.audio.poly_features(&c).unwrap())
+            thunk(move || x.audio.poly_features(&c))
         }
         "poly_features_S" => {
-            let s = x.s_mag();
+            let s = x.s_mag()?;
             let f = fft_freqs(x, 2048);
             let c = PolyFeaturesConfig::librosa();
-            thunk(move || poly_features_from_spectrogram(s.view(), &f, &c).unwrap())
+            thunk(move || poly_features_from_spectrogram(s.view(), &f, &c))
         }
         "rms" => {
             let c = RmsConfig::librosa();
-            thunk(move || x.audio.rms_frames(&c).unwrap())
+            thunk(move || x.audio.rms_frames(&c))
         }
         "rms_S" => {
-            let s = x.s_mag();
-            thunk(move || rms_from_spectrogram(s.view(), nzu!(2048)).unwrap())
+            let s = x.s_mag()?;
+            thunk(move || rms_from_spectrogram(s.view(), nzu!(2048)))
         }
         "zero_crossing_rate" => {
             let c = ZeroCrossingRateConfig::librosa();
-            thunk(move || x.audio.zero_crossing_rate_frames(&c).unwrap())
+            thunk(move || x.audio.zero_crossing_rate_frames(&c))
         }
         _ => None,
     }

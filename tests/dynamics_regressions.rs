@@ -4,6 +4,14 @@
 //! Every expected value comes from the textbook definition of the operation,
 //! not from the library itself.
 
+// Test code: unwrap, expect and panic report a failed check.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
+
 use std::f64::consts::PI;
 
 use audio_samples::operations::dynamic_range::{

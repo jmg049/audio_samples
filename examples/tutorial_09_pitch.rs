@@ -35,8 +35,8 @@ use ndarray::Array1;
 
 const FS: f64 = 16_000.0;
 
-fn mono(x: Vec<f64>) -> AudioSamples<'static, f64> {
-    AudioSamples::new_mono(Array1::from(x), sample_rate!(16000)).expect("non-empty")
+fn mono(x: Vec<f64>) -> Result<AudioSamples<'static, f64>, audio_samples::AudioSampleError> {
+    AudioSamples::new_mono(Array1::from(x), sample_rate!(16000))
 }
 
 /// Sum of harmonics `(h, amplitude)` of `f0`, `n` samples, cosine phase.
@@ -181,7 +181,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[(2, 1.0), (3, 1.0), (4, 1.0), (5, 1.0), (6, 1.0)],
         n,
     );
-    let a = mono(missing);
+    let a = mono(missing)?;
     let spectrum = a.rfft(NonZeroUsize::new(n).ok_or("n is 0")?)?;
     let (at200, at400) = (spectrum[[0, 20]], spectrum[[0, 40]]);
     let yin_missing = a
@@ -205,7 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         n,
     );
     let (_, c) = my_yin(&weak, 32, 200, 0.1);
-    let b = mono(weak);
+    let b = mono(weak)?;
     let yin_01 = b
         .detect_pitch_yin(0.1, 80.0, 500.0)?
         .ok_or("no pitch found")?;

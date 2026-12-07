@@ -53,7 +53,9 @@ fn ulaw_encode(x: i32) -> u8 {
     // Clip to the 14-bit range, add the bias 33 so every segment starts at a power
     // of two, and saturate at 8191 (the top of segment 7).
     let biased = (mag.min(8_159) + 33).min(8_191);
-    let seg = (0..8).find(|&s| biased < (64 << s)).unwrap(); // 33..8191 -> segment 0..7
+    // 33..8191 -> segment 0..7; `biased < 8192 = 64 << 7`, so the search always ends
+    // at segment 7 at the latest.
+    let seg = (0..8).find(|&s| biased < (64 << s)).unwrap_or(7);
     let mant = ((biased >> (seg + 1)) & 0x0F) as u8;
     !(sign | ((seg as u8) << 4) | mant) // codes are transmitted inverted
 }

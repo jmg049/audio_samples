@@ -116,15 +116,17 @@ pub fn hybrid_encode_frame(
     let silk_frame = silk_encode_frame_stateful(&low_band, sample_rate, silk_state)?;
 
     // Encode high band with CELT.
-    let sr = NonZeroU32::new(sample_rate)
-        .expect("sample_rate > 0 - guaranteed by SilkCeltCodec dispatch");
+    let sr = NonZeroU32::new(sample_rate).ok_or_else(|| {
+        crate::ParameterError::invalid_value("sample_rate", "must be greater than 0")
+    })?;
     let ne = NonEmptyVec::new(high_band)
-        .expect("high_band non-empty - frame_samples non-empty guaranteed by caller");
+        .map_err(|_| crate::AudioSampleError::empty_data("hybrid_encode_frame"))?;
     let frame_audio: AudioSamples<'static, f32> = AudioSamples::from_mono_vec(ne, sr);
 
     // Round frame length down to even for MDCT (same as in codec.rs).
-    let window_size = NonZeroUsize::new((n_samples / 2) * 2)
-        .expect("n_samples >= 4 guaranteed by SilkCeltCodec dispatch");
+    let window_size = NonZeroUsize::new((n_samples / 2) * 2).ok_or_else(|| {
+        crate::ParameterError::invalid_value("frame_samples", "must hold at least 2 samples")
+    })?;
 
     let celt_frame = celt_encode_frame(
         &frame_audio,
