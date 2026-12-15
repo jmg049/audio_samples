@@ -50,7 +50,7 @@ snippets in a crate of your own, add these dependencies to its `Cargo.toml`
 
 ```toml
 [dependencies]
-audio_samples = { version = "3", features = ["educational", "full"] }
+audio_samples = { version = "4", features = ["educational", "full"] }
 spectrograms = "2.3.0"    # StftParams, WindowType, MelParams, LogParams, ...
 ndarray = "0.17"          # Array1 and the array! macro
 num-complex = "0.4"       # complex numbers in the "How it works" sections
